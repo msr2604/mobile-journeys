@@ -1,74 +1,124 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { CHECKS, journeyPage, scorecardPage } from "../../src/journey/live/web/pages.js";
+import { buildCommand, buildPage, builderPanel, choices, journeyPage, resultBlock, scorecardPage } from "../../src/journey/live/web/pages.js";
 import { journeyRow, metrics } from "../../src/journey/live/web/render.js";
 import { journey, state } from "./fixtures.mjs";
 
-const ACCESS = {
+// The modules as the server describes them: the page knows none of them by name.
+const MODULES = [
+  {key: "reader", label: "Screen reader, replayed", about: "Each step, judged by ear.", who: "blind people",
+   walk: "plain", walks: ["plain"], uses_model: true, journeys: true, screenshots: true, rules: ["4.1.2"]},
+  {key: "colours", label: "Colour and contrast", about: "Contrast, and other colour vision.", who: "people with low vision",
+   walk: "plain", walks: ["plain", "dark", "high-contrast"], uses_model: true, journeys: true, screenshots: true, rules: ["1.4.3"]},
+  {key: "keys", label: "Keyboard and switch", about: "Can every control take focus?", who: "people who cannot touch",
+   walk: "plain", walks: ["plain"], uses_model: false, journeys: true, screenshots: true, rules: ["2.1.1"]},
+  {key: "localization", label: "Localization", about: "Is it translated?", who: "people in another language",
+   walk: "language=", walks: ["language="], uses_model: true, journeys: true, screenshots: true, rules: []},
+];
+
+const RESULTS = {
   at: "2026-01-01T00:00:00Z",
-  journeys: {a: {
-    name: "Save an article",
-    reader: {verdict: "blocked", summary: "blocked at step 2 (Home): no name", run: "run-1",
-             steps: [{number: 1, screen: "Home", outcome: "found", wanted: "Search, button", picked: "Search, button", why: "",
-                      findings: [{kind: "unlabeled", severity: "blocks", index: 3, detail: "a button with no <name>"}]},
-                     {number: 2, screen: "Home", outcome: "lost", wanted: "7, button", picked: "", why: "nothing mentions <b>tabs</b>",
-                      findings: [{kind: "unlabeled", severity: "blocks", index: 3, detail: "a button with no <name>"}]}]},
-    colours: {verdict: "fails", summary: "1 of 2 screens fail",
-              screens: [{screen: "Settings", verdict: "fails", summary: "", contrast_failures: [{ratio: 2.1, needed: 4.5, text: "Hint"}],
-                         seen: [{severity: "serious", where: "status dot", what: "red or green only"}]},
-                        {screen: "Home", verdict: "passes", summary: "", contrast_failures: [], seen: []}]},
-    blind: {verdict: "can be done", summary: "the article is saved", walk: "can be done", moves: 9, stopped_by: ""},
-    large_text: {verdict: "fails", summary: "1 of 1 screens fail", walk: "can be done", moves: 7,
-                 screens: [{screen: "Article", verdict: "fails", summary: "", problems: [{kind: "overlap", detail: "“Save” and “Share” run into each other"}], seen: []}]},
-    keys: {verdict: "hard", summary: "1 of 3 steps need a gesture", steps: [{number: 2, screen: "List", outcome: "gesture", control: "Moon", why: "it was done with a long press"}]},
-    words: {verdict: "check", summary: "mostly plain", reading: {grade: 7.2, words_per_sentence: 11},
-            seen: [{severity: "minor", screen: "Settings", kind: "jargon", words: "Sync", why: "insider word", plainer: "Keep in step"}]},
-    motion: {verdict: "fails", summary: "1 findings", findings: [{kind: "moves", screen: "Home", detail: "kept changing for 8 seconds"}]},
-  }},
+  journeys: {a: {name: "Save an article", results: {
+    reader: {module: "reader", label: "Screen reader, replayed", walk: "plain", run: "run-1", at: "2026-01-01T00:00:00Z",
+             verdict: "fails", summary: "blocked at step 2 (Home): no name", cost_usd: 0.12, facts: {steps: 2, found: 1, stops: ["a", "b"]},
+             findings: [{kind: "lost", severity: "blocks", where: "step 2 · Home", detail: "nothing mentions <b>tabs</b>"},
+                        {kind: "small_target", severity: "minor", where: "Home", detail: "a button with no <name>"}]},
+    "colours:dark": {module: "colours", label: "Colour and contrast (dark)", walk: "dark", run: "run-2", at: "",
+                     verdict: "check", summary: "2 screens reviewed, none fail", cost_usd: 0, facts: {},
+                     findings: [{kind: "may_look", severity: "hint", where: "Home", detail: "a place to look"}]},
+    "a_new_module": {module: "a_new_module", label: "Something new", walk: "plain", run: "run-1", at: "",
+                     verdict: "passes", summary: "all good", cost_usd: 0, facts: {}, findings: []},
+    keys: {module: "keys", label: "Keyboard and switch", walk: "plain", run: "", at: "", verdict: "not checked",
+           summary: "the walk did not save its screens", cost_usd: 0, facts: {}, findings: []},
+  }}},
   scorecard: {
     counts: {fails: 2, "no problem found": 3, "not checked": 13}, checks_run: ["reader", "colours"], note: "Evidence, not a claim.",
     rows: [{id: "4.1.2", name: "Name, Role, Value", level: "A", means: "controls have names", status: "fails", findings: 2, journeys: 1,
             examples: ["Save an article · Home: no <name>"], covered_by: ["reader"]},
-           {id: "1.4.3", name: "Contrast (Minimum)", level: "AA", means: "text stands out", status: "no problem found", findings: 0, journeys: 0, examples: [], covered_by: ["colours"]}],
+           {id: "2.1.1", name: "Keyboard", level: "A", means: "keys work", status: "not checked", findings: 0, journeys: 0, examples: [], covered_by: ["keys"]}],
   },
 };
 
-test("a journey's page shows the walk and every accessibility check", () => {
-  const s = state([journey("a", "completed", {name: "Save an article", steps: ["open", "save"], done_when: "it is saved"})], {access: ACCESS});
+test("a journey's page shows the walk and whatever the modules said, known or new", () => {
+  const s = state([journey("a", "completed", {name: "Save an article", steps: ["open", "save"], done_when: "it is saved"})],
+                  {results: RESULTS, modules: MODULES});
   const html = journeyPage(s, "a", true);
   for (const text of ["← All journeys", "Save an article", "The walk", "Expected steps", "Done when:",
-                      "Screen reader, replayed", "step 2, lost", "needed “7, button”", "nothing mentions &lt;b&gt;tabs&lt;/b&gt;",
-                      "1 problems on the screens along the way", "a button with no &lt;name&gt;",
-                      "contrast 2.1 to 1 (needs 4.5)", "serious: status dot: red or green only",
-                      "Walked by ear", "9 moves", "Largest text", "run into each other",
-                      "step 2, gesture", "school grade 7.2", "plainer: “Keep in step”", "moves by itself", "tone-stop", "tone-ok"])
+                      "What the modules found", "Screen reader, replayed", "blocked at step 2 (Home): no name",
+                      "<b>lost</b> · step 2 · Home: nothing mentions &lt;b&gt;tabs&lt;/b&gt;", "<b>small target</b>",
+                      "a button with no &lt;name&gt;", "steps: 2", "model cost $0.12", "walk: plain",
+                      "Colour and contrast (dark)", "1 places to look", "Something new", "all good",
+                      "tone-stop", "tone-warn", "tone-ok", "Run modules on this journey"])
     assert.ok(html.includes(text), `missing: ${text}`);
-  assert.ok(!html.includes("Home: passes"), "screens that pass are not listed");
-});
-
-test("a check that was not run says how to run it", () => {
-  const s = state([journey("a", "completed")], {access: null});
-  const html = journeyPage(s, "a", true);
-  assert.equal((html.match(/Not run yet/g) || []).length, CHECKS.length);
-  assert.ok(html.includes("journey access-walk demo blind --journey a"));
-  assert.ok(html.includes("journey access demo --only reader --journey a"));
+  assert.ok(!html.includes("stops:"), "facts that are lists are not shown");
   assert.match(journeyPage(s, "gone", true), /not on the list/);
 });
 
-test("the scorecard page lists the rules and every journey against every check", () => {
-  const s = state([journey("a", "completed")], {access: ACCESS});
-  const html = scorecardPage(s);
-  for (const text of ["Accessibility scorecard: Demo", "<b>2</b> rules with evidence against them", "<b>4.1.2</b> Name, Role, Value",
-                      "2 in 1 journeys", "no &lt;name&gt;", "Journey by journey", `href="#journey/a"`, "Evidence, not a claim."])
-    assert.ok(html.includes(text), `missing: ${text}`);
-  assert.match(scorecardPage(state([], {access: null})), /No accessibility check has been run yet/);
+test("a journey no module has judged says so and offers the builder", () => {
+  const s = state([journey("a", "completed")], {results: null, modules: MODULES});
+  const html = journeyPage(s, "a", true);
+  assert.ok(html.includes("No module has been run on this journey yet"));
+  assert.ok(html.includes(`data-pick="reader"`));
+  assert.ok(!journeyPage(state([journey("a", "completed")], {results: null}), "a", true).includes("Run modules"));
 });
 
-test("the list stays short: a row links to the page, the top links to the scorecard", () => {
-  const s = state([journey("a", "completed", {steps: ["a long step that belongs on the page"]})], {access: ACCESS});
+test("every module can be picked, on each walk it can judge", () => {
+  assert.deepEqual(choices(MODULES).map(c => c.pick),
+                   ["reader", "colours", "colours:dark", "colours:high-contrast", "keys", "localization"]);
+  assert.deepEqual(choices(undefined), []);
+});
+
+test("the builder writes the command and starts nothing", () => {
+  const s = state([journey("a", "completed")], {results: null, modules: MODULES});
+  assert.equal(buildCommand(s, new Set(), "", "a"), "");
+  assert.equal(buildCommand(s, new Set(["keys", "colours:dark"]), "", ""), "journey build demo --with colours:dark,keys");
+  assert.equal(buildCommand(s, new Set(["localization", "reader"]), " ar ", "a"),
+               "journey build demo --with reader,localization:ar --journey a");
+  assert.equal(buildCommand(s, new Set(["localization"]), "", ""), "journey build demo --with localization:fr");
+  const panel = builderPanel(s, {picks: new Set(["keys"]), value: "de"}, "a");
+  assert.match(panel, /data-pick="keys" checked/);
+  assert.match(panel, /data-pick="reader">/);
+  assert.match(panel, /data-pickvalue size="6" value="de"/);
+  assert.ok(panel.includes("journey build demo --with keys --journey a"));
+  assert.ok(panel.includes("judged in code"));
+  assert.ok(panel.includes("it starts nothing"));
+  assert.ok(!/<form|method=|fetch\(/.test(panel), "nothing in the panel can send anything");
+  assert.match(builderPanel(s, {picks: new Set(), value: ""}, ""), /tick at least one module.*disabled/);
+});
+
+test("the build page lists the picks and every journey against what was run", () => {
+  const s = state([journey("a", "completed")], {results: RESULTS, modules: MODULES});
+  const html = buildPage(s, {picks: new Set(), value: ""});
+  for (const text of ["Modules: Demo", "Pick modules", "journey use MODULE --png FILE", "Journey by journey",
+                      `href="#journey/a"`, "<th>Colour and contrast (dark)</th>", "<th>Something new</th>"])
+    assert.ok(html.includes(text), `missing: ${text}`);
+  assert.match(buildPage(state([], {results: null}), null), /journey modules/);
+});
+
+test("one result is a verdict, a summary and its findings", () => {
+  const html = resultBlock("x", {verdict: "passes", summary: "", findings: [], facts: {}});
+  assert.ok(html.includes("<h3>x "));
+  assert.ok(!html.includes("<ul"));
+});
+
+test("the scorecard page lists the rules and says which module covers an unchecked one", () => {
+  const s = state([journey("a", "completed")], {results: RESULTS, modules: MODULES});
+  const html = scorecardPage(s);
+  for (const text of ["Accessibility scorecard: Demo", "<b>2</b> rules with evidence against them", "<b>4.1.2</b> Name, Role, Value",
+                      "2 in 1 journeys", "no &lt;name&gt;", "Journey by journey", `href="#journey/a"`, "Evidence, not a claim.",
+                      "covered by: keys"])
+    assert.ok(html.includes(text), `missing: ${text}`);
+  assert.match(scorecardPage(state([], {results: null})), /No module has been run yet/);
+});
+
+test("the list stays short: a row links to the page, the top links to the builder and the scorecard", () => {
+  const s = state([journey("a", "completed", {steps: ["a long step that belongs on the page"]})], {results: RESULTS, modules: MODULES});
   const row = journeyRow(s, s.book.journeys[0], true, true);
   assert.ok(row.includes(`href="#journey/a"`));
-  assert.ok(row.includes("Full details and accessibility"));
+  assert.ok(row.includes("Full details and what the modules found"));
   assert.ok(!row.includes("a long step that belongs on the page"));
   assert.match(metrics(s, 0), /href="#scorecard"/);
+  assert.match(metrics(s, 0), /href="#build"/);
+  const fresh = metrics(state([journey("a", "completed")], {results: null, modules: MODULES}), 0);
+  assert.match(fresh, /none run yet.*href="#build"/);
 });

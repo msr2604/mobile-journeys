@@ -1,0 +1,361 @@
+"""The module contract, the list of modules, the localization module, and the guard a walk
+in another language is held to."""
+
+from typing import Any
+
+import pytest
+
+from fakes import PNG, FakeLLM, el
+from journey import builder, modules
+from journey.errors import ConfigError
+from journey.llm import Request
+from journey.localization import leftovers, right_to_left, same_as
+from journey.localization import review as review_language
+from journey.module import (
+    BLOCKS,
+    CHECK,
+    FAILS,
+    HINT,
+    MINOR,
+    PASSES,
+    PLAIN,
+    SERIOUS,
+    UNKNOWN,
+    Finding,
+    Module,
+    Result,
+    Shot,
+    Step,
+    Tools,
+    Walked,
+    cut_short,
+    screens,
+    stuck,
+    unfinished,
+    verdict_of,
+)
+from journey.safety import Guard
+from journey.safety.known import KnownPresses, identity, known_controls, receiver
+from journey.screen import Element, Observation
+
+APP = "com.example"
+
+
+def screen(*elements: Element) -> Observation:
+    return Observation(png=PNG, elements=elements, foreground=APP, size=(1080, 2400))
+
+
+def step(obs: Observation, name: str = "Home", **more: Any) -> Step:
+    return Step(name=name, screen=obs, picture=lambda: PNG, **more)
+
+
+def quiet(seen: list[Request] | None = None, findings: list[dict[str, Any]] | None = None
+          ) -> FakeLLM:
+    def answer(request: Request) -> dict[str, Any]:
+        if seen is not None:
+            seen.append(request)
+        return {"findings": findings or [], "summary": "reviewed"}
+
+    return FakeLLM(answer, cost_usd=0.02)
+
+
+# ---- the contract ---------------------------------------------------------------------------
+def test_findings_add_up_to_one_verdict() -> None:
+    def finding(severity: str) -> Finding:
+        return Finding("k", severity, "Home", "d")
+
+    assert verdict_of([]) == PASSES
+    assert verdict_of([finding(HINT)]) == PASSES             # a place to look counts for nothing
+    assert verdict_of([finding(MINOR), finding(HINT)]) == CHECK
+    assert verdict_of([finding(MINOR), finding(SERIOUS)]) == FAILS
+    assert verdict_of([finding(BLOCKS)]) == FAILS
+
+
+def test_a_walk_that_never_got_to_an_end_says_nothing_about_the_app() -> None:
+    def walked(ended: str, stopped_by: str = "", walk: str = "dark") -> Walked:
+        return Walked("a", "A", ended=ended, stopped_by=stopped_by, walk=walk)
+
+    assert walked("completed").finished
+    assert walked("blocked").finished
+    assert not walked("partial", "interrupted").finished
+    assert not walked("partial", "out_of_moves").finished
+    assert not walked("proposed").finished                   # never walked
+    early = unfinished(walked("partial", "interrupted"))
+    assert early is not None
+    assert early.verdict == UNKNOWN
+    assert unfinished(walked("blocked")) is None
+    assert unfinished(walked("proposed", walk=PLAIN)) is None    # the plain walk is given as is
+    halted = stuck(walked("blocked"), "dark_stuck")
+    assert halted is not None
+    assert (halted.kind, halted.severity) == ("dark_stuck", BLOCKS)
+    assert stuck(walked("completed"), "x") is None
+    assert stuck(walked("blocked", walk=PLAIN), "x") is None     # the plain walk blocked: not ours
+
+
+def test_each_kind_of_screen_of_a_walk_is_handed_over_once() -> None:
+    home = screen(el(0, "Search", resource_id="a:id/search"))
+    other_home = screen(el(0, "Recherche", resource_id="a:id/search"))     # same kind
+    article = screen(el(0, "Save", resource_id="a:id/save"))
+    walked = Walked("a", "A", steps=(step(home), step(other_home, "Home again"),
+                                     step(article, "Article"),
+                                     Step(name="No picture", screen=article)))
+    assert [s.name for _, s in screens(walked)] == ["Home", "Article"]
+    assert [s.name for _, s in screens(walked, pictures=False)] == ["Home", "Article"]
+    bare = Walked("a", "A", steps=(Step(name="Old", picture=lambda: PNG),))
+    assert [s.name for _, s in screens(bare)] == ["Old"]     # no elements: by its name
+    assert screens(bare, pictures=False) == []
+
+
+def test_every_module_follows_the_contract() -> None:
+    assert len({m.key for m in modules.ALL}) == len(modules.ALL)
+    for m in modules.ALL:
+        assert m.judge is not None or m.judge_shot is not None, m.key
+        assert m.walk in m.walks, m.key
+        assert all((m.label, m.about, m.who)), m.key
+        info = m.info()
+        assert info["key"] == m.key
+        assert isinstance(info["rules"], list)
+        if m.view is not None or m.probe is not None:        # equipment is for its own walk
+            assert m.walk != PLAIN, m.key
+
+
+def test_every_module_answers_in_the_same_shape_on_the_same_input() -> None:
+    """One walked journey, handed to every module: each gives back a Result."""
+    home = screen(el(0, "Search", focusable=True, resource_id="a:id/search",
+                     bounds=(40, 200, 1040, 400)))
+    for m in modules.ALL:
+        if m.judge is None:
+            continue
+        walk = m.walk + "fr" if m.walk.endswith("=") else m.walk
+        walked = Walked("a", "A journey", goal="g", ended="completed", walk=walk,
+                        options=modules.pick(f"{m.key}:fr" if m.walk.endswith("=") else m.key
+                                             ).options,
+                        steps=(step(home, kind="tap", target=0, action="tap Search",
+                                    settled=True, probed={"motion": {"findings": []}}),))
+        answers = FakeLLM(lambda r: {"pick": 1, "sure": True, "trouble": "", "findings": [],
+                                     "summary": "ok"})
+        result = m.judge(Tools(answers), walked)
+        assert isinstance(result, Result), m.key
+        assert result.verdict == PASSES, (m.key, result.summary)
+        assert set(result.to_dict()) == {"verdict", "summary", "findings", "facts", "cost_usd"}
+
+
+def test_a_module_that_needs_a_model_says_so_when_given_none() -> None:
+    with pytest.raises(RuntimeError, match="needs a model"):
+        Tools(None).model()
+
+
+def test_a_pick_names_a_module_and_the_walk_it_judges() -> None:
+    def named(text: str) -> tuple[str, str, dict[str, str]]:
+        p = modules.pick(text)
+        return p.key, p.walk, p.options
+
+    assert named("colours") == ("colours", "plain", {})
+    assert named("colours:dark") == ("colours:dark", "dark", {})
+    assert named("colours:plain") == ("colours", "plain", {})            # its usual walk
+    assert named("motion") == ("motion", "motion", {})
+    assert named("localization:pt-BR") == ("localization:pt-BR", "language=pt-BR",
+                                           {"language": "pt-BR"})
+    assert modules.pick("colours:dark").label == "Colour and contrast (dark)"
+    assert [p.key for p in modules.picks("keys, reader,keys")] == ["keys", "reader"]
+    everything = [p.key for p in modules.picks("all")]
+    assert "by-ear" in everything
+    assert "localization" not in everything
+    with pytest.raises(ConfigError, match="name at least one module"):
+        modules.picks(" , ")
+
+
+def test_a_shot_only_module_is_refused_by_the_builder_not_run_blind() -> None:
+    only_shots = Module("s", "S", "a", "w", judge_shot=lambda tools, shot: Result(PASSES, "ok"))
+    assert builder.judge_shot(only_shots, Tools(None), Shot(PNG)).verdict == PASSES
+    walks_only = Module("w", "W", "a", "w", judge=lambda tools, walked: Result(PASSES, "ok"))
+    with pytest.raises(ConfigError, match="cannot judge a single screenshot"):
+        builder.judge_shot(walks_only, Tools(None), Shot(PNG))
+
+
+# ---- localization ---------------------------------------------------------------------------
+def test_placeholders_and_keys_shown_raw_are_found_by_code() -> None:
+    found = leftovers(["Bonjour %1$s", "settings_title", "{count} articles", "home.header.title",
+                       "Rechercher", "100%", "a_b", "Prix : 3,99 €", "@string/app_name"])
+    assert found == [("placeholder", "Bonjour %1$s"), ("raw_key", "settings_title"),
+                     ("placeholder", "{count} articles"), ("raw_key", "home.header.title"),
+                     ("raw_key", "a_b"), ("placeholder", "@string/app_name")]
+    assert leftovers(["100% sûr", "50 % de réduction", "user@example.org"]) == []
+
+
+def test_texts_that_did_not_change_are_places_to_look() -> None:
+    reference = frozenset({"Search", "Settings", "42", "OK", "Jupiter"})
+    assert same_as(["Rechercher", "Settings", "42", "OK", "Jupiter"], reference) == [
+        "Settings", "Jupiter"]                               # a number and "OK" are no hint
+    assert right_to_left("ar")
+    assert right_to_left("he-IL")
+    assert not right_to_left("fr")
+
+
+def test_the_language_review_tells_the_model_what_code_found() -> None:
+    seen: list[Request] = []
+    obs = screen(el(0, "Settings"), el(1, "Bonjour %s"), el(2, "Rechercher"))
+    found = review_language(quiet(seen), PNG, "ar", obs, frozenset({"Settings"}))
+    prompt = seen[0].prompt
+    assert 'language "ar"' in prompt
+    assert "right to left" in prompt
+    assert "Shown raw, for certain" in prompt
+    assert "- Bonjour %s" in prompt
+    assert "Word for word the same" in prompt
+    assert "- Settings" in prompt
+    assert found.verdict == FAILS                            # the placeholder is certain
+    assert found.raw == [("placeholder", "Bonjour %s")]
+    clean = review_language(quiet(), PNG, "fr", screen(el(0, "Rechercher")))
+    assert clean.verdict == PASSES
+
+
+def test_the_localization_module_judges_a_walk_in_a_language_or_one_shot() -> None:
+    module = modules.find("localization")
+    assert module.judge is not None
+    assert module.judge_shot is not None
+    seen: list[Request] = []
+    said = [{"kind": "untranslated", "words": "Settings", "where": "the toolbar",
+             "what": "still in English", "severity": "serious"}]
+    plain = Walked("a", "A", ended="completed",
+                   steps=(step(screen(el(0, "Settings", resource_id="a:id/s"))),))
+    walked = Walked("a", "A", ended="completed", walk="language=fr",
+                    options={"language": "fr"}, reference=plain,
+                    steps=(step(screen(el(0, "Settings", resource_id="a:id/s"))),))
+    result = module.judge(Tools(quiet(seen, said)), walked)
+    assert result.verdict == FAILS
+    assert [(f.kind, f.severity, f.where) for f in result.findings] == [
+        ("untranslated", SERIOUS, "Home")]
+    assert "- Settings" in seen[0].prompt                    # the plain walk's words were used
+    assert result.facts == {"language": "fr", "screens": 1}
+    no_language = module.judge(Tools(quiet()), Walked("a", "A", ended="completed"))
+    assert no_language.verdict == UNKNOWN
+    assert "which language" in no_language.summary
+    stopped = module.judge(Tools(quiet()), Walked(
+        "a", "A", ended="blocked", walk="language=fr", options={"language": "fr"},
+        outcome="nothing could be pressed", steps=walked.steps))
+    assert "language_stuck" in [f.kind for f in stopped.findings]
+    shot = module.judge_shot(Tools(quiet()), Shot(PNG, options={"language": "de"}))
+    assert (shot.verdict, shot.facts["language"]) == (PASSES, "de")
+    assert module.judge_shot(Tools(quiet()), Shot(PNG)).verdict == UNKNOWN
+
+
+def test_localization_is_not_on_the_accessibility_scorecard() -> None:
+    assert "localization" not in modules.rules()
+    assert modules.find("localization").rules == {}
+
+
+# ---- the guard for a walk in another language ---------------------------------------------------
+def french_home() -> Observation:
+    return screen(
+        el(0, "Rechercher", resource_id=f"{APP}:id/search", bounds=(40, 200, 1040, 340)),
+        el(1, "Supprimer le compte", resource_id=f"{APP}:id/delete_account",
+           bounds=(40, 400, 1040, 540)),
+        el(2, "Sans identifiant", bounds=(40, 600, 1040, 740)),
+        el(3, "OK", resource_id="android:id/button1", bounds=(40, 800, 1040, 940)),
+        el(4, "", cls="android.widget.EditText", clickable=False, editable=True,
+           resource_id=f"{APP}:id/field", bounds=(40, 1000, 1040, 1140)),
+        el(5, "", cls="android.widget.EditText", clickable=False, editable=True,
+           resource_id=f"{APP}:id/search_field", bounds=(40, 1200, 1040, 1340)))
+
+
+def test_in_another_language_only_controls_the_plain_walk_pressed_are_pressed() -> None:
+    obs = french_home()
+    known = frozenset({f"{APP}:id/search", f"{APP}:id/search_field"})
+    guard = KnownPresses(APP, known)
+    ordinary = Guard(APP)
+
+    def tap(g: Guard, index: int) -> bool:
+        return g.check_tap(obs, *obs.elements[index].center).ok
+
+    assert tap(guard, 0)                                     # the plain walk pressed it
+    assert tap(ordinary, 1)                                  # the ordinary guard cannot read it
+    assert not tap(guard, 1)                                 # so the strict one refuses it
+    assert not tap(guard, 2)                                 # no id: cannot be matched
+    assert not tap(guard, 3)                                 # every dialog's yes shares this id
+    refused = guard.check_tap(obs, *obs.elements[1].center)
+    assert "only controls that the plain walk already pressed" in refused.reason
+    assert guard.check_type(obs.elements[5], "moon", False).ok
+    assert not guard.check_type(obs.elements[4], "moon", False).ok       # a field never typed in
+    assert not KnownPresses(APP, frozenset()).check_tap(obs, *obs.elements[0].center).ok
+
+
+def test_the_strict_guard_still_refuses_everything_the_ordinary_guard_does() -> None:
+    obs = screen(el(0, "Sign in", resource_id=f"{APP}:id/login"),
+                 el(1, "Search", resource_id=f"{APP}:id/search", package="com.other"))
+    guard = KnownPresses(APP, frozenset({f"{APP}:id/login", f"{APP}:id/search"}))
+    assert "never pressed" in guard.check_tap(obs, *obs.elements[0].center).reason
+    assert "not the app under test" in guard.check_tap(obs, *obs.elements[1].center).reason
+    # a short swipe is a tap, and is held to the same rule
+    x, y = french_home().elements[1].center
+    assert not guard.check_swipe(french_home(), x, y, x + 5, y + 5).ok
+
+
+def test_the_known_controls_are_the_ones_the_plain_walk_pressed() -> None:
+    row = el(0, "", cls="android.widget.LinearLayout", resource_id=f"{APP}:id/row",
+             bounds=(0, 200, 1080, 400))
+    title = el(1, "Jupiter", clickable=False, resource_id=f"{APP}:id/title",
+               bounds=(40, 220, 600, 300))
+    obs = screen(row, title, el(2, "OK", resource_id="android:id/button1",
+                                bounds=(0, 600, 1080, 700)))
+    assert receiver(obs, *title.center) == row               # the row takes the tap
+    assert known_controls([(obs, 1), (obs, 2), (obs, 9)]) == frozenset(
+        {f"{APP}:id/title", f"{APP}:id/row"})                # never a shared system id
+    assert known_controls([]) == frozenset()
+
+
+def results_screen(first: str, second: str, extra: str = "") -> Observation:
+    """A list with an id whose rows have none, a titled row, and two bare buttons."""
+    rows = [el(0, "", cls="android.view.ViewGroup", clickable=False,
+               resource_id=f"{APP}:id/results", bounds=(0, 200, 1080, 1000)),
+            el(1, first, cls="android.view.View", in_list=True, bounds=(0, 200, 1080, 400)),
+            el(2, second, cls="android.view.View", in_list=True, bounds=(0, 400, 1080, 600)),
+            el(3, "", cls="android.view.View", bounds=(0, 1100, 1080, 1300)),
+            el(4, "Section", clickable=False, resource_id=f"{APP}:id/toc_text",
+               bounds=(40, 1120, 600, 1280)),
+            el(5, "", cls="android.view.ViewGroup", clickable=False,
+               resource_id=f"{APP}:id/bar", bounds=(0, 1400, 1080, 1600)),
+            el(6, "One", cls="android.widget.Button", bounds=(0, 1400, 500, 1600)),
+            el(7, "Two", cls="android.widget.Button", bounds=(540, 1400, 1080, 1600))]
+    if extra:
+        rows.append(el(8, extra, cls="android.widget.Button", bounds=(0, 1700, 1080, 1900)))
+    return screen(*rows)
+
+
+def test_a_control_with_no_id_is_known_by_where_it_sits_not_by_its_words() -> None:
+    plain = results_screen("Jupiter", "Jupiter (god)")
+    french = results_screen("Saturne", "Saturne (dieu)", extra="Supprimer")
+
+    def at(obs: Observation, index: int) -> str:
+        return identity(obs, *obs.elements[index].center)
+
+    assert at(plain, 1) == f"{APP}:id/results>View>row"      # a row of that list
+    assert at(plain, 1) == at(french, 2)                     # any row of it, whatever it says
+    assert at(plain, 3) == f"{APP}:id/toc_text@"             # a control around a text with an id
+    assert (at(plain, 6), at(plain, 7)) == (f"{APP}:id/bar>Button>0", f"{APP}:id/bar>Button>1")
+    assert at(french, 8) == ""                               # sits in nothing with an id
+    known = known_controls([(plain, 1), (plain, 3), (plain, 6)])
+    guard = KnownPresses(APP, known)
+
+    def tap(index: int) -> bool:
+        return guard.check_tap(french, *french.elements[index].center).ok
+
+    assert all(tap(index) for index in (1, 2, 3, 6))
+    assert not tap(7)                                        # the other bare button: not pressed
+    assert not tap(8)
+
+
+def test_a_walk_the_guard_stopped_is_not_held_against_the_app() -> None:
+    def walked(stopped_by: str, ended: str = "blocked") -> Walked:
+        return Walked("a", "A", ended=ended, stopped_by=stopped_by, walk="language=fr",
+                      options={"language": "fr"}, outcome="could not open the result",
+                      steps=(step(screen(el(0, "Rechercher", resource_id="a:id/s"))),))
+
+    assert stuck(walked("guard"), "language_stuck") is None
+    assert stuck(walked("other"), "language_stuck") is not None
+    assert "safety guard stopped it" in cut_short(walked("guard"))
+    assert "could not go on" in cut_short(walked("other"))
+    assert cut_short(walked("", "completed")) == ""
+    result = modules.find("localization").judge(Tools(quiet()), walked("guard"))  # type: ignore[misc]
+    assert result.verdict == PASSES                          # the screens it saw are fine
+    assert "ended early" in result.summary
+    assert result.findings == ()

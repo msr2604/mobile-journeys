@@ -1,0 +1,65 @@
+"""The keyboard-and-switch check as a module (journey.module): `KEYS`.
+
+It judges a walked journey: can every control the walk used take focus, and did any step
+need a gesture a key cannot make? Given one screen's elements, it lists the controls on
+it that cannot take focus. All of it is code; no model is used.
+"""
+
+from journey.keys.check import BLOCKED, CAN, GESTURE, HARD, UNREACHABLE, Step, check, out_of_reach
+from journey.module import (
+    BLOCKS,
+    CHECK,
+    FAILS,
+    MINOR,
+    PASSES,
+    Finding,
+    Module,
+    Result,
+    Shot,
+    Tools,
+    Walked,
+    not_checked,
+)
+
+NO_SCREENS = ("the walk did not save its screens, so nothing can be checked: walk the "
+              "journey again")
+VERDICT = {CAN: PASSES, HARD: CHECK, BLOCKED: FAILS}
+SEVERITY = {UNREACHABLE: BLOCKS, GESTURE: MINOR}
+
+
+def _judge(tools: Tools, walked: Walked) -> Result:
+    views = [Step(screen=s.screen, kind=s.kind, target=s.target, name=s.name,
+                  direction=s.action.rsplit(" ", 1)[-1] if s.kind == "scroll" else "")
+             for s in walked.steps if s.done and s.kind and s.screen is not None]
+    if not views:
+        return not_checked(NO_SCREENS)
+    found = check(views)
+    if found.verdict not in VERDICT:
+        return not_checked(found.summary)
+    findings = [Finding(r.outcome, SEVERITY[r.outcome], f"step {r.number} · {r.screen}", r.why)
+                for r in found.steps if r.outcome in SEVERITY]
+    judged = [r for r in found.steps if r.outcome != "skipped"]
+    return Result(VERDICT[found.verdict], found.summary, tuple(findings),
+                  {"steps": len(judged)})
+
+
+def _judge_shot(tools: Tools, shot: Shot) -> Result:
+    if shot.screen is None:
+        return not_checked("a picture alone does not say which controls can take focus: "
+                           "give the screen's elements too (--tree)")
+    if not any(e.focusable for e in shot.screen.elements):
+        return not_checked("this screen does not say which controls can take focus")
+    names = out_of_reach(shot.screen)
+    findings = [Finding(UNREACHABLE, BLOCKS, shot.name,
+                        f"“{name}” cannot take focus, so a keyboard or a switch cannot get "
+                        "to it") for name in names]
+    return Result(FAILS if findings else PASSES,
+                  f"{len(names)} controls on this screen cannot take focus" if names
+                  else "every named control on this screen can take focus", tuple(findings))
+
+
+KEYS = Module(
+    key="keys", label="Keyboard and switch",
+    about="Can every control it needs take focus, with no gesture a key cannot make?",
+    who="people who cannot use a touch screen", judge=_judge, judge_shot=_judge_shot,
+    uses_model=False, rules={UNREACHABLE: ("2.1.1",), GESTURE: ("2.5.1",)})

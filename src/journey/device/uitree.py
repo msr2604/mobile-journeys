@@ -11,7 +11,7 @@ import hashlib
 import re
 import xml.etree.ElementTree as ET
 
-from journey.screen import Element
+from journey.screen import Element, kind_of
 
 _EDITABLE = re.compile(r"EditText|TextField|SearchView|AutoComplete", re.I)
 _ADAPTER_VIEWS = ("ListView", "GridView", "DropDownListView", "ExpandableListView")
@@ -105,12 +105,8 @@ def in_front(elements: list[Element], package: str) -> list[Element]:
 
 
 def structure(elements: list[Element] | tuple[Element, ...]) -> str:
-    """A fingerprint of what *kind* of screen this is: which kinds of controls, with which
-    ids, ignoring every text. Two articles share one; an article and the settings do not.
-    Used to notice a screen not seen before, on any platform, without the model."""
-    parts = sorted({f"{e.cls.rsplit('.', 1)[-1]}|{e.resource_id}" for e in elements
-                    if e.area > 0 and (e.resource_id or e.clickable or e.editable)})
-    return hashlib.sha1("\n".join(parts).encode(), usedforsecurity=False).hexdigest()[:12]
+    """What kind of screen this is (see journey.screen.kind_of)."""
+    return kind_of(elements)
 
 
 def signature(elements: list[Element] | tuple[Element, ...]) -> str:

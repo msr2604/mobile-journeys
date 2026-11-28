@@ -8,9 +8,12 @@
 Input is a way to look at the screen (a function returning its elements) and a clock, so
 it runs on any phone or on recorded screens.
 
-Depends on: journey.screen only.
+- `MOTION`: all of it as a module (journey.module), with the probe a walk runs
+
+Depends on: journey.screen and journey.module only.
 """
 
+from journey.motion.module import MOTION
 from journey.motion.watch import Finding, Motion, from_wait, watch
 
-__all__ = ["Finding", "Motion", "from_wait", "watch"]
+__all__ = ["MOTION", "Finding", "Motion", "from_wait", "watch"]

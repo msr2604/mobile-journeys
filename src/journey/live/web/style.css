@@ -193,13 +193,13 @@ details summary { cursor: pointer; }
   font-size: var(--t-meta); }
 .credit a { color: inherit; }
 
-/* findings of the accessibility checks */
+/* findings of the modules */
 .access { margin: 6px 0 0; padding-left: 20px; font-size: var(--t-meta); color: var(--muted); }
 .access li { margin-top: 4px; } .access b { color: var(--ink); }
 .journey .more { margin: 10px 0 0; font-size: var(--t-meta); }
 .journey .more a, .back a { color: var(--accent); text-decoration: none; }
 
-/* a full page: one journey, or the scorecard. The list and the feed step aside. */
+/* a full page: one journey, the builder, or the scorecard. The list and the feed step aside. */
 main.onpage > .top, main.onpage > .list, main.onpage > .feed { display: none; }
 .page { grid-column: 1 / -1; max-width: 980px; }
 .page .back { margin: 0 0 10px; font-size: var(--t-meta); }
@@ -224,3 +224,18 @@ main.onpage > .top, main.onpage > .list, main.onpage > .feed { display: none; }
 .card td:first-child { font-size: var(--t-body); }
 .card a { color: var(--accent); text-decoration: none; }
 .wide { overflow-x: auto; }
+
+/* the builder: tick modules, copy the command. It starts nothing. */
+.picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 8px 18px;
+  margin-top: 10px; }
+.pick { display: flex; gap: 9px; align-items: flex-start; cursor: pointer; }
+.pick input[type=checkbox] { margin-top: 4px; }
+.pick small { color: var(--muted); font-size: var(--t-meta); }
+.pickvalue { font: inherit; font-size: var(--t-meta); padding: 1px 5px; border: 1px solid var(--line);
+  border-radius: 6px; background: transparent; color: inherit; }
+.cmd { display: flex; gap: 10px; align-items: center; margin-top: 8px; padding: 9px 12px;
+  border: 1px solid var(--line); border-radius: 10px; }
+.cmd code { flex: 1; overflow-x: auto; white-space: nowrap; }
+.cmd button { font: inherit; font-size: var(--t-meta); padding: 3px 12px; border-radius: 999px;
+  border: 1px solid var(--line); background: transparent; color: inherit; cursor: pointer; }
+.cmd button:disabled { opacity: .45; cursor: default; }

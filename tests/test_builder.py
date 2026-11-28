@@ -1,0 +1,588 @@
+"""The builder: picked modules fed from what walks saved, the walks made for them, the
+results file and the commands around it."""
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from fakes import PNG, FakeClock, FakeLLM, FakePhone, FakeScreen, el
+from journey import builder, modules, pipeline
+from journey.book import write_json
+from journey.catalog import Platform, find_app
+from journey.cli import main
+from journey.config import Settings
+from journey.device.android import Adb, AndroidDevice
+from journey.device.conditions import DARK, LARGE_TEXT, Condition, applied, language
+from journey.errors import ConfigError, DeviceError
+from journey.explore import Recorder, read_probe, read_steps, read_tree
+from journey.llm import Request
+from journey.module import PLAIN, Module, Result, Tools, Walked
+from journey.screen import Observation, screen_from_dict, screen_to_dict
+from journey.workspace import AppSpace, RunSpace, Workspace
+
+HOME = Observation(png=PNG, foreground="com.example", size=(1080, 2400), elements=(
+    el(0, "Search", bounds=(40, 200, 1040, 340), focusable=True),
+    el(1, "", cls="android.widget.ImageButton", bounds=(900, 400, 1040, 540))))
+RESULTS = Observation(png=PNG, foreground="com.example", size=(1080, 2400), elements=(
+    el(0, "Moon", bounds=(40, 200, 1040, 340), focusable=True),))
+BOOK = {"journeys": [{"id": "search", "name": "Search and read", "goal": "read an article",
+                      "done_when": "the article is open", "status": "completed",
+                      "run_id": "run-1"},
+                     {"id": "menu", "name": "Open the menu", "goal": "see the menu",
+                      "status": "completed", "run_id": "run-1"}]}
+RULES = modules.rules()
+
+
+def app_with_run(tmp_path: Path, trees: bool = True) -> tuple[AppSpace, RunSpace]:
+    """An app whose run walked two journeys: one taps Search then a result, one taps a
+    button with no name."""
+    space = AppSpace(tmp_path)
+    run = space.run("run-1")
+    recorder = Recorder(run)
+    walked = [("search", HOME, "tap", 0, "Home"), ("search", RESULTS, "tap", 0, "Results"),
+              ("menu", HOME, "tap", 1, "Home")]
+    lines = []
+    for seq, (journey, screen, kind, target, name) in enumerate(walked, 1):
+        shot, _ = recorder.save_shot(seq, PNG)
+        line = {"seq": seq, "journey_id": journey, "screen": name, "done": True, "shot": shot,
+                "kind": kind, "target": target, "signature": name, "action": f"tap {name}"}
+        if trees:
+            line.update(tree=recorder.save_tree(seq, screen), settled=True)
+        lines.append(line)
+    run.steps.write_text("\n".join(json.dumps(line) for line in lines) + "\n")
+    return space, run
+
+
+def model(picks: list[int] | None = None, seen: list[Request] | None = None) -> FakeLLM:
+    answers = iter(picks or [])
+
+    def answer(request: Request) -> dict[str, Any]:
+        if seen is not None:
+            seen.append(request)
+        if "screen reader" in request.system and "You cannot see" in request.system:
+            return {"pick": next(answers, 1), "sure": True, "trouble": ""}
+        return {"findings": [], "summary": "nothing to report"}
+
+    return FakeLLM(answer, cost_usd=0.01)
+
+
+def run_modules(space: AppSpace, names: str, llm: FakeLLM | None = None,
+                journey_ids: tuple[str, ...] = (), **more: Any) -> dict[str, Any]:
+    return builder.build(space, BOOK, modules.picks(names), RULES, Tools(llm or model([1, 1])),
+                         journey_ids, **more)
+
+
+def of(results: dict[str, Any], journey: str, pick: str) -> dict[str, Any]:
+    found: dict[str, Any] = results["journeys"][journey]["results"][pick]
+    return found
+
+
+def test_a_saved_screen_comes_back_as_it_was(tmp_path: Path) -> None:
+    run = RunSpace(tmp_path)
+    recorder = Recorder(run)
+    file = recorder.save_tree(7, HOME)
+    back = read_tree(run, file)
+    assert file == "shots/0007.json"
+    assert back is not None
+    assert back.elements == HOME.elements
+    assert back.elements[0].focusable
+    assert read_tree(run, "") is None
+    assert screen_from_dict({**screen_to_dict(HOME), "from_a_newer_version": 1}).size == back.size
+    probe = recorder.save_probe(7, {"motion": {"changes": 2}})
+    assert read_probe(run, probe) == {"motion": {"changes": 2}}
+    assert read_probe(run, "") == {}
+
+
+# ---- picked modules, fed from a saved walk ------------------------------------------------------
+def test_only_the_picked_modules_run_for_each_journey_and_are_kept(tmp_path: Path) -> None:
+    space, _ = app_with_run(tmp_path)
+    said: list[str] = []
+    results = run_modules(space, "reader,keys,words,colours,motion:plain", say=said.append)
+    assert set(results["journeys"]["search"]["results"]) == {
+        "reader", "keys", "words", "colours", "motion:plain"}       # and nothing else
+    # it can be done by ear, and the screen has a button with no name on the way: a look
+    assert of(results, "search", "reader")["verdict"] == "check"
+    assert of(results, "menu", "reader")["verdict"] == "fails"      # the button it needs
+    assert of(results, "search", "keys")["verdict"] == "passes"
+    assert of(results, "menu", "keys")["verdict"] == "fails"        # and cannot take focus
+    assert of(results, "search", "motion:plain")["verdict"] == "passes"
+    assert of(results, "search", "words")["verdict"] == "passes"
+    assert of(results, "search", "colours")["facts"]["screens"] == 2
+    reader = of(results, "search", "reader")
+    assert (reader["module"], reader["walk"], reader["run"]) == ("reader", "plain", "run-1")
+    assert builder.read_results(space)["journeys"] == results["journeys"]
+    assert "Search and read: Screen reader, replayed: check" in said
+    assert "Open the menu: Keyboard and switch: fails" in said
+
+
+def test_the_scorecard_is_rebuilt_with_every_result(tmp_path: Path) -> None:
+    space, _ = app_with_run(tmp_path)
+    results = run_modules(space, "reader,keys")
+    rows = {r["id"]: r for r in results["scorecard"]["rows"]}
+    assert rows["4.1.2"]["status"] == "fails"               # the button with no name
+    assert rows["2.1.1"]["status"] == "fails"               # that cannot take focus
+    assert rows["2.5.8"]["status"] == "no problem found"    # targets were checked and are fine
+    assert rows["1.4.3"]["status"] == "not checked"         # the colour module did not run
+    assert results["scorecard"]["checks_run"] == ["keys", "reader"]
+
+
+def test_the_listener_is_told_where_each_step_leads(tmp_path: Path) -> None:
+    space, _ = app_with_run(tmp_path)
+    seen: list[Request] = []
+    run_modules(space, "reader", model([1, 1], seen), ("search",))
+    assert "You want to get to: Results" in seen[0].prompt              # the next screen
+    assert "You want to get to: the article is open" in seen[1].prompt  # the journey's result
+
+
+def test_running_one_module_on_one_journey_keeps_everything_else(tmp_path: Path) -> None:
+    space, _ = app_with_run(tmp_path)
+    run_modules(space, "reader")
+    write_json(space.results, {**builder.read_results(space), "kept": True})
+    again = run_modules(space, "keys", model(), ("menu",))
+    assert again["kept"] is True
+    assert of(again, "search", "reader")["verdict"] == "check"
+    assert set(again["journeys"]["menu"]["results"]) == {"reader", "keys"}
+    assert "keys" not in again["journeys"]["search"]["results"]
+    with pytest.raises(ConfigError, match="unknown journeys: nope"):
+        run_modules(space, "keys", model(), ("nope",))
+
+
+def test_a_run_from_before_screens_were_saved_says_what_to_do(tmp_path: Path) -> None:
+    space, _ = app_with_run(tmp_path, trees=False)
+    results = run_modules(space, "reader,keys,words,motion:plain,colours", model())
+    for pick in ("reader", "keys", "words", "motion:plain"):
+        found = of(results, "search", pick)
+        assert found["verdict"] == "not checked", pick
+        assert "walk the journey again" in found["summary"]
+    assert of(results, "search", "colours")["facts"]["screens"] == 2   # pictures still work
+
+
+def test_a_screen_still_changing_after_the_wait_is_a_hint_not_a_failure(tmp_path: Path) -> None:
+    """A slow page does that too: without a watch it is a reason to look, no more."""
+    space, run = app_with_run(tmp_path)
+    steps = read_steps(run)
+    steps[0]["settled"] = False
+    run.steps.write_text("\n".join(json.dumps(s) for s in steps) + "\n")
+    results = run_modules(space, "motion:plain", model())
+    found = of(results, "search", "motion:plain")
+    assert found["verdict"] == "check"
+    assert found["findings"][0]["where"] == "Home"
+    rows = {r["id"]: r["status"] for r in results["scorecard"]["rows"]}
+    assert rows["2.2.2"] == "no problem found"               # no rule is failed on a hint
+
+
+def test_a_kind_of_screen_is_reviewed_once_however_many_journeys_show_it(tmp_path: Path) -> None:
+    space, _ = app_with_run(tmp_path)
+    seen: list[Request] = []
+    results = run_modules(space, "colours", model(seen=seen))
+    assert len(seen) == 2                                    # Home once, Results once
+    assert of(results, "menu", "colours")["facts"]["screens"] == 1
+    assert of(results, "menu", "colours")["cost_usd"] == 0   # the review was already paid for
+
+
+def test_a_module_whose_walk_is_missing_says_so_and_nothing_is_walked(tmp_path: Path) -> None:
+    space, _ = app_with_run(tmp_path)
+    results = run_modules(space, "by-ear,colours:dark,localization:fr", model())
+    for pick in ("by-ear", "colours:dark", "localization:fr"):
+        found = of(results, "search", pick)
+        assert found["verdict"] == "not checked", pick
+        assert "none is saved" in found["summary"]
+    rows = {r["id"]: r["status"] for r in results["scorecard"]["rows"]}
+    assert rows["1.4.3"] == "not checked"                    # "not checked" clears no rule
+
+
+def test_the_builder_runs_any_module_it_is_handed(tmp_path: Path) -> None:
+    """It knows no module: one written here, with a walk of its own, runs like the rest."""
+    space, _ = app_with_run(tmp_path)
+    given: list[Walked] = []
+
+    def judge(tools: Tools, walked: Walked) -> Result:
+        given.append(walked)
+        return Result("passes", f"{len(walked.steps)} steps on the {walked.walk} walk")
+
+    mine = modules.Pick(Module("mine", "Mine", "a test", "nobody", judge=judge,
+                               reference=True, walk="upside-down", walks=("upside-down",)),
+                        "upside-down")
+    asked: list[tuple[str, list[str]]] = []
+
+    def walker(walk: str, ids: Any, known: frozenset[str]) -> dict[str, str]:
+        asked.append((walk, list(ids)))
+        if walk == "upside-down":                            # "make" it: copy the plain run
+            scratch = space.walk(walk)
+            run = scratch.run("run-9")
+            run.root.mkdir(parents=True, exist_ok=True)
+            source = space.run("run-1")
+            (run.root / "shots").mkdir(exist_ok=True)
+            for file in (source.root / "shots").iterdir():
+                (run.root / "shots" / file.name).write_bytes(file.read_bytes())
+            run.steps.write_text(source.steps.read_text())
+            builder.save_walk(run, {"journeys": [{"id": "search", "status": "completed"},
+                                                 {"id": "menu", "status": "blocked"}]})
+        return {}
+
+    results = builder.build(space, BOOK, [mine], RULES, Tools(None), walker=walker)
+    assert asked == [("upside-down", ["search", "menu"])]    # the plain walk was already saved
+    assert of(results, "search", "mine")["summary"] == "2 steps on the upside-down walk"
+    assert of(results, "search", "mine")["run"] == "run-9"
+    search = next(w for w in given if w.id == "search")
+    assert (search.ended, search.reference is not None) == ("completed", True)
+    assert search.reference is not None
+    assert search.reference.walk == PLAIN
+    assert next(w for w in given if w.id == "menu").ended == "blocked"
+    asked.clear()
+    builder.build(space, BOOK, [mine], RULES, Tools(None), walker=walker)
+    assert asked == []                                       # a saved walk is used again
+    builder.build(space, BOOK, [mine], RULES, Tools(None), walker=walker, rewalk=True)
+    assert [walk for walk, _ in asked] == ["plain", "upside-down"]   # unless asked to rewalk
+
+
+def test_two_builds_cannot_run_at_once_for_one_app(tmp_path: Path) -> None:
+    space, _ = app_with_run(tmp_path)
+
+    def second(request: Request) -> dict[str, Any]:
+        with pytest.raises(ConfigError, match="another build"):
+            run_modules(space, "keys", model())
+        return {"findings": [], "summary": "fine"}
+
+    run_modules(space, "words", FakeLLM(second), ("search",))
+
+
+def test_a_run_with_no_journey_to_judge_is_refused_plainly(tmp_path: Path) -> None:
+    space = AppSpace(tmp_path)
+    with pytest.raises(ConfigError, match="no journey to judge"):
+        builder.build(space, {"journeys": []}, modules.picks("keys"), RULES, Tools(None))
+    assert builder.read_results(space) == {}
+    empty = builder.scorecard({}, RULES)
+    assert empty.counts["not checked"] == len(empty.rows)
+
+
+# ---- the phone's settings ---------------------------------------------------------------------
+WIKI = "org.wikipedia"
+
+
+def phone() -> FakePhone:
+    return FakePhone([
+        FakeScreen("home", [el(0, "Search", focusable=True, package=WIKI,
+                               resource_id=f"{WIKI}:id/search"),
+                            el(1, "Settings", focusable=True, package=WIKI,
+                               resource_id=f"{WIKI}:id/settings")],
+                   showing=("MainActivity",), taps={"Search": "search"}, foreground=WIKI),
+        FakeScreen("search", [el(0, "Moon", focusable=True, package=WIKI,
+                                 resource_id=f"{WIKI}:id/result")],
+                   showing=("SearchActivity",), foreground=WIKI),
+    ], start="home", package=WIKI)
+
+
+def test_a_condition_is_put_back_even_when_the_walk_fails() -> None:
+    device = phone()
+    device.settings["system", "font_scale"] = "1.15"
+    during = []
+
+    def broken_walk() -> None:
+        with applied(device, LARGE_TEXT):
+            during.append(device.get_setting("system", "font_scale"))
+            raise RuntimeError("the walk broke")
+
+    with pytest.raises(RuntimeError):
+        broken_walk()
+    assert during == ["2.0"]
+    assert device.get_setting("system", "font_scale") == "1.15"
+    with applied(device, DARK):
+        assert device.night_mode() == "yes"
+    assert device.night_mode() == "no"
+
+
+def test_only_the_app_is_set_to_a_language_and_it_is_put_back() -> None:
+    device = phone()
+    device.language = "en-GB"
+
+    def broken_walk() -> None:
+        with applied(device, language("fr", WIKI)):
+            assert device.app_language(WIKI) == "fr"
+            raise RuntimeError("the walk broke")
+
+    with pytest.raises(RuntimeError):
+        broken_walk()
+    assert device.app_language(WIKI) == "en-GB"
+    assert device.setting_log == [("language", WIKI, "fr"), ("language", WIKI, "en-GB")]
+    with pytest.raises(DeviceError, match="not a language tag"):
+        language("fr; rm -rf", WIKI)
+    device.language = None                                   # an old phone cannot say
+    with pytest.raises(DeviceError, match="Android 13"), applied(device, language("ar", WIKI)):
+        pass
+    assert len(device.setting_log) == 2                      # nothing more was touched
+
+
+def test_dark_mode_is_not_changed_when_it_cannot_be_read() -> None:
+    device = phone()
+    device.night = ""                                        # the phone gave no answer
+    with pytest.raises(DeviceError, match="could not read"), applied(device, DARK):
+        pass
+    assert device.setting_log == []                          # nothing was touched
+
+
+def test_every_setting_is_put_back_even_if_one_of_them_fails() -> None:
+    device = phone()
+    both = Condition("both", "both", settings=(("system", "font_scale", "2.0"),
+                                               ("secure", "high_text_contrast_enabled", "1")))
+    real_put = device.put_setting
+
+    def flaky(namespace: str, key: str, value: str) -> None:
+        if key == "font_scale" and value == "":
+            raise DeviceError("adb went away")
+        real_put(namespace, key, value)
+
+    device.put_setting = flaky                               # type: ignore[method-assign]
+
+    def walk() -> None:
+        with applied(device, both):
+            pass
+
+    with pytest.raises(DeviceError, match="set by hand"):
+        walk()
+    assert device.get_setting("secure", "high_text_contrast_enabled") == ""   # put back anyway
+
+
+def test_a_phone_named_by_serial_must_be_an_emulator() -> None:
+    with pytest.raises(ConfigError, match="not an emulator"):
+        AndroidDevice(adb=Adb(exe="adb"), serial="R58M12345")
+
+
+# ---- walks made for modules ---------------------------------------------------------------------
+APP = find_app("wikipedia")
+
+
+def workspace_with_a_walked_journey(tmp_path: Path) -> pipeline.Context:
+    ctx = pipeline.Context(Settings(home=tmp_path, quiet_seconds=1), Workspace(tmp_path), APP,
+                           Platform.ANDROID)
+    ctx.space.root.mkdir(parents=True)
+    write_json(ctx.space.book, {
+        "app": APP.id, "platform": "android", "phase": "explore done", "phase_detail": "",
+        "journeys": [
+            {"id": "search", "name": "Search", "goal": "find an article", "steps": ["tap Search"],
+             "importance": 0.9, "origin": "research", "status": "completed",
+             "shots": [{"seq": 1, "file": "shots/0001.png", "screen": "Home", "action": "tap"}],
+             "run_id": "run-1", "outcome": "the search screen is open"},
+            {"id": "donate", "name": "Donate", "goal": "give money", "steps": ["tap Donate"],
+             "importance": 0.5, "origin": "research", "status": "blocked"}]})
+    return ctx
+
+
+def walker(seen: list[Request], element: int = 0) -> FakeLLM:
+    """A model that taps one element in each journey walk, then says it is done; it also
+    confirms second looks and reports nothing in reviews."""
+    clock = FakeClock()
+    tapped: set[str] = set()
+
+    def answer(request: Request) -> dict[str, Any]:
+        seen.append(request)
+        if "check another agent's claim" in request.system:
+            return {"verdict": "confirmed", "reason": "the search screen is showing"}
+        if "review" in request.system:
+            return {"findings": [], "summary": "fine"}
+        if "screen reader" in request.system and "You cannot see" in request.system:
+            return {"pick": 1, "sure": True, "trouble": ""}
+        base = {"type": "wait", "element": -1, "x": -1, "y": -1, "text": "", "submit": False,
+                "direction": ""}
+        ready = "Getting ready" in request.prompt        # the app is already on its start
+        walk = "blind" if "you are blind" in request.system.lower() else "sighted"
+        action = None
+        if not ready and "refused by the guard" not in request.prompt and walk not in tapped:
+            tapped.add(walk)
+            action = {"type": "tap", "element": element}
+        return {"screen": "Home" if action else "Search", "thinking": "t",
+                "journey_state": "working" if action else "completed", "note": "",
+                "last_result": "first", "last_result_note": "", "ops": [],
+                "stopped_by": "", "action": {**base, **(action or {})}}
+
+    return FakeLLM(answer, clock, seconds=1, cost_usd=0.01)
+
+
+def test_a_walk_by_ear_gets_no_picture_and_leaves_the_real_list_alone(tmp_path: Path) -> None:
+    ctx = workspace_with_a_walked_journey(tmp_path)
+    before = ctx.space.book.read_text()
+    seen: list[Request] = []
+    results = pipeline.build(ctx, modules.picks("by-ear"), llm=walker(seen), device=phone())
+    moves = [r for r in seen if "you are blind" in r.system.lower()]
+    assert moves
+    assert all(r.images == () for r in moves)                # never a picture
+    assert "[0] Search, button" in moves[0].prompt           # only what is read out
+    assert "Donate" not in moves[0].prefix                   # only completed journeys are walked
+    blind = of(results, "search", "by-ear")
+    assert (blind["verdict"], blind["facts"]["moves"]) == ("passes", 2)
+    assert list(results["journeys"]) == ["search"]
+    assert ctx.space.book.read_text() == before              # the real list was not touched
+    assert not ctx.space.runs.exists()                       # nor the real runs
+    assert ctx.space.walk("by-ear").runs.is_dir()
+
+
+def test_a_walk_under_a_setting_sets_it_and_puts_it_back(tmp_path: Path) -> None:
+    ctx = workspace_with_a_walked_journey(tmp_path)
+    device = phone()
+    results = pipeline.build(ctx, modules.picks("layout"), llm=walker([]), device=device)
+    assert ("system", "font_scale", "2.0") in device.setting_log
+    assert device.get_setting("system", "font_scale") == ""          # as it was: not set
+    large = of(results, "search", "layout")
+    assert (large["verdict"], large["walk"], large["facts"]["screens"]) == (
+        "passes", "large-text", 2)                           # the fake model reports nothing
+
+
+def test_the_motion_walk_watches_each_new_kind_of_screen(tmp_path: Path) -> None:
+    ctx = workspace_with_a_walked_journey(tmp_path)
+    (ctx.space.root / "stop").write_text("")                 # a stale stop request is cleared
+    results = pipeline.build(ctx, modules.picks("motion"), llm=walker([]), device=phone())
+    motion = of(results, "search", "motion")
+    assert motion["verdict"] == "passes"
+    assert "screens were watched" in motion["summary"]
+    run = ctx.space.walk("motion").latest_run()
+    assert run is not None
+    assert "motion" in read_probe(run, read_steps(run)[0]["probe"])
+
+
+def test_one_build_makes_each_walk_once_and_shares_it(tmp_path: Path) -> None:
+    """Three modules on the plain walk need one plain walk; it is saved and used again."""
+    ctx = workspace_with_a_walked_journey(tmp_path)
+    device = phone()
+    pipeline.build(ctx, modules.picks("keys,words,colours"), llm=walker([]), device=device)
+    assert device.inputs.count("launch") >= 1
+    assert len(list(ctx.space.walk("plain").runs.iterdir())) == 1
+    launches = len(device.inputs)
+    again = pipeline.build(ctx, modules.picks("keys"), llm=walker([]), device=device)
+    assert len(device.inputs) == launches                    # the saved walk: no phone
+    assert of(again, "search", "keys")["verdict"] == "passes"
+    never = pipeline.build(ctx, modules.picks("colours:dark"), llm=walker([]), device=device,
+                           walk=False)
+    assert of(never, "search", "colours:dark")["verdict"] == "not checked"
+    assert len(device.inputs) == launches
+
+
+def test_a_walk_in_another_language_presses_only_what_the_plain_walk_pressed(
+        tmp_path: Path) -> None:
+    ctx = workspace_with_a_walked_journey(tmp_path)
+    device = phone()
+    seen: list[Request] = []
+    results = pipeline.build(ctx, modules.picks("localization:fr"), llm=walker(seen),
+                             device=device)
+    found = of(results, "search", "localization:fr")
+    assert (found["verdict"], found["facts"]["language"]) == ("passes", "fr")
+    assert device.setting_log == [("language", WIKI, "fr"), ("language", WIKI, "")]
+    told = [r for r in seen if "set to the language" in r.prompt]
+    assert told
+    assert all('"fr"' in r.prompt for r in told)
+    # the plain walk tapped Search; a model that goes for Settings in French is refused
+    strict = phone()
+    pipeline.build(ctx, modules.picks("localization:de"), llm=walker(seen := [], element=1),
+                   device=strict)
+    assert strict.history == ["home"]                        # Settings was never opened
+    assert any("only controls that the plain walk already pressed" in r.prompt for r in seen)
+    assert strict.language == ""                             # and the language was put back
+
+
+def test_an_app_with_no_ids_is_not_walked_in_another_language(tmp_path: Path) -> None:
+    ctx = workspace_with_a_walked_journey(tmp_path)
+    bare = FakePhone([
+        FakeScreen("home", [el(0, "Search", focusable=True, package=WIKI)],
+                   showing=("MainActivity",), taps={"Search": "search"}, foreground=WIKI),
+        FakeScreen("search", [el(0, "Moon", focusable=True, package=WIKI)], foreground=WIKI),
+    ], start="home", package=WIKI)
+    results = pipeline.build(ctx, modules.picks("localization:fr"), llm=walker([]), device=bare)
+    found = of(results, "search", "localization:fr")
+    assert found["verdict"] == "not checked"
+    assert "cannot be kept safe" in found["summary"]
+    assert bare.setting_log == []                            # the language was never changed
+    assert not ctx.space.walk("language=fr").runs.exists()
+
+
+def test_an_unknown_walk_module_or_journey_is_refused(tmp_path: Path) -> None:
+    ctx = workspace_with_a_walked_journey(tmp_path)
+    with pytest.raises(ConfigError, match="unknown walk"):
+        pipeline.walk_for_modules(ctx, "sideways", ("search",), llm=walker([]), device=phone())
+    with pytest.raises(ConfigError, match="unknown journeys: nope"):
+        pipeline.build(ctx, modules.picks("by-ear"), ("nope",), llm=walker([]), device=phone())
+    with pytest.raises(ConfigError, match="unknown module 'sideways'"):
+        modules.picks("sideways")
+    with pytest.raises(ConfigError, match="cannot judge a 'dark' walk"):
+        modules.picks("keys:dark")
+    with pytest.raises(ConfigError, match="needs a value"):
+        modules.picks("localization")
+
+
+def test_a_walk_for_modules_adds_nothing_to_the_list(tmp_path: Path) -> None:
+    """The agent may want to add a journey it notices; these walks are of the ones given."""
+    ctx = workspace_with_a_walked_journey(tmp_path)
+    clock = FakeClock()
+
+    def answer(request: Request) -> dict[str, Any]:
+        if "check another agent's claim" in request.system:
+            return {"verdict": "confirmed", "reason": "seen"}
+        base = {"type": "wait", "element": -1, "x": -1, "y": -1, "text": "", "submit": False,
+                "direction": ""}
+        add = {"op": "add", "id": "", "name": "Something else", "goal": "g", "steps": ["s"],
+               "needs_first": "", "done_when": "", "importance": 0.5, "needs_account": False,
+               "reason": "noticed it", "sources": []}
+        return {"screen": "Home", "thinking": "t", "journey_state": "completed", "note": "",
+                "last_result": "first", "last_result_note": "", "journey_ops": [add],
+                "journey_note": "", "stopped_by": "", "action": base}
+
+    results = pipeline.build(ctx, modules.picks("by-ear"),
+                             llm=FakeLLM(answer, clock, seconds=1), device=phone())
+    assert list(results["journeys"]) == ["search"]
+    scratch = json.loads(ctx.space.walk("by-ear").book.read_text())
+    assert [j["id"] for j in scratch["journeys"]] == ["search"]
+
+
+# ---- the commands -------------------------------------------------------------------------------
+def test_the_use_command_runs_one_module_on_one_screenshot(tmp_path: Path, monkeypatch: Any,
+                                                           capsys: Any) -> None:
+    monkeypatch.setenv("JOURNEY_HOME", str(tmp_path))
+    assert main(["use", "keys", "--png", str(tmp_path / "missing.png")]) == 2
+    (tmp_path / "shot.png").write_bytes(PNG)
+    (tmp_path / "bad.json").write_text("not json")
+    assert main(["use", "keys", "--png", str(tmp_path / "shot.png"),
+                 "--tree", str(tmp_path / "bad.json")]) == 2
+    assert main(["use", "nope", "--png", str(tmp_path / "shot.png")]) == 2
+    assert main(["use", "motion", "--png", str(tmp_path / "shot.png")]) == 2   # walks only
+    (tmp_path / "home.json").write_text(json.dumps(screen_to_dict(HOME)))
+    capsys.readouterr()
+    assert main(["use", "keys", "--png", str(tmp_path / "shot.png"),
+                 "--tree", str(tmp_path / "home.json"), "--json"]) == 0        # no model needed
+    result = json.loads(capsys.readouterr().out)
+    assert result["verdict"] == "passes"
+    assert main(["use", "keys", "--png", str(tmp_path / "shot.png")]) == 0
+    assert "not checked" in capsys.readouterr().out          # a picture alone is not enough
+
+
+def test_the_modules_command_lists_what_can_be_picked(capsys: Any) -> None:
+    assert main(["modules"]) == 0
+    text = capsys.readouterr().out
+    for line in ("reader", "by-ear", "colours:dark", "localization:CODE", "journey build APP",
+                 "journey use colours"):
+        assert line in text, line
+    assert main(["modules", "--json"]) == 0
+    listed = json.loads(capsys.readouterr().out)
+    assert [m["key"] for m in listed] == [m.key for m in modules.ALL]
+
+
+def test_the_build_and_scorecard_commands(tmp_path: Path, monkeypatch: Any,
+                                          capsys: Any) -> None:
+    monkeypatch.setenv("JOURNEY_HOME", str(tmp_path))
+    assert main(["scorecard", "wikipedia"]) == 2             # nothing judged yet: says so
+    assert main(["build", "wikipedia", "--with", "keys"]) == 2          # no journeys yet
+    space = Workspace(tmp_path).app(APP, Platform.ANDROID)
+    app_with_run(space.root)
+    write_json(space.book, {"app": APP.id, "platform": "android", **BOOK})
+    assert main(["build", "wikipedia", "--with", "nope"]) == 2
+    capsys.readouterr()
+    assert main(["build", "wikipedia", "--with", "keys", "--no-walk"]) == 0   # no model, no phone
+    out = capsys.readouterr().out
+    assert "Open the menu: Keyboard and switch: fails" in out
+    assert "build: 2 journeys have results" in out
+    assert main(["scorecard", "wikipedia", "--save", str(tmp_path / "card.md")]) == 0
+    text = (tmp_path / "card.md").read_text()
+    assert text.startswith("# Accessibility scorecard: Wikipedia")
+    assert "| 2.1.1 Keyboard | A |" in text
+    capsys.readouterr()
+    assert main(["scorecard", "wikipedia", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["counts"]["fails"] >= 1

@@ -105,6 +105,15 @@ def _step(number: int, step: Step) -> StepResult:
                            "get to it")
 
 
+def out_of_reach(screen: Observation) -> list[str]:
+    """The named controls on one screen that neither take focus themselves nor sit in
+    something that does. For judging a single screen, with no walk to say what is used."""
+    names = [_name(e) for e in screen.elements
+             if e.clickable and e.area > 0 and e.label.strip()
+             and not _focus_holder(e, screen)]
+    return list(dict.fromkeys(names))
+
+
 def _focus_holder(target: Element, screen: Observation) -> bool:
     """The control itself, the smallest control around it, or (for a row) its list can
     take focus."""

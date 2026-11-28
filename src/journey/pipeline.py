@@ -5,46 +5,51 @@ only knows the interfaces.
     research(app)  ->  book.json            journeys from public information
     analyze(app)   ->  source.json          screens and paths in the code
     explore(app)   ->  runs/<id>/           the walk: screenshots, steps, coverage, report
+    build(app)     ->  results.json         the picked modules, on the walked journeys
     lessons(app)   ->  lessons.json         what the run suggests changing in journey itself
 """
 
 import json
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from journey import access
+from journey import builder, modules
 from journey.book import BookStore, read_book, read_events, write_json
 from journey.catalog import App, Platform
 from journey.config import Settings
 from journey.coverage import Coverage, measure, seen_from_steps
 from journey.device import AndroidDevice
-from journey.device.conditions import DARK, HIGH_CONTRAST, LARGE_TEXT, applied
-from journey.errors import ConfigError, JourneyError
+from journey.device.conditions import (
+    DARK,
+    HIGH_CONTRAST,
+    LARGE_TEXT,
+    Condition,
+    applied,
+    language,
+)
+from journey.errors import ConfigError, DeviceError, JourneyError
 from journey.explore import (
     Explorer,
     ExploreResult,
-    Probe,
     Recorder,
     RunRecord,
     Verifier,
     read_steps,
 )
 from journey.explore import prompts as explore_prompts
-from journey.explore.view import Look
 from journey.lessons import Lesson, LessonBook, collect, reflect
 from journey.live import app_state
 from journey.llm import LLM, AnthropicAPILLM, ClaudeCodeLLM
-from journey.motion import watch
+from journey.module import PLAIN, Tools
 from journey.report import write_report
 from journey.research import Researcher, ResearchResult
 from journey.research.sources import SourceChecker
 from journey.safety import Guard
-from journey.screen import Observation
-from journey.screenreader import ByEar
+from journey.safety.known import KnownPresses
 from journey.source import SourceMap, analyze, commit_of, ensure_checkout
 from journey.stopping import QuietWindow
 from journey.workspace import AppSpace, Workspace
@@ -157,64 +162,78 @@ def explore(ctx: Context, serial: str = "", snapshot: str = "", rewalk: bool = F
     return result
 
 
-# How each live accessibility walk is made: (the check its result is filed under, the
-# phone setting it is made under, whether the agent perceives by ear, the probes it runs).
-LIVE_WALKS = {
-    "blind": (access.BLIND, None, True, ()),
-    "large-text": (access.LARGE_TEXT, LARGE_TEXT, False, ()),
-    "dark": (access.DARK, DARK, False, ()),
-    "high-contrast": (access.HIGH_CONTRAST, HIGH_CONTRAST, False, ()),
-    "motion": (access.MOTION, None, False, ("motion",)),
-}
+# The phone settings a walk can be made under, by the walk's name. A walk named
+# "language=fr" sets the app's language. A walk no setting is named for ("by-ear",
+# "motion") is one a module brings its own equipment to: a way of perceiving, or a probe.
+SETTINGS: dict[str, Condition] = {"large-text": LARGE_TEXT, "dark": DARK,
+                                  "high-contrast": HIGH_CONTRAST}
+LANGUAGE = "language="
+NO_IDS = ("this app's screens have no ids to tell controls apart by, so a walk in another language "
+          "cannot be kept safe (the guard cannot read the words); judge single screenshots "
+          "instead: `journey use localization --png FILE --language CODE`")
 
 
-def _probe_motion(look: Look, obs: Observation) -> dict[str, Any]:
-    """Watch the screen for a few seconds without touching it."""
-    return {"motion": watch(look).to_dict()}
+def build(ctx: Context, picked: Sequence[modules.Pick], journey_ids: Sequence[str] = (),
+          serial: str = "", rewalk: bool = False, walk: bool = True, llm: LLM | None = None,
+          device: AndroidDevice | None = None,
+          say: Callable[[str], None] = lambda line: None) -> dict[str, Any]:
+    """Run the picked modules on the named journeys (default: every completed journey).
+
+    A module judges what a walk saved. Walks that are missing are made first, on the
+    phone (`walk=False`: never; modules whose walk is missing say "not checked"). `rewalk`
+    makes every needed walk again. Only `results.json` and the scratch walks are written;
+    the journey list and its runs are not touched."""
+    book = read_book(ctx.space)
+    if book is None:
+        raise ConfigError(f"no journeys yet: run `journey research {ctx.app.id}` first")
+
+    def walker(kind: str, ids: Sequence[str], known: frozenset[str]) -> Mapping[str, str]:
+        return walk_for_modules(ctx, kind, ids, known, serial, llm, device)
+
+    tools = Tools(llm or ctx.llm(ctx.settings.access_effort))
+    return builder.build(ctx.space, book, picked, modules.rules(), tools, journey_ids,
+                         walker if walk else None, rewalk, say)
 
 
-# A probe only looks: it is handed a way to look, not the phone (journey.explore.view).
-PROBES: dict[str, Probe] = {"motion": _probe_motion}
+def walk_for_modules(ctx: Context, kind: str, journey_ids: Sequence[str],
+                     known: frozenset[str] = frozenset(), serial: str = "",
+                     llm: LLM | None = None,
+                     device: AndroidDevice | None = None) -> dict[str, str]:
+    """Walk journeys again, the way `kind` names, and save the walk for modules to judge.
 
-
-def live_walk(ctx: Context, mode: str, journey_ids: tuple[str, ...] = (), serial: str = "",
-              llm: LLM | None = None, device: AndroidDevice | None = None,
-              say: Callable[[str], None] = lambda line: None) -> dict[str, Any]:
-    """Walk journeys again under one accessibility condition and record what happened.
-
-    `mode`: "blind" (the agent gets only what a screen reader says), "large-text", "dark",
-    "high-contrast" (the phone is set that way for the walk and put back afterwards), or
-    "motion" (each new screen is watched for movement). `journey_ids`: which
-    journeys (default: every journey the last ordinary walk completed).
+    `kind`: "plain"; a phone setting ("large-text", "dark", "high-contrast": the phone is
+    set that way for the walk and put back afterwards); "language=fr" (the app is set to
+    that language and put back; `known` is then the only controls that may be pressed);
+    or a walk a module brings equipment to ("by-ear": the agent gets only what a screen
+    reader says; "motion": each new screen is watched).
 
     The walk runs on a scratch copy of the journey list in its own folder, so the real
-    list, its statuses and its runs are not touched. Only `access.json` is written."""
-    if mode not in LIVE_WALKS:
-        raise ConfigError(f"unknown walk {mode!r}; known: {', '.join(LIVE_WALKS)}")
+    list, its statuses and its runs are not touched. Returns, for each journey that was
+    not walked, why."""
     if ctx.platform is not Platform.ANDROID:
-        raise ConfigError("live accessibility walks drive Android today")
+        raise ConfigError("walks drive Android today")
+    owners = [m for m in modules.ALL if m.walk == kind and (m.view or m.probe)]
+    if kind != PLAIN and kind not in SETTINGS and not kind.startswith(LANGUAGE) and not owners:
+        raise ConfigError(f"unknown walk {kind!r}; known: plain, {', '.join(SETTINGS)}, "
+                          f"{LANGUAGE}CODE, "
+                          + ", ".join(m.walk for m in modules.ALL if m.view or m.probe))
     main = read_book(ctx.space)
     if main is None:
         raise ConfigError(f"no journeys yet: run `journey research {ctx.app.id}` first")
-    wanted = set(journey_ids)
-    chosen = [j for j in main["journeys"]
-              if (j["id"] in wanted if wanted else j.get("status") == "completed")]
-    unknown = wanted - {j["id"] for j in chosen}
-    if unknown:
-        raise ConfigError(f"unknown journeys: {', '.join(sorted(unknown))}")
-    if not chosen:
-        raise ConfigError("no journey to walk: none is completed yet, and none was named")
+    chosen = builder.journeys_of(main, journey_ids)
+    if kind.startswith(LANGUAGE) and not known:
+        return {j["id"]: NO_IDS for j in chosen}
     ctx.clear_stop()
     with BookStore(ctx.space) as real:           # one walk at a time on this app's phone:
         real.open(ctx.app.id, ctx.platform.value)    # an ordinary run holds the same lock
-        return _walk_under(ctx, mode, chosen, main, serial, llm, device, say)
+        _walk(ctx, kind, chosen, main, known, serial, llm, device)
+    return {}
 
 
-def _walk_under(ctx: Context, mode: str, chosen: list[dict[str, Any]], main: dict[str, Any],
-                serial: str, llm: LLM | None, device: AndroidDevice | None,
-                say: Callable[[str], None]) -> dict[str, Any]:
-    check, condition, by_ear, probe_names = LIVE_WALKS[mode]
-    scratch = ctx.space.condition(mode)
+def _walk(ctx: Context, kind: str, chosen: list[dict[str, Any]], main: dict[str, Any],
+          known: frozenset[str], serial: str, llm: LLM | None,
+          device: AndroidDevice | None) -> None:
+    scratch = ctx.space.walk(kind)
     scratch.root.mkdir(parents=True, exist_ok=True)
     reset = {"status": "proposed", "shots": [], "run_id": "", "outcome": "", "check": "",
              "stopped_by": ""}
@@ -225,6 +244,13 @@ def _walk_under(ctx: Context, mode: str, chosen: list[dict[str, Any]], main: dic
     phone = device or AndroidDevice(serial=serial)
     if not phone.installed(package):
         raise ConfigError(f"{package} is not installed on {phone.serial}")
+    try:
+        condition = (language(kind.removeprefix(LANGUAGE), package)
+                     if kind.startswith(LANGUAGE) else SETTINGS.get(kind))
+    except DeviceError as err:
+        raise ConfigError(str(err)) from err
+    owners = [m for m in modules.ALL if m.walk == kind]
+    view = next((m.view for m in owners if m.view is not None), None)
     run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     with BookStore(scratch) as store:
         book = store.open(ctx.app.id, ctx.platform.value)
@@ -232,17 +258,20 @@ def _walk_under(ctx: Context, mode: str, chosen: list[dict[str, Any]], main: dic
                            model=ctx.settings.model, effort=ctx.settings.explore_effort,
                            prompt_version=explore_prompts.VERSION, device=phone.serial,
                            app_version=phone.app_version(package),
-                           extra={"accessibility_walk": mode})
+                           extra={"walk": kind})
         explorer = Explorer(
             llm=llm or ctx.llm(ctx.settings.explore_effort), device=phone,
-            verifier=Verifier(llm or ctx.llm()), guard=Guard(package), book=book,
-            recorder=Recorder(scratch.run(run_id)), quiet=QuietWindow(ctx.settings.quiet_seconds),
+            verifier=Verifier(llm or ctx.llm()),
+            # in another language the guard cannot read the words: only known controls
+            guard=(KnownPresses(package, known) if kind.startswith(LANGUAGE)
+                   else Guard(package)),
+            book=book, recorder=Recorder(scratch.run(run_id)),
+            quiet=QuietWindow(ctx.settings.quiet_seconds),
             app=ctx.app, platform=ctx.platform, record=record,
             max_moves_per_journey=ctx.settings.max_moves_per_journey,
             max_free_moves=0,                        # only the named journeys, no looking around
             should_stop=ctx.stop_requested, settle_seconds=ctx.settings.settle_seconds,
-            view=ByEar() if by_ear else None,
-            probes=tuple(PROBES[name] for name in probe_names),
+            view=view, probes=tuple(m.probe for m in owners if m.probe is not None),
             fixed_list=True)                         # and nothing is added to the list
         try:
             if condition is not None:
@@ -252,12 +281,7 @@ def _walk_under(ctx: Context, mode: str, chosen: list[dict[str, Any]], main: dic
                 explorer.run()
         finally:
             phone.close()
-    walked = read_book(scratch) or {"journeys": []}
-    checker = llm or ctx.llm(ctx.settings.access_effort)
-    if check in access.LIVE:
-        return access.record_live(ctx.space, check, scratch.run(run_id), walked, checker, say)
-    return access.check_run(ctx.space, scratch.run(run_id), walked, checker, only=(check,),
-                            say=say)
+            builder.save_walk(scratch.run(run_id), read_book(scratch) or {"journeys": []})
 
 
 def lessons(ctx: Context, run_id: str = "", llm: LLM | None = None) -> list[Lesson]:

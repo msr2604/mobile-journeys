@@ -198,11 +198,13 @@ The page is plain modules in `live/web/`, with no build step and no dependencies
 - `model.js`: turns the state the server sends into what the page shows: groups, filters,
   counts, the headline. Pure.
 - `render.js`: turns that into HTML strings. Pure.
+- `pages.js`: the full pages: one journey, the builder, the scorecard. Pure. It knows no
+  module: the state carries the list of modules and their results, all in one shape.
 - `app.js`: the only part that touches the document or the network (polling, clicks, the
   screenshot viewer).
 
 `live/page.py` joins them into the one page the server sends and the report embeds. Because
-three of the four modules are pure functions, `node --test tests/web` checks them without a
+all but one of these files are pure functions, `node --test tests/web` checks them without a
 browser, and `pytest` runs those tests too when Node is installed.
 
 ## Lessons: what a run says about journey
@@ -240,14 +242,17 @@ So any part can be lifted into a repository of its own with exactly the parts it
 | Coverage | `coverage/` | screens reached and paths taken, against the source map | `source` | with `source` |
 | Explorer | `explore/` | an agent walks each journey; the second look checks "done" | kernel, `device`, `llm`, `safety`, `screen`, `stopping` | the core of journey |
 | Scoring | `score.py` | precision, recall and second-look agreement against an answer key | `book` | **yes**, with the kernel |
-| Screen reader | `screenreader/` | what is read out on a screen, what is wrong with it, the reading order, a journey walked by ear | `screen`, `llm` | **yes**, with `screen.py` and `llm` |
-| Colours | `colors/` | measured text contrast, colour-vision views, a model's review of one screenshot | `screen`, `llm` | **yes**, with `screen.py` and `llm` |
-| Layout | `layout/` | does a screen still fit with the largest text | `screen`, `llm` | **yes**, with `screen.py` and `llm` |
-| Words | `words/` | reading level, and a model's review of the app's own words | `screen`, `llm` | **yes**, with `screen.py` and `llm` |
-| Keys | `keys/` | can each step be done with a keyboard or a switch | `screen` | **yes**, with `screen.py` |
-| Motion | `motion/` | does a screen move by itself or show messages that vanish | `screen` | **yes**, with `screen.py` |
+| Module contract | `module.py` | what every module is given and gives back | `screen`, `llm` | shared by the modules |
+| Screen reader | `screenreader/` | what is read out on a screen, what is wrong with it, the reading order, a journey walked by ear | `screen`, `llm`, `module` | **yes**, with those |
+| Colours | `colors/` | measured text contrast, colour-vision views, a model's review of one screenshot | `screen`, `llm`, `module` | **yes**, with those |
+| Layout | `layout/` | does a screen still fit with the largest text | `screen`, `llm`, `module` | **yes**, with those |
+| Words | `words/` | reading level, and a model's review of the app's own words | `screen`, `llm`, `module` | **yes**, with those |
+| Localization | `localization/` | is a screen properly shown in another language | `screen`, `llm`, `module` | **yes**, with those |
+| Keys | `keys/` | can each step be done with a keyboard or a switch | `screen`, `module` | **yes**, with those |
+| Motion | `motion/` | does a screen move by itself or show messages that vanish | `screen`, `module` | **yes**, with those |
 | Scorecard | `scorecard/` | findings laid against the WCAG 2.2 rules | nothing | **yes**, alone |
-| Accessibility glue | `access.py` | feeds the checks from what walks saved, records walks made under a condition, saves `access.json` | kernel, `explore`, `device`, the checks | no |
+| Module list | `modules.py` | every module, and how one is picked by name | the modules | no: it is the list |
+| Builder | `builder.py` | runs the picked modules: finds or asks for each walk, files results in `results.json` | kernel, `explore`, `module`, `safety`, `scorecard` | no |
 | Lessons | `lessons/` | counted facts from a run, suggested changes for a person | `book`, `llm` | with the kernel and `llm` |
 | Phone | `device/` | reading the screen and touching it (adb today) | `screen`, `errors` | **yes** |
 | Models | `llm/` | one structured answer per request (Claude plan or API) | `errors`, `imaging` | **yes** |
@@ -270,48 +275,85 @@ To split a part out:
 Adding an import between parts is a design decision: change `ALLOWED` in the same commit,
 on purpose, so the map above stays true.
 
-## Accessibility checks
+## Modules and the builder
 
-Seven parts that know nothing of each other or of the rest of journey: `screenreader`,
-`colors`, `layout`, `keys`, `motion`, `words`, `scorecard`. Each takes plain data (a
-screen's elements, a screenshot, findings) and, where it uses one, a model interface, and
-returns a result object. None touches a phone, the journey list or the explorer.
-`access.py` is the only code that knows all of them and knows what a run looks like on
-disk; a test (`test_the_accessibility_checks_each_stand_alone`) holds that line.
+A module is one capability, in a package of its own: `screenreader` (two modules: the
+replay and the walk by ear), `colors`, `layout`, `keys`, `motion`, `words`,
+`localization`. [docs/MODULES.md](MODULES.md) is the guide to the contract and to writing
+one; this section says how the pieces fit.
 
-Three things in the rest of journey make them possible, and none of them knows what it is
+```
+            journey.module            the contract: Walked / Shot in, Result out
+           /      |       \
+   screenreader  colors  ...           each module: knows the contract, nothing else
+           \      |       /
+            journey.modules           the one list of them; a pick is "colours:dark"
+                  |
+   cli ---- pipeline.build ---- journey.builder ---- results.json ---- dashboard
+                  |                    |
+          walk_for_modules      finds the saved walk each pick needs,
+          (drives the phone)    hands it to the module, files the result
+```
+
+- **One contract** (`module.py`). Every module is given the same input, a `Walked` (one
+  journey as it was walked) or a `Shot` (one screenshot), and gives back the same output,
+  a `Result` (verdict, summary, findings). So whatever runs modules needs to know nothing
+  about any of them.
+- **Modules know nothing of each other** or of the rest of journey: only the contract, the
+  screen types and, where one uses a model, the model interface. None touches a phone, the
+  journey list or the explorer (`test_every_module_stands_alone`).
+- **The builder knows no module** (`builder.py`). It is handed picks, works out which
+  walks they need, finds each walk's saved material or asks a `Walker` to make it, calls
+  `judge`, and stores what comes back. Only the picked modules run; a result is replaced
+  only by running that pick again (`test_the_builder_and_the_dashboard_know_no_module`).
+- **The dashboard knows no module** either. The state carries the list of modules (handed
+  in by `journey serve`) and the results, all in one shape; `pages.js` renders any of
+  them. Its builder panel writes the command to copy and starts nothing.
+- **The scorecard knows the rules, not the modules.** Each module names the WCAG rules its
+  kinds of finding bear on; `scorecard.build` lays findings against them.
+
+Three things in the rest of journey make this possible, and none of them knows what it is
 used for:
 
 - Every move saves, next to its screenshot, the screen's elements (`shots/0001.json`) and
   the element that was used (`kind`, `target` in the step log), so a journey can be
-  replayed without a phone.
+  judged again and again without a phone.
 - A walk can be given a `ScreenView` (`explore/view.py`): how the agent perceives each
-  screen. The default is sight. `screenreader.ByEar` gives it only what a screen reader
-  says and no picture; the explorer just asks the view to describe the screen.
+  screen. The default is sight. The screen-reader module's `ByEar` gives it only what a
+  screen reader says and no picture; the explorer just asks the view to describe the
+  screen.
 - A walk can be given probes: functions that look at each kind of screen seen for the
-  first time (`motion.watch`), whose findings are saved beside the screenshot. A probe is
-  handed a way to look and nothing else, so it cannot act on the phone or get round the
-  guard. (Stepping through a screen with Tab would move the page under the walk, so the
-  keyboard check judges each step from its saved screen instead.)
+  first time (the motion module's), whose findings are saved beside the screenshot. A
+  probe is handed a way to look and nothing else, so it cannot act on the phone or get
+  round the guard.
 
-Walks under a condition (`pipeline.live_walk`) run on a scratch copy of the journey list
-under `access/<walk>/`, with the list fixed (nothing is added) and no free exploration.
-Phone settings (text size, dark mode, high-contrast text) are set through
+Walks made for modules (`pipeline.walk_for_modules`) run on a scratch copy of the journey
+list under `walks/<walk>/`, with the list fixed (nothing is added) and no free
+exploration; how each journey ended is kept with the run (`walk.json`). Phone settings
+(text size, dark mode, high-contrast text, the app's language) are set through
 `device/conditions.py`, which always puts them back.
+
+A walk in another language gets a stricter guard (`safety/known.py`): the guard goes by
+words and cannot read them there, so only controls the plain walk already pressed may be
+pressed, matched by what does not change with the language. [SAFETY.md](SAFETY.md) has
+the rule and its limit.
 
 The same rule as everywhere else: code measures and compares, the model only perceives.
 
 - Screen reader: code builds what is read out and flags what is certain (a control with no
   name, an order that goes back up the screen). The model, given only that text, picks a
   stop; code compares the pick with the control the walk used and sets the verdict.
-- Colours, layout, words: code measures (contrast from pixels, text past the screen's
-  edge, reading level) and renders the colour-vision views with published matrices. The
-  model looks, reports, and says how serious each finding is; code sets pass, check or
-  fail from the measurements and that seriousness. What code can only suspect (two overlapping boxes) is
-  handed to the model as a place to look, never counted by itself.
+- Colours, layout, words, localization: code measures or finds what is certain (contrast
+  from pixels, text past the screen's edge, reading level, a placeholder shown raw) and
+  renders the colour-vision views with published matrices. The model looks, reports, and
+  says how serious each finding is; code sets the verdict from the measurements and that
+  seriousness. What code can only suspect (two overlapping boxes, a text that did not
+  change from the first language) is handed to the model as a place to look, never
+  counted by itself.
 - Keys, motion, scorecard: code only.
 - A walk that was stopped, ran out of moves or never started is "not checked", never a
-  failure: it says nothing about the app.
+  failure: it says nothing about the app. A walk that journey's own guard stopped is not
+  held against the app either; the screens it did reach are still judged.
 
 ## Decisions worth knowing
 

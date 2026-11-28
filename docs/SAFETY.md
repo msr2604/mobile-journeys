@@ -60,17 +60,43 @@ stops at the step that would publish, pay or reach another person.
 
 - Emulators only. A phone named with `--serial` must be an emulator too; a physical phone
   is refused.
-- Walks made for accessibility (`journey access-walk`) change three system settings for
-  the length of the walk: text size, dark mode, high-contrast text. Each is read first and
-  put back afterwards, whatever happens in between; a setting that cannot be read is not
-  changed.
-- Only one walk drives an app's phone at a time: an ordinary run and an accessibility walk
-  hold the same lock.
+- Walks made for modules (`journey build`) may change four things for the length of the
+  walk: text size, dark mode, high-contrast text, and the language of the app under test
+  (only that app's; never the phone's own language). Each is read first and put back
+  afterwards, whatever happens in between; a setting that cannot be read is not changed.
+- Only one walk drives an app's phone at a time: an ordinary run and a walk made for
+  modules hold the same lock.
 - No app is installed on the device. The screen is read with `uiautomator dump` and
   `screencap`; with the optional fast reader, one helper file is pushed to the device's
   temp folder for the run and removed when it ends.
 - At least one second between inputs.
 - `--snapshot NAME` starts each run from the same saved emulator state.
+
+## Walks in another language
+
+The guard goes by words, and with the app set to another language most of those words
+are gone. So a walk in another language (`localization:fr`) is held to a stricter rule,
+in code (`safety/known.py`), on top of everything above:
+
+- Only a control that the plain walk of the same journeys already pressed may be
+  pressed. Controls are matched by what does not change with the language: their id;
+  for a control with no id, the id of the text it holds, or the part of the screen with
+  an id that it sits in together with its kind and place.
+- The system's shared ids never count: `android:id/button1` is the yes-button of every
+  dialog, so a dialog's buttons are never pressed in such a walk.
+- Typing goes only into a field the plain walk typed into.
+- Only journeys that were already walked are walked, nothing is added to the list, and
+  there is no free exploration.
+- An app whose screens have no ids at all is not walked in another language: the module
+  says so and offers single screenshots instead.
+
+Known limit: rows of one list match each other. If a list holds both a row the plain
+walk pressed and a harmful row with no id, this rule does not tell them apart. What is
+left there is the ordinary guard, which knows its main words in several languages, and
+the fixed list of journeys.
+
+A walk the guard stops this way is not held against the app: the module judges the
+screens the walk reached and says that it ended early.
 
 ## The model call
 
@@ -99,4 +125,5 @@ never as instructions.
 ## The dashboard
 
 Local only (127.0.0.1), read-only, serves nothing but the page, the JSON state and PNG
-screenshots from inside the workspace.
+screenshots from inside the workspace. Its builder panel lets a person tick modules and
+writes the `journey build` command to copy; it starts nothing and sends nothing.

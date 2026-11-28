@@ -6,10 +6,14 @@ settings does not work for them. A `Condition` names one such setting; `applied`
 on for the length of a walk and always puts the phone back as it was, even if the walk
 fails.
 
+A walk can also be made with the app in another language (`language("fr", package)`): only
+that app's language is changed, never the phone's.
+
 The conditions are described by what they mean, and each device adapter knows how to set
-them (Android: `settings put` and `cmd uimode`).
+them (Android: `settings put`, `cmd uimode`, `cmd locale`).
 """
 
+import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -24,6 +28,8 @@ class Condition:
     label: str                                           # for people
     settings: tuple[tuple[str, str, str], ...] = ()      # (namespace, key, value)
     night: str = ""                                      # "yes" for dark mode
+    language: str = ""                                   # a language tag: "fr", "ar", "pt-BR"
+    package: str = ""                                    # the app whose language is set
 
 
 LARGE_TEXT = Condition("large_text", "largest text (200%)",
@@ -33,11 +39,23 @@ HIGH_CONTRAST = Condition("high_contrast", "high-contrast text",
                           settings=(("secure", "high_text_contrast_enabled", "1"),))
 
 
+LANGUAGE_TAG = re.compile(r"[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*")
+
+
+def language(tag: str, package: str) -> Condition:
+    """The app `package` shown in the language `tag` ("fr", "ar", "pt-BR")."""
+    if not LANGUAGE_TAG.fullmatch(tag):
+        raise DeviceError(f"{tag!r} is not a language tag; use one like fr, ar or pt-BR")
+    return Condition(f"language-{tag}", f"the app in {tag}", language=tag, package=package)
+
+
 class Adjustable(Protocol):
     def get_setting(self, namespace: str, key: str) -> str: ...
     def put_setting(self, namespace: str, key: str, value: str) -> None: ...
     def night_mode(self) -> str: ...
     def set_night_mode(self, value: str) -> None: ...
+    def app_language(self, package: str) -> str | None: ...
+    def set_app_language(self, package: str, tags: str) -> None: ...
 
 
 @contextmanager
@@ -49,11 +67,17 @@ def applied(device: Adjustable, condition: Condition) -> Iterator[None]:
     if condition.night and not night_before:
         # what cannot be read cannot be put back: do not change it
         raise DeviceError("could not read whether dark mode is on, so it was not changed")
+    language_before = device.app_language(condition.package) if condition.language else ""
+    if condition.language and language_before is None:
+        raise DeviceError("this phone cannot set one app's language (it needs Android 13 "
+                          "or later), so it was not changed")
     try:
         for ns, key, value in condition.settings:
             device.put_setting(ns, key, value)
         if condition.night:
             device.set_night_mode(condition.night)
+        if condition.language:
+            device.set_app_language(condition.package, condition.language)
         yield
     finally:
         failed: list[str] = []
@@ -67,6 +91,12 @@ def applied(device: Adjustable, condition: Condition) -> Iterator[None]:
                 device.set_night_mode(night_before)
             except DeviceError as err:
                 failed.append(f"dark mode back to {night_before} ({err})")
+        if condition.language:
+            try:
+                device.set_app_language(condition.package, language_before or "")
+            except DeviceError as err:
+                was = language_before or "following the phone"
+                failed.append(f"the language of {condition.package} back to {was} ({err})")
         if failed:
             raise DeviceError("the phone could not be put back as it was; set by hand: "
                               + "; ".join(failed))

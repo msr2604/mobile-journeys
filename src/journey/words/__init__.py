@@ -8,9 +8,13 @@
 
 Input is text: the words of one screen or of a journey's screens. No phone, no picture.
 
-Depends on: journey.screen and journey.llm (the model interface) only.
+- `WORDS`: all of it as a module (journey.module), for a walked journey or one screen
+
+Depends on: journey.screen, journey.llm (the model interface) and journey.module only.
 """
 
-from journey.words.review import Reading, Seen, WordsReview, measure, review, texts_of
+from journey.screen import texts_of
+from journey.words.module import WORDS
+from journey.words.review import Reading, Seen, WordsReview, measure, review
 
-__all__ = ["Reading", "Seen", "WordsReview", "measure", "review", "texts_of"]
+__all__ = ["WORDS", "Reading", "Seen", "WordsReview", "measure", "review", "texts_of"]

@@ -13,14 +13,33 @@ Four things, each usable on its own:
 Input is a screen as data (journey.screen), never a phone: this part reads what was saved,
 so it runs after a walk, on one journey or on one screen from anywhere.
 
-Depends on: journey.screen and journey.llm (the model interface) only.
+- `READER`, `BY_EAR`: the replay and the walk by ear as modules (journey.module)
+
+Depends on: journey.screen, journey.llm (the model interface) and journey.module only.
 """
 
 from journey.screenreader.announce import Announcement, announce, stop_for
 from journey.screenreader.audit import Finding, ScreenAudit, audit
+from journey.screenreader.module import BY_EAR, READER
 from journey.screenreader.order import jumps
 from journey.screenreader.view import ByEar
 from journey.screenreader.walk import JourneyWalk, Pick, StepResult, StepView, find, walk
 
-__all__ = ["Announcement", "ByEar", "Finding", "JourneyWalk", "Pick", "ScreenAudit",
-           "StepResult", "StepView", "announce", "audit", "find", "jumps", "stop_for", "walk"]
+__all__ = [
+           "BY_EAR",
+           "READER",
+           "Announcement",
+           "ByEar",
+           "Finding",
+           "JourneyWalk",
+           "Pick",
+           "ScreenAudit",
+           "StepResult",
+           "StepView",
+           "announce",
+           "audit",
+           "find",
+           "jumps",
+           "stop_for",
+           "walk",
+]

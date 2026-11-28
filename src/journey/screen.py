@@ -6,6 +6,7 @@ the explorer and every device adapter speak in these types, so any of them can b
 out of journey with this one file and nothing more.
 """
 
+import hashlib
 from dataclasses import asdict, dataclass, field, fields
 from typing import Any
 
@@ -89,3 +90,28 @@ def screen_from_dict(raw: dict[str, Any], png: bytes = b"") -> Observation:
     return Observation(png=png, elements=tuple(elements),
                        foreground=str(raw.get("foreground", "")), size=(int(width), int(height)),
                        keyboard=bool(raw.get("keyboard", False)))
+
+
+def kind_of(elements: list[Element] | tuple[Element, ...]) -> str:
+    """A fingerprint of what *kind* of screen this is: which kinds of controls, with which
+    ids, ignoring every text. Two articles share one; an article and the settings do not.
+    Used to notice a screen not seen before, and to judge each kind of screen once, on any
+    platform, without a model."""
+    parts = sorted({f"{e.cls.rsplit('.', 1)[-1]}|{e.resource_id}" for e in elements
+                    if e.area > 0 and (e.resource_id or e.clickable or e.editable)})
+    return hashlib.sha1("\n".join(parts).encode(), usedforsecurity=False).hexdigest()[:12]
+
+
+MAX_TEXTS = 150
+MAX_TEXT_CHARS = 200
+
+
+def texts_of(elements: tuple[Element, ...] | list[Element]) -> list[str]:
+    """The distinct texts a screen shows, in order, each cut to a readable length."""
+    seen: dict[str, None] = {}
+    for e in elements:
+        for raw in (e.text, e.desc):
+            words = " ".join(raw.split())[:MAX_TEXT_CHARS]
+            if words:
+                seen.setdefault(words)
+    return list(seen)[:MAX_TEXTS]

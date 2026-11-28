@@ -11,13 +11,28 @@ Three things, each usable on its own:
 
 Input is one screenshot (with the screen's elements when there are any), never a phone.
 
-Depends on: journey.screen and journey.llm (the model interface) only. Pillow is needed
-for the measuring and the views; without it the model reviews the original alone.
+- `COLOURS`: all of it as a module (journey.module), for a walked journey or one
+  screenshot
+
+Depends on: journey.screen, journey.llm (the model interface) and journey.module only.
+Pillow is needed for the measuring and the views; without it the model reviews the
+original alone.
 """
 
 from journey.colors.contrast import TextContrast, luminance, measure, ratio
+from journey.colors.module import COLOURS
 from journey.colors.review import ColourReview, Seen, review
 from journey.colors.vision import KINDS, simulate
 
-__all__ = ["KINDS", "ColourReview", "Seen", "TextContrast", "luminance", "measure", "ratio",
-           "review", "simulate"]
+__all__ = [
+           "COLOURS",
+           "KINDS",
+           "ColourReview",
+           "Seen",
+           "TextContrast",
+           "luminance",
+           "measure",
+           "ratio",
+           "review",
+           "simulate",
+]

@@ -25,14 +25,11 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from journey.llm import LLM, Request, ask_with_retry
-from journey.screen import Element
 
 VERSION = "words-1"
 PASSES, CHECK, FAILS = "passes", "check", "fails"
 KIND = ("jargon", "unclear_action", "unclear_error", "two_names", "abbreviation",
         "long_sentence", "other")
-MAX_TEXTS = 150
-MAX_CHARS = 200
 
 SYSTEM = """\
 You review the words of a mobile app for plain language. You get the texts that appear on \
@@ -118,17 +115,6 @@ class WordsReview:
         return {"verdict": self.verdict, "summary": self.summary, "version": self.version,
                 "reading": self.reading.to_dict() if self.reading else None,
                 "seen": [s.to_dict() for s in self.seen], "cost_usd": round(self.cost_usd, 4)}
-
-
-def texts_of(elements: tuple[Element, ...] | list[Element]) -> list[str]:
-    """The distinct texts a screen shows, in order, each cut to a readable length."""
-    seen: dict[str, None] = {}
-    for e in elements:
-        for raw in (e.text, e.desc):
-            words = " ".join(raw.split())[:MAX_CHARS]
-            if words:
-                seen.setdefault(words)
-    return list(seen)[:MAX_TEXTS]
 
 
 def measure(texts: list[str]) -> Reading | None:

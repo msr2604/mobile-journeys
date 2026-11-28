@@ -72,10 +72,14 @@ export function metrics(state, now) {
     const cost = costRow(run);
     if (cost) rows.push(["Model cost", cost]);
   }
-  const card = state.access && state.access.scorecard;
+  const results = state.results, card = results && results.scorecard;
   if (card) {
-    rows.push(["Accessibility", `<b>${esc(card.counts.fails)}</b> <small>WCAG rules with evidence against them · ` +
-      `${esc(card.counts["no problem found"])} with no problem found</small> <a class="link" href="#scorecard">open the scorecard</a>`]);
+    rows.push(["Modules", `<b>${esc(Object.keys(results.journeys).length)}</b> <small>journeys have results · accessibility: ` +
+      `${esc(card.counts.fails)} WCAG rules with evidence against them, ${esc(card.counts["no problem found"])} with no problem found</small> ` +
+      `<a class="link" href="#build">pick modules</a> <a class="link" href="#scorecard">open the scorecard</a>`]);
+  } else if ((state.modules || []).length) {
+    rows.push(["Modules", `<b>${esc(state.modules.length)}</b> <small>to pick from: screen reader, colours, large text, another language... none run yet</small> ` +
+      `<a class="link" href="#build">pick modules</a>`]);
   }
   const lessons = state.lessons;
   if (lessons && lessons.to_review) {
@@ -119,7 +123,7 @@ export function shotStrip(state, j, embedded) {
 }
 
 // One journey. Closed, it is a single line; open, it shows the outcome and the screenshots.
-// Everything else (steps, sources, accessibility) is on the journey's own page.
+// Everything else (steps, sources, what the modules found) is on the journey's own page.
 export function journeyRow(state, j, open, embedded) {
   const shots = (j.shots || []).length;
   const absent = state.run && !state.run.is_latest && j.in_run === false;
@@ -132,7 +136,7 @@ export function journeyRow(state, j, open, embedded) {
     `<span class="line">${esc(summaryLine(j))}</span></button>`;
   if (!open) return `<article class="journey ${esc(j.status)}${absent ? " absent" : ""}" data-id="${esc(j.id)}">${head}</article>`;
   const pictures = shotStrip(state, j, embedded);
-  const checked = state.access && state.access.journeys[j.id];
+  const checked = state.results && state.results.journeys[j.id];
   const body = `<div class="body"><p class="goal">${esc(j.goal)}</p>` +
     `<div class="chips"><span class="chip">${j.origin === "explorer" ? "found in the app" : "from research"}</span>` +
     (j.corrected ? `<span class="chip tone-info">changed by the walk</span>` : "") +
@@ -142,7 +146,7 @@ export function journeyRow(state, j, open, embedded) {
     (j.check ? `<p><b>Second look:</b> ${esc(j.check)}</p>` : "") +
     (pictures ? `<div class="strip">${pictures}</div>` : "") +
     `<p class="more"><a href="#journey/${encodeURIComponent(j.id)}">Full details` +
-    (checked ? ` and accessibility` : `, steps and sources`) + ` →</a></p></div>`;
+    (checked ? ` and what the modules found` : `, steps and modules`) + ` →</a></p></div>`;
   return `<article class="journey open ${esc(j.status)}${absent ? " absent" : ""}" data-id="${esc(j.id)}">${head}${body}</article>`;
 }
 

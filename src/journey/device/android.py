@@ -192,6 +192,22 @@ class AndroidDevice:
     def set_night_mode(self, value: str) -> None:
         self._adb.text("shell", "cmd", "uimode", "night", value)
 
+    def app_language(self, package: str) -> str | None:
+        """The languages one app is set to show ("fr", "fr,en"; "" when it follows the
+        phone). None when the phone cannot say (Android before 13)."""
+        try:
+            out = self._adb.text("shell", "cmd", "locale", "get-app-locales", package)
+        except DeviceError:
+            return None
+        m = re.search(r"are \[(.*)\]", out)
+        return m.group(1).strip() if m else None
+
+    def set_app_language(self, package: str, tags: str) -> None:
+        """Set one app's language by its tag ("fr", "ar"); "" makes it follow the phone
+        again. Only that app changes; the phone's own language is left alone."""
+        args = ["shell", "cmd", "locale", "set-app-locales", package]
+        self._adb.text(*args, *(["--locales", tags] if tags else []))
+
     def hide_keyboard(self) -> bool:
         """The keyboard covers the lower half: a swipe there lands on keys, not the list."""
         if not self.keyboard_shown():

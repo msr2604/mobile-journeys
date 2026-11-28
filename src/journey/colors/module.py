@@ -1,0 +1,96 @@
+"""The colour check as a module (journey.module): `COLOURS`.
+
+It judges each kind of screen a walk showed, once: measured text contrast, and a model
+looking at the screen as people with other colour vision see it. It can be given the
+plain walk, or a walk made with the phone in dark mode or with high-contrast text
+("colours:dark", "colours:high-contrast"): the judging is the same, the screens differ.
+It also judges one screenshot from anywhere.
+"""
+
+from journey.colors.review import ColourReview, review
+from journey.llm import LLMError
+from journey.module import (
+    MINOR,
+    SERIOUS,
+    Finding,
+    Module,
+    Result,
+    Shot,
+    Tools,
+    Walked,
+    cut_short,
+    not_checked,
+    screens,
+    stuck,
+    unfinished,
+    verdict_of,
+)
+
+STUCK = "colours_stuck"
+
+
+def findings_of(found: ColourReview, where: str) -> list[Finding]:
+    out = [Finding("contrast", SERIOUS, where, f"“{m.text}”: {m.ratio} to 1 "
+                   f"({m.text_colour} on {m.background}), needs {m.needed}")
+           for m in found.failed]
+    out += [Finding(s.kind, SERIOUS if s.severity == "serious" else MINOR, where,
+                    f"{s.where}: {s.what}".strip(": ")
+                    + (f" (affects: {', '.join(s.who)})" if s.who else ""))
+            for s in found.seen]
+    return out
+
+
+def _judge(tools: Tools, walked: Walked) -> Result:
+    early = unfinished(walked)
+    if early is not None:
+        return early
+    findings: list[Finding] = []
+    cost, reviewed, skipped, measured = 0.0, 0, 0, 0
+    for key, step in screens(walked):
+        memo = ("colours", walked.walk, key)     # a kind of screen is reviewed once a command
+        if memo not in tools.memo and step.picture is not None:
+            try:
+                found = review(tools.model(), step.picture(),
+                               step.screen.elements if step.screen else ())
+            except LLMError as err:
+                if type(err) is not LLMError:
+                    raise                        # a plan limit stops the whole command
+                skipped += 1                     # one screen failed: go on with the rest
+                continue
+            cost += found.cost_usd
+            tools.memo[memo] = found
+        found = tools.memo[memo]
+        reviewed += 1
+        measured += len(found.measured)
+        findings += findings_of(found, step.name)
+    halted = stuck(walked, STUCK)
+    if halted is not None:
+        findings.append(halted)
+    if not reviewed and halted is None:
+        return not_checked("no screenshots to review"
+                           + (f"; {skipped} could not be reviewed" if skipped else ""))
+    failing = len({f.where for f in findings if f.severity == SERIOUS})
+    summary = (f"{failing} of {reviewed} screens fail" if failing
+               else f"{reviewed} screens reviewed, none fail")
+    return Result(verdict_of(findings), summary
+                  + (f"; {skipped} could not be reviewed" if skipped else "")
+                  + cut_short(walked),
+                  tuple(findings), {"screens": reviewed, "texts_measured": measured}, cost)
+
+
+def _judge_shot(tools: Tools, shot: Shot) -> Result:
+    found = review(tools.model(), shot.png, shot.screen.elements if shot.screen else ())
+    findings = findings_of(found, shot.name)
+    return Result(verdict_of(findings), found.summary, tuple(findings),
+                  {"texts_measured": len(found.measured), "views": list(found.views),
+                   "notes": list(found.notes)}, found.cost_usd)
+
+
+COLOURS = Module(
+    key="colours", label="Colour and contrast",
+    about="Measured text contrast, and each screen as people with other colour vision see it.",
+    who="people with low vision or who see colour differently",
+    judge=_judge, judge_shot=_judge_shot, walks=("plain", "dark", "high-contrast"),
+    rules={"contrast": ("1.4.3",), "text_over_picture": ("1.4.3",),
+           "colour_only": ("1.4.1",), "states_look_alike": ("1.4.1",),
+           "low_contrast": ("1.4.11",), "vanishes": ("1.4.11",)})

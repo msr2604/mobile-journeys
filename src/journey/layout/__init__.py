@@ -11,10 +11,14 @@ Two things, each usable on its own:
 Input is one screenshot taken with large text (with the screen's elements when there are
 any), never a phone: something else sets the phone's text size and takes the picture.
 
-Depends on: journey.screen and journey.llm (the model interface) only.
+- `LAYOUT`: all of it as a module (journey.module), for a walked journey or one
+  screenshot
+
+Depends on: journey.screen, journey.llm (the model interface) and journey.module only.
 """
 
 from journey.layout.fit import Problem, fit
+from journey.layout.module import LAYOUT
 from journey.layout.review import LayoutReview, Seen, review
 
-__all__ = ["LayoutReview", "Problem", "Seen", "fit", "review"]
+__all__ = ["LAYOUT", "LayoutReview", "Problem", "Seen", "fit", "review"]

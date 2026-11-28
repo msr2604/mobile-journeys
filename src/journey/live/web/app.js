@@ -3,7 +3,7 @@
 import { span } from "./format.js";
 import { isRunning, journeysOf, shotUrl, freshness } from "./model.js";
 import { headline, metrics, filterBar, journeyList, feed, coverageSheet, runOptions, freshnessText } from "./render.js";
-import { journeyPage, scorecardPage } from "./pages.js";
+import { buildCommand, buildPage, journeyPage, scorecardPage } from "./pages.js";
 
 // While a stage is running the page checks every 2 s. With nothing running it only needs
 // to notice a run starting, so it checks every 15 s, and not at all while the tab is hidden.
@@ -15,6 +15,7 @@ let state = null;            // the picture being shown
 let etag = "";               // its fingerprint, sent back so unchanged answers are empty
 let checkedAt = 0, reachable = true, everyEvent = false, timer = 0;
 const ui = {filter: "all", query: "", open: new Set(), closed: new Set(["stopped", "locked"])};
+const build = {picks: new Set(), value: ""};     // what is ticked in the builder
 const openGroups = new Set();
 const view = {journey: "", index: 0};
 
@@ -47,10 +48,12 @@ function renderList() {
   }
 }
 
-// Which page is showing: the list (no hash), one journey (#journey/ID) or the scorecard.
+// Which page is showing: the list (no hash), one journey (#journey/ID), the builder (#build)
+// or the scorecard.
 function route() {
   const hash = location.hash.replace(/^#/, "");
   if (hash === "scorecard") return {page: "scorecard"};
+  if (hash === "build") return {page: "build"};
   if (hash.startsWith("journey/")) {
     try { return {page: "journey", id: decodeURIComponent(hash.slice(8))}; }
     catch { return {page: "journey", id: ""}; }          // a mangled address: "not on the list"
@@ -64,7 +67,8 @@ function renderPage() {
   $("page").hidden = !where.page;
   if (!where.page) return false;
   put("page", where.page === "scorecard" ? scorecardPage(state)
-                                         : journeyPage(state, where.id, !!EMBEDDED));
+            : where.page === "build" ? buildPage(state, build)
+            : journeyPage(state, where.id, !!EMBEDDED, build));
   return true;
 }
 
@@ -143,6 +147,7 @@ document.addEventListener("click", e => {
   else if (e.target.id === "prev") { view.index -= 1; showShot(); }
   else if (e.target.id === "next") { view.index += 1; showShot(); }
   else if ((el = hit(".shot"))) { view.journey = el.dataset.journey; view.index = +el.dataset.index; showShot(); }
+  else if ((el = hit("[data-copy]"))) copyText($(el.dataset.copy), el);
   else if ((el = hit("[data-toggle]"))) { flip(ui.open, el.dataset.toggle); renderList(); }
   else if ((el = hit("[data-section]"))) { flip(ui.closed, el.dataset.section); renderList(); }
   else if ((el = hit("[data-filter]"))) { ui.filter = el.dataset.filter; if (state) render(); }
@@ -151,6 +156,28 @@ document.addEventListener("click", e => {
     $("coverage").classList.add("open");
   } else if (hit("[data-close]") || e.target.classList.contains("overlay")) closeOverlays();
 });
+
+// The builder only writes a command to copy: ticking a module starts nothing.
+function copyText(source, button) {
+  if (!source || !navigator.clipboard) return;
+  navigator.clipboard.writeText(source.textContent).then(() => {
+    button.textContent = "Copied";
+    setTimeout(() => { button.textContent = "Copy"; }, 1500);
+  }, () => {});
+}
+function pickChanged(target) {
+  const box = target.closest(".builder");
+  if (!box) return;
+  if (target.dataset.pick) target.checked ? build.picks.add(target.dataset.pick) : build.picks.delete(target.dataset.pick);
+  if ("pickvalue" in target.dataset) build.value = target.value;
+  const command = buildCommand(state, build.picks, build.value, box.dataset.journey);
+  const out = box.querySelector("#buildcmd"), copy = box.querySelector("[data-copy]");
+  out.textContent = command || "tick at least one module";
+  copy.disabled = !command;
+  $("page").dataset.html = "";       // the page's HTML no longer matches what was rendered
+}
+document.addEventListener("change", e => pickChanged(e.target));
+document.addEventListener("input", e => { if ("pickvalue" in e.target.dataset) pickChanged(e.target); });
 
 document.addEventListener("keydown", e => {
   if (e.key === "Escape") closeOverlays();

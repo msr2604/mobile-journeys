@@ -580,7 +580,7 @@ def test_the_second_look_judges_the_main_result_as_the_user_would() -> None:
 
 
 def test_each_move_saves_its_screen_and_the_control_that_was_used(tmp_path: Path) -> None:
-    """What the accessibility checks replay: the elements, the kind of action, the target."""
+    """What the modules judge afterwards: the elements, the kind of action, the target."""
     clock, device = FakeClock(), phone()
     script = iter([turn(tap(1), screen="Home"), turn(state="completed", screen="Search")])
     llm = FakeLLM(lambda request: next(script, turn()), clock, seconds=10)

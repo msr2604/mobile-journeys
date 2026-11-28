@@ -1,11 +1,12 @@
-"""The smaller accessibility checks: reading order, layout, motion, keys, words, scorecard."""
+"""What the smaller modules are made of: reading order, layout, motion, keys, words, and
+the scorecard."""
 
 from typing import Any
 
 import pytest
 
 from fakes import PNG, FakeClock, FakeLLM, el
-from journey import access
+from journey import modules
 from journey.keys import Step as KeyStep
 from journey.keys import check as check_keys
 from journey.layout import fit
@@ -221,7 +222,7 @@ def test_each_rule_fails_is_clear_or_was_not_checked() -> None:
                 Evidence("unlabeled", "reader", "Open tabs", "Home", no_name),
                 Evidence("contrast", "colours", "Save an article", "Settings",
                          "\"Hint\": 2.1 to 1")]
-    card = build(evidence, {"reader", "colours"})
+    card = build(evidence, modules.rules(), {"reader", "colours"})
     by_id = {r.id: r for r in card.rows}
     names = by_id["4.1.2"]
     assert (names.status, names.findings, names.journeys) == ("fails", 2, 2)
@@ -234,9 +235,10 @@ def test_each_rule_fails_is_clear_or_was_not_checked() -> None:
 
 
 def test_nothing_is_called_met_and_the_table_can_be_pasted() -> None:
-    card = build([], set())
+    card = build([], modules.rules(), set())
     assert {r.status for r in card.rows} == {"not checked"}
     text = markdown(build([Evidence("moves", "motion", "Home", "", "kept moving | 8 s")],
+                          modules.rules(),
                           {"motion"}), "Scorecard: Demo")
     assert text.startswith("# Scorecard: Demo")
     assert "| 2.2.2 Pause, Stop, Hide | A |" in text
@@ -245,7 +247,7 @@ def test_nothing_is_called_met_and_the_table_can_be_pasted() -> None:
 
 
 def test_every_rule_is_covered_by_a_check_and_has_kinds() -> None:
-    assert all(c.kinds and c.checks and c.level in ("A", "AA", "AAA") for c in CRITERIA)
+    assert all(c.means and c.level in ("A", "AA", "AAA") for c in CRITERIA)
     assert len({c.id for c in CRITERIA}) == len(CRITERIA)
 
 
@@ -285,38 +287,24 @@ def test_a_row_that_scrolls_sideways_may_reach_past_the_edge() -> None:
     assert [(p.kind, p.index) for p in fit(chips)] == [("off_screen", 1)]
 
 
-def test_every_kind_of_finding_the_glue_files_is_known_to_the_scorecard() -> None:
-    """A kind no rule lists would be silently dropped from the scorecard."""
-    known = {kind for c in CRITERIA for kind in c.kinds}
-    found = {
-        access.READER: {"verdict": "blocked", "steps": [
-            {"outcome": o, "screen": "s", "why": "w", "findings": [
-                {"kind": k, "index": i, "detail": "d"} for i, k in enumerate(
-                    ["unlabeled", "vague_label", "same_label", "small_target", "order_jump"])]}
-            for o in ("unlabeled", "lost", "misled")]},
-        access.COLOURS: {"verdict": "fails", "screens": [{
-            "screen": "s", "contrast_failures": [{"text": "t", "ratio": 2, "needed": 4.5}],
-            "seen": [{"kind": k, "where": "w", "what": "x"} for k in (
-                "colour_only", "states_look_alike", "low_contrast", "text_over_picture",
-                "vanishes")]}]},
-        access.LARGE_TEXT: {"verdict": "fails", "walk": "blocked", "summary": "s", "screens": [{
-            "screen": "s", "problems": [{"kind": "off_screen", "detail": "d"}],
-            "seen": [{"kind": k, "where": "w", "what": "x"} for k in (
-                "cut_off", "clipped", "overlap", "out_of_reach", "did_not_grow")]}]},
-        access.KEYS: {"verdict": "blocked", "steps": [
-            {"outcome": o, "screen": "s", "why": "w"} for o in ("unreachable", "gesture")]},
-        access.WORDS: {"verdict": "fails", "seen": [
-            {"kind": k, "screen": "s", "words": "w", "why": "y"} for k in (
-                "jargon", "unclear_action", "unclear_error", "two_names", "abbreviation",
-                "long_sentence")]},
-        access.MOTION: {"verdict": "fails", "findings": [
-            {"kind": k, "screen": "s", "detail": "d"} for k in ("moves", "vanishing_message")]},
-        access.BLIND: {"verdict": "blocked", "summary": "s"},
-    }
-    emitted = {e.kind for check, result in found.items()
-               for e in access._evidence(check, "a journey", result)}
-    assert emitted <= known, emitted - known
-    assert len(emitted) > 25                               # and the fixture really covers them
+def test_every_rule_a_module_names_is_on_the_scorecard() -> None:
+    """A rule the scorecard does not know would be silently dropped from it."""
+    known = {c.id for c in CRITERIA}
+    named = {rule for kinds in modules.rules().values() for ids in kinds.values() for rule in ids}
+    assert named <= known, named - known
+    assert named == known                      # and no rule is listed that nothing speaks to
+    card = build([], modules.rules(), set())
+    assert [r.id for r in card.rows] == [c.id for c in CRITERIA]
+    assert all(r.covered_by for r in card.rows)
+
+
+def test_a_module_joins_the_scorecard_by_naming_rules_alone() -> None:
+    rules = {"mine": {"faint": ("1.4.3",)}}
+    card = build([Evidence("faint", "mine", "A journey", "Home", "grey on grey"),
+                  Evidence("unknown_kind", "mine", "A journey", "Home", "not counted")],
+                 rules, {"mine"})
+    assert [(r.id, r.status, r.findings, r.covered_by) for r in card.rows] == [
+        ("1.4.3", "fails", 1, ("mine",))]
 
 
 def test_a_row_is_reached_through_its_list() -> None:

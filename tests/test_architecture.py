@@ -117,10 +117,13 @@ def test_nothing_reaches_back_into_the_pipeline_or_the_command_line() -> None:
 # nothing else; docs/ARCHITECTURE.md, "Parts and how to split them", says which parts are
 # meant to stand alone. A new import between parts must be added here on purpose.
 KERNEL = {"errors", "catalog", "workspace", "book"}      # the journey list and where it lives
-CHECKS = {"screenreader", "colors", "layout", "words", "keys", "motion", "scorecard"}
-STAGES_AND_BELOW = KERNEL | CHECKS | {"access", "config", "coverage", "device", "explore",
-                                      "imaging", "lessons", "live", "llm", "report", "research",
-                                      "safety", "score", "screen", "source", "stopping"}
+# The modules: each one capability, in a package of its own, following journey.module.
+MODULES = {"screenreader", "colors", "layout", "words", "keys", "motion", "localization"}
+CHECKS = MODULES | {"scorecard"}
+STAGES_AND_BELOW = KERNEL | CHECKS | {"builder", "config", "coverage", "device", "explore",
+                                      "imaging", "lessons", "live", "llm", "module", "modules",
+                                      "report", "research", "safety", "score", "screen",
+                                      "source", "stopping"}
 ALLOWED: dict[str, set[str]] = {
     # shared, depending on (almost) nothing
     "errors": set(), "screen": set(), "imaging": set(), "stopping": set(),
@@ -137,15 +140,20 @@ ALLOWED: dict[str, set[str]] = {
     "explore": KERNEL | {"device", "imaging", "llm", "safety", "screen", "stopping"},
     "lessons": {"book", "llm"},
     "score": {"book", "errors"},
-    # accessibility: two checks that each stand alone, and the glue that feeds them a run
-    "screenreader": {"screen", "llm"},
-    "colors": {"screen", "llm"},
-    "layout": {"screen", "llm"},
-    "words": {"screen", "llm"},
-    "keys": {"screen"},
-    "motion": {"screen"},
+    # the modules: one contract, and each module standing on it, the screen types and
+    # (where it uses a model) the model interface. None knows another module.
+    "module": {"screen", "llm"},
+    "screenreader": {"screen", "llm", "module"},
+    "colors": {"screen", "llm", "module"},
+    "layout": {"screen", "llm", "module"},
+    "words": {"screen", "llm", "module"},
+    "localization": {"screen", "llm", "module"},
+    "keys": {"screen", "module"},
+    "motion": {"screen", "module"},
     "scorecard": set(),
-    "access": KERNEL | CHECKS | {"explore", "device", "llm", "screen"},
+    # the one list of every module, and the builder that feeds picked modules their walks
+    "modules": MODULES | {"errors", "module"},
+    "builder": KERNEL | {"explore", "module", "safety", "scorecard", "screen"},
     # the views and the program around them
     "live": KERNEL | {"coverage", "explore", "imaging", "lessons", "research", "source"},
     "report": {"book", "live"},
@@ -196,18 +204,28 @@ def test_the_explorer_never_sees_the_measuring_stick() -> None:
     assert offenders("explore", "coverage") == {}
 
 
-def test_the_accessibility_checks_each_stand_alone() -> None:
-    """Any check can be lifted out with the screen types and (where it uses a model) the
-    model interface; none knows another check, a phone, the journey list or the explorer."""
-    for part in CHECKS:
+def test_every_module_stands_alone() -> None:
+    """Any module can be lifted out with the contract, the screen types and (where it uses
+    a model) the model interface; none knows another module, a phone, the journey list or
+    the explorer."""
+    for part in MODULES:
         used = set().union(*(parts_used(m) for m in IMPORTS if package(m) == part))
-        assert used <= ALLOWED[part] <= {"screen", "llm"}, (part, used)
+        assert used <= ALLOWED[part] <= {"screen", "llm", "module"}, (part, used)
         assert offenders(part, *(CHECKS - {part})) == {}, part
+    assert parts_used("module") <= {"screen", "llm"}
+    assert set().union(*(parts_used(m) for m in IMPORTS if package(m) == "scorecard")) == set()
 
 
-def test_the_explorer_knows_no_accessibility_check() -> None:
+def test_the_builder_and_the_dashboard_know_no_module() -> None:
+    """The builder is handed picks and the dashboard a list: neither imports a module or
+    the list of them, so a new module needs no change in either."""
+    assert offenders("builder", *MODULES, "modules") == {}
+    assert offenders("live", *MODULES, "modules", "module", "builder") == {}
+
+
+def test_the_explorer_knows_no_module() -> None:
     """A walk is given a way of perceiving and probes from outside; it never imports them."""
-    assert offenders("explore", *CHECKS, "access") == {}
+    assert offenders("explore", *CHECKS, "module", "modules", "builder") == {}
 
 
 INPUT_METHODS = ("tap", "long_press", "swipe", "type_text", "press_back", "press_enter",

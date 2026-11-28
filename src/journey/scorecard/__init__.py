@@ -1,10 +1,11 @@
 """Scorecard: accessibility findings laid against the WCAG 2.2 rules.
 
-- `build(evidence, checks_run)`: for each rule the checks can speak to: fails (with how
-  much evidence and where), no problem found, or not checked
+- `build(evidence, rules, ran)`: for each rule some module speaks to: fails (with how much
+  evidence and where), no problem found, or not checked. `rules` is what each module says
+  its kinds of finding bear on; the scorecard itself knows the rules and no module
 - `markdown(card)`: the same as a table for a report
 
-Input is plain findings, each tagged with a kind and the check it came from. It runs no
+Input is plain findings, each tagged with a kind and the module it came from. It runs no
 check and calls no model, so it works with findings from anywhere.
 
 Depends on: nothing else in journey.

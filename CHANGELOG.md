@@ -15,9 +15,17 @@ First public version, created by Mayuresh Raut.
 - Live dashboard, terminal view and a one-file report per run, with each run's model cost.
 - Lessons: counted facts from a run turned into suggested changes for a person to decide.
 - Model calls through a Claude plan (default) or, opt-in, the Anthropic API.
-- Accessibility: each journey replayed and walked by ear as a screen-reader user would;
-  keyboard and switch reach; colour and contrast, also in dark mode and with high-contrast
-  text; the largest text; motion and vanishing messages; plain words; and a scorecard
-  against the WCAG 2.2 rules. Each check is a part of its own and works on one journey or
-  one screenshot.
+- Modules: each one question about a walked journey, in a package of its own, following
+  one contract (a walked journey or one screenshot in; a verdict, a summary and findings
+  out). `journey modules` lists them, `journey build APP --with a,b:variant` runs the ones
+  you pick and reuses saved walks, `journey use MODULE --png FILE` runs one on one
+  screenshot. The dashboard shows every module's results and writes the build command.
+- Accessibility modules: the journey replayed and walked by ear as a screen-reader user
+  would; keyboard and switch reach; colour and contrast, also in dark mode and with
+  high-contrast text; the largest text; motion and vanishing messages; plain words; and a
+  scorecard against the WCAG 2.2 rules.
+- Localization module: the journey walked with the app in another language
+  (`localization:fr`): untranslated words, translations that do not fit, placeholders
+  shown raw, formats, mirroring for right-to-left languages. Such a walk may press only
+  controls the plain walk already pressed.
 - Your own apps (`apps.toml`) with source from any git repository or folder.

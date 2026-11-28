@@ -20,7 +20,8 @@ class Settings:
     effort: str = "high"             # research and list tidy-up: few calls, most judgement
     # The explorer's moves: hundreds of calls, most of them simple ("tap Search").
     explore_effort: str = "medium"
-    # The accessibility checks (journey access): one small call per step or per screen.
+    # The modules' own model calls (journey build, journey use): one small call per step or
+    # per screen. JOURNEY_ACCESS_EFFORT sets it.
     access_effort: str = "medium"
     # Both loops stop when this long passes with no new journey (see journey.stopping).
     quiet_seconds: float = 120.0

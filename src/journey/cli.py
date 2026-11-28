@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from journey import __version__, access, pipeline, score, scorecard
+from journey import __version__, builder, modules, pipeline, score, scorecard
 from journey.book import read_book, read_events
 from journey.catalog import Platform, all_apps, find_app
 from journey.config import Settings, load_settings
@@ -19,6 +19,7 @@ from journey.lessons import Decision, LessonBook
 from journey.live import app_state
 from journey.live.server import serve
 from journey.live.terminal import render, watch
+from journey.module import Result, Shot, Tools
 from journey.workspace import Workspace
 
 
@@ -61,7 +62,7 @@ def build_parser() -> argparse.ArgumentParser:
     app_command("report", "rebuild coverage and the report of the latest run")
     app_command("stop", "ask the running stage to stop cleanly")
     app_command("reflect", "suggest changes to journey itself from the latest run's records")
-    _accessibility_commands(sub, app_command)
+    _module_commands(sub, app_command)
     scoring = app_command("score", "how right journey was, against an answer key a person "
                                    "wrote (answer_key.json)")
     scoring.add_argument("--init", action="store_true",
@@ -78,36 +79,41 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _accessibility_commands(sub: Any, app_command: Callable[[str, str],
-                                                            argparse.ArgumentParser]) -> None:
-    """The commands of the accessibility checks (journey.access)."""
-    checks = app_command("access", "accessibility checks on the journeys of the latest run, "
-                                   "from the screens it saved (no phone needed)")
-    checks.add_argument("--journey", default="", help="check only this journey (its id)")
-    checks.add_argument("--only", action="append", choices=list(access.SAVED), default=[],
-                        help="run only this check (may be given more than once)")
-    checks.add_argument("--run", default="", help="a run's id (default: the latest run)")
-    live = app_command("access-walk", "walk journeys again on the phone under one "
-                                      "accessibility condition")
-    live.add_argument("mode", choices=list(pipeline.LIVE_WALKS),
-                      help="blind: by ear only; large-text, dark, high-contrast: with the "
-                           "phone set that way; motion: watch each screen for movement")
-    live.add_argument("--journey", action="append", default=[],
-                      help="a journey's id (may be given more than once; default: every "
-                           "completed journey)")
-    live.add_argument("--serial", default="", help="emulator serial (default: the only one)")
+STAGES = ("research", "source", "walk")
+
+
+def _module_commands(sub: Any, app_command: Callable[[str, str],
+                                                     argparse.ArgumentParser]) -> None:
+    """The commands of the modules (journey.modules) and the builder (journey.builder)."""
+    listing = sub.add_parser("modules", help="list the modules: what each finds out, what "
+                                             "it needs, and how to pick it")
+    listing.add_argument("--json", action="store_true", help="print the list as JSON")
+    build = app_command("build", "run the modules you pick on an app's walked journeys")
+    build.add_argument("--with", dest="picked", required=True, metavar="LIST",
+                       help="what to run, separated by commas: module names (see `journey "
+                            "modules`), each optionally with a walk after a colon "
+                            "(colours:dark, localization:fr), or `all`. The stages "
+                            "research, source and walk may be listed too; they run first")
+    build.add_argument("--journey", action="append", default=[],
+                       help="a journey's id (may be given more than once; default: every "
+                            "completed journey)")
+    build.add_argument("--serial", default="", help="emulator serial (default: the only one)")
+    build.add_argument("--rewalk", action="store_true",
+                       help="make every walk the modules need again, even when one is saved")
+    build.add_argument("--no-walk", action="store_true",
+                       help="never touch the phone: judge saved walks only")
     card = app_command("scorecard", "the accessibility findings laid against the WCAG 2.2 rules")
     card.add_argument("--json", action="store_true", help="print it as JSON")
     card.add_argument("--save", type=Path, default=None, help="write it to this file as Markdown")
-    one = sub.add_parser("screen", help="accessibility of one screenshot: colour and "
-                                        "contrast; with --tree also the screen reader, the "
-                                        "fit and the words")
-    one.add_argument("png", type=Path, help="the screenshot")
+    one = sub.add_parser("use", help="one module on one screenshot from anywhere (no app, "
+                                     "no walk, no phone)")
+    one.add_argument("module", help="the module's name (see `journey modules`)")
+    one.add_argument("--png", type=Path, required=True, help="the screenshot")
     one.add_argument("--tree", type=Path, default=None,
                      help="the screen's elements as a walk saved them (shots/0001.json)")
-    one.add_argument("--want", default="", help="something to find on the screen by ear")
-    one.add_argument("--large-text", action="store_true",
-                     help="the screenshot was taken with the largest text: check what broke")
+    one.add_argument("--want", default="", help="reader: something to find on the screen by ear")
+    one.add_argument("--language", default="",
+                     help="localization: the language the screen should be in (fr, ar, pt-BR)")
     one.add_argument("--json", action="store_true", help="print the result as JSON")
 
 
@@ -154,7 +160,7 @@ def _doctor(settings: Settings, workspace: Workspace, args: argparse.Namespace) 
 
 
 def _serve(settings: Settings, workspace: Workspace, args: argparse.Namespace) -> int:
-    serve(workspace, args.port)
+    serve(workspace, args.port, modules.catalogue())
     return 0
 
 
@@ -204,34 +210,55 @@ def _report(ctx: pipeline.Context, args: argparse.Namespace) -> None:
     print(f"report: {run.report}")
 
 
-def _access(ctx: pipeline.Context, args: argparse.Namespace) -> None:
-    run = ctx.space.run(args.run) if args.run else ctx.space.latest_run()
-    book = read_book(ctx.space)
-    if run is None or book is None or not run.root.is_dir():
-        raise JourneyError(f"no run to check: `journey explore {ctx.app.id}` first")
-    results = access.check_run(ctx.space, run, book, ctx.llm(ctx.settings.access_effort),
-                               journey_id=args.journey, only=tuple(args.only), say=print)
-    _card_line(results, ctx.space.access)
+def _modules(settings: Settings, workspace: Workspace, args: argparse.Namespace) -> int:
+    if args.json:
+        print(json.dumps(modules.catalogue(), indent=2))
+        return 0
+    for m in modules.ALL:
+        takes = [w for w in m.walks if w != m.walk]
+        value = m.walk.endswith("=")
+        print(f"{m.key + (':CODE' if value else ''):18} {m.label}")
+        print(f"{'':18} {m.about}")
+        print(f"{'':18} for {m.who}")
+        print(f"{'':18} judges: "
+              + " and ".join(x for x in ("walked journeys" if m.judge else "",
+                                         "single screenshots" if m.judge_shot else "") if x)
+              + f"; walk: {m.walk + 'CODE' if value else m.walk}"
+              + (f" (also {', '.join(f'{m.key}:{w}' for w in takes)})" if takes else "")
+              + ("" if m.uses_model else "; judged in code, no model"))
+    print("\nRun some on an app's journeys:  journey build APP --with reader,colours:dark"
+          "\nRun one on one screenshot:      journey use colours --png shot.png")
+    return 0
 
 
-def _access_walk(ctx: pipeline.Context, args: argparse.Namespace) -> None:
-    results = pipeline.live_walk(ctx, args.mode, tuple(args.journey), args.serial, say=print)
-    _card_line(results, ctx.space.access)
-
-
-def _card_line(results: dict[str, Any], where: Path) -> None:
+def _build(ctx: pipeline.Context, args: argparse.Namespace) -> None:
+    names = [n.strip() for n in args.picked.split(",") if n.strip()]
+    stages = [n for n in names if n in STAGES]
+    rest = ",".join(n for n in names if n not in STAGES)
+    picked = modules.picks(rest) if rest else []       # a wrong name fails before any stage
+    if "research" in stages:
+        _research(ctx, args)
+    if "source" in stages:
+        print(_source_line(pipeline.analyze_source(ctx).summary()))
+    if "walk" in stages:
+        result = pipeline.explore(ctx, args.serial)
+        print(f"explore: {result.moves} moves; {result.stopped}")
+    if not picked:
+        return
+    results = pipeline.build(ctx, picked, tuple(args.journey), args.serial, args.rewalk,
+                             walk=not args.no_walk, say=print)
     counts = results["scorecard"]["counts"]
-    print(f"accessibility: {len(results['journeys'])} journeys have results; scorecard: "
-          f"{counts['fails']} rules with evidence against them, "
+    print(f"build: {len(results['journeys'])} journeys have results; accessibility "
+          f"scorecard: {counts['fails']} rules with evidence against them, "
           f"{counts['no problem found']} with no problem found, "
-          f"{counts['not checked']} not checked. Saved to {where}")
+          f"{counts['not checked']} not checked. Saved to {ctx.space.results}")
 
 
 def _scorecard(ctx: pipeline.Context, args: argparse.Namespace) -> None:
-    results = access.read_results(ctx.space)
+    results = builder.read_results(ctx.space)
     if not results.get("journeys"):
-        raise JourneyError(f"no accessibility results yet: `journey access {ctx.app.id}` first")
-    card = access.scorecard(results)
+        raise JourneyError(f"no results yet: `journey build {ctx.app.id} --with all` first")
+    card = builder.scorecard(results, modules.rules())
     text = scorecard.markdown(card, f"Accessibility scorecard: {ctx.app.name}")
     if args.save:
         args.save.write_text(text + "\n", encoding="utf-8")
@@ -240,44 +267,28 @@ def _scorecard(ctx: pipeline.Context, args: argparse.Namespace) -> None:
         print(json.dumps(card.to_dict(), indent=2) if args.json else text)
 
 
-def _screen(settings: Settings, workspace: Workspace, args: argparse.Namespace) -> int:
+def _use(settings: Settings, workspace: Workspace, args: argparse.Namespace) -> int:
+    module = modules.find(args.module)
     if not args.png.is_file():
         raise JourneyError(f"{args.png} is not a file")
-    screen = access.load_screen(args.tree) if args.tree else None
-    result = access.check_screen(pipeline.make_llm(settings, settings.access_effort),
-                                 args.png.read_bytes(), screen, args.want, args.large_text)
-    print(json.dumps(result, indent=2) if args.json else "\n".join(_screen_lines(result)))
+    options = {k: v for k, v in (("want", args.want), ("language", args.language)) if v}
+    shot = Shot(png=args.png.read_bytes(),
+                screen=builder.load_screen(args.tree) if args.tree else None,
+                name=args.png.stem, options=options)
+    tools = Tools(pipeline.make_llm(settings, settings.access_effort)
+                  if module.uses_model or args.want else None)
+    result = builder.judge_shot(module, tools, shot)
+    print(json.dumps(result.to_dict(), indent=2) if args.json else
+          "\n".join(result_lines(module.label, result)))
     return 0
 
 
-def _screen_lines(result: dict[str, Any]) -> list[str]:
-    colour, reader = result[access.COLOURS], result[access.READER]
-    out = [f"colours: {colour['verdict']}: {colour['summary']}"]
-    out += [f"  contrast {m['ratio']} to 1 (needs {m['needed']}): \"{m['text']}\" "
-            f"{m['text_colour']} on {m['background']}" for m in colour["contrast_failures"]]
-    out += [f"  {s['severity']}: {s['where']}: {s['what']} ({', '.join(s['who'])})"
-            for s in colour["seen"]]
-    out += [f"  note: {n}" for n in colour["notes"]]
-    large = result.get(access.LARGE_TEXT)
-    if large:
-        out.append(f"largest text: {large['verdict']}: {large['summary']}")
-        out += [f"  {p['detail']}" for p in large["problems"]]
-        out += [f"  {s['severity']}: {s['where']}: {s['what']}" for s in large["seen"]]
-    if "note" in reader:
-        return [*out, f"screen reader: {reader['note']}"]
-    out.append(f"screen reader: {len(reader['stops'])} stops, "
-               f"{len(reader['findings'])} problems")
-    out += [f"  {f['severity']}: {f['detail']}" for f in reader["findings"]]
-    if "find" in reader:
-        found = reader["find"]
-        out.append(f"  by ear, to get to \"{found['want']}\": "
-                   + (f"\"{found['picked']}\"" if found["picked"] else "nothing fits")
-                   + (f" ({found['trouble']})" if found["trouble"] else ""))
-    out += [f"fit: {p['detail']}" for p in result.get("fit", [])]
-    words = result[access.WORDS]
-    out.append(f"plain words: {words['verdict']}: {words['summary']}")
-    out += [f"  {s['severity']}: \"{s['words']}\": {s['why']} Plainer: \"{s['plainer']}\""
-            for s in words["seen"]]
+def result_lines(label: str, result: Result) -> list[str]:
+    """One module's result, for the terminal."""
+    out = [f"{label}: {result.verdict}: {result.summary}"]
+    out += [f"  {f.severity}: {f.kind}: {f.where}: {f.detail}" for f in result.findings]
+    out += [f"  {key}: {value}" for key, value in result.facts.items()
+            if not isinstance(value, list | dict)]
     return out
 
 
@@ -353,12 +364,11 @@ def _decide(book: LessonBook, args: argparse.Namespace) -> int:
 
 WORKSPACE_COMMANDS: dict[str, Callable[[Settings, Workspace, argparse.Namespace], int]] = {
     "apps": _apps, "doctor": _doctor, "serve": _serve, "lessons": _lessons,
-    "screen": _screen}
+    "modules": _modules, "use": _use}
 APP_COMMANDS: dict[str, Callable[[pipeline.Context, argparse.Namespace], None]] = {
     "research": _research, "analyze": _analyze, "explore": _explore, "run": _run,
     "status": _status, "watch": _watch, "report": _report, "reflect": _reflect,
-    "score": _score, "access": _access, "access-walk": _access_walk,
-    "scorecard": _scorecard,
+    "score": _score, "build": _build, "scorecard": _scorecard,
     "stop": _stop}
 
 

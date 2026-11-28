@@ -24,6 +24,8 @@ Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) first. The short version:
   how to split them"). If a change trips one, move the code rather than loosen the rule.
 - The journey list (`book/`) is the only shared state, and every change to it goes through
   `Book`.
+- A module (`screenreader/`, `colors/`, `localization/`...) knows the contract in
+  `module.py` and nothing else in journey. The builder and the dashboard know no module.
 
 ## Tests
 
@@ -38,6 +40,14 @@ model, and the whole suite runs in a few seconds.
 The dashboard page has its own tests in `tests/web/` (`make test-web`, Node's built-in
 runner, nothing to install). Keep `format.js`, `model.js` and `render.js` free of `document`
 and `fetch` so they stay testable; anything that touches the page belongs in `app.js`.
+
+## Adding a module
+
+[docs/MODULES.md](docs/MODULES.md) has the contract and a complete example. In short: a
+package with a `Module` (a `judge` for a walked journey, a `judge_shot` for one
+screenshot, or both), one line in `modules.py`, its entry in `ALLOWED`, and tests with
+fakes. Nothing in the builder, the commands or the dashboard changes. A module's prompt
+carries a `VERSION` like the others.
 
 ## Changing what the agents are told
 

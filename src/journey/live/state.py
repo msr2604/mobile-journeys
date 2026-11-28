@@ -10,6 +10,7 @@ Two things keep it cheap to ask for again and again:
 
 import hashlib
 import json
+from collections.abc import Sequence
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -38,8 +39,11 @@ def list_apps(ws: Workspace) -> list[dict[str, Any]]:
             for app in all_apps(ws.catalog)]
 
 
-def app_state(ws: Workspace, app: App, platform: Platform, run_id: str = "") -> dict[str, Any]:
-    """The picture for one run: `run_id`, or the latest run when it is empty or unknown."""
+def app_state(ws: Workspace, app: App, platform: Platform, run_id: str = "",
+              modules: Sequence[dict[str, Any]] = ()) -> dict[str, Any]:
+    """The picture for one run: `run_id`, or the latest run when it is empty or unknown.
+    `modules`: the modules there are to pick from, as whoever starts the view describes
+    them; this part shows them and knows none of them."""
     space = ws.app(app, platform)
     run_space = _pick_run(space, run_id)
     latest = space.latest_run()
@@ -61,7 +65,8 @@ def app_state(ws: Workspace, app: App, platform: Platform, run_id: str = "") -> 
         "book": book,
         "estimate": _estimate(book),
         "lessons": _lessons(ws),
-        "access": _access(space),
+        "results": _results(space),
+        "modules": list(modules),
         "feed": digest(events),
         "events": read_events(space, EVENT_LIMIT),
         "source": source,
@@ -76,7 +81,7 @@ def state_token(ws: Workspace, app: App, platform: Platform, run_id: str = "") -
     the files behind it, without reading them."""
     space = ws.app(app, platform)
     run_space = _pick_run(space, run_id)
-    files = [space.book, space.events, space.source, ws.lessons, space.access]
+    files = [space.book, space.events, space.source, ws.lessons, space.results]
     if run_space is not None:
         files += [run_space.meta, run_space.steps]
     runs = len(list(space.runs.iterdir())) if space.runs.is_dir() else 0
@@ -188,10 +193,10 @@ def _run(run_space: RunSpace | None, steps: list[dict[str, Any]],
     }
 
 
-def _access(space: AppSpace) -> dict[str, Any] | None:
-    """What the accessibility checks have said about this app's journeys, and the
-    scorecard made from it (None when no check has been run)."""
-    found = _read_json(space.access)
+def _results(space: AppSpace) -> dict[str, Any] | None:
+    """What the modules have said about this app's journeys, and the scorecard made from
+    it (None when no module has been run)."""
+    found = _read_json(space.results)
     if not found.get("journeys"):
         return None
     return {"at": found.get("at", ""), "journeys": found["journeys"],

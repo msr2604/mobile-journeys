@@ -5,8 +5,8 @@
     <home>/apps/<app>/<platform>/research/        raw research replies, for audit
     <home>/apps/<app>/<platform>/source.json      screens and paths counted from source
     <home>/apps/<app>/<platform>/answer_key.json  the truth, written by a person (score)
-    <home>/apps/<app>/<platform>/access.json      what the accessibility checks said
-    <home>/apps/<app>/<platform>/access/<walk>/   walks made by ear, with large text...
+    <home>/apps/<app>/<platform>/results.json     what the modules said (journey.builder)
+    <home>/apps/<app>/<platform>/walks/<walk>/    walks made for modules: by ear, dark...
     <home>/apps/<app>/<platform>/runs/<run>/      one exploration: steps, shots, coverage
     <home>/sources/<owner>_<repo>/                source checkouts
     <home>/lessons.json                           suggested changes to journey itself
@@ -47,14 +47,15 @@ class AppSpace:
         return self.root / "answer_key.json"
 
     @property
-    def access(self) -> Path:
-        """What the accessibility checks said about this app's journeys (journey.access)."""
-        return self.root / "access.json"
+    def results(self) -> Path:
+        """What the modules said about this app's journeys (journey.builder)."""
+        return self.root / "results.json"
 
-    def condition(self, key: str) -> "AppSpace":
-        """A scratch space for walks made under a condition (by ear, large text...): its
-        own copy of the journey list and its own runs, so the real ones are not touched."""
-        return AppSpace(self.root / "access" / key)
+    def walk(self, kind: str) -> "AppSpace":
+        """A scratch space for walks made for modules (by ear, large text, another
+        language...): its own copy of the journey list and its own runs, so the real ones
+        are not touched. "language=fr" lives in the folder "language-fr"."""
+        return AppSpace(self.root / "walks" / re.sub(r"[^\w.-]+", "-", kind).strip("-"))
 
     @property
     def runs(self) -> Path:

@@ -1,0 +1,102 @@
+"""The modules journey comes with, and how one is picked by name.
+
+This is the one place that knows every module. Each module lives in a package of its own
+and follows journey.module; nothing here is needed to use one alone. To add a module,
+write its package and add it to `ALL`.
+
+A pick is a module, optionally with the walk it should judge after a colon:
+
+    colours              the colour check on the plain walk
+    colours:dark         the same check on a walk made in dark mode
+    localization:fr      the localization check on a walk made with the app in French
+"""
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+
+from journey.colors import COLOURS
+from journey.errors import ConfigError
+from journey.keys import KEYS
+from journey.layout import LAYOUT
+from journey.localization import LOCALIZATION
+from journey.module import Module
+from journey.motion import MOTION
+from journey.screenreader import BY_EAR, READER
+from journey.words import WORDS
+
+ALL: tuple[Module, ...] = (READER, BY_EAR, KEYS, COLOURS, LAYOUT, MOTION, WORDS, LOCALIZATION)
+
+
+@dataclass(frozen=True, slots=True)
+class Pick:
+    """One module, and the walk whose material it is to judge."""
+
+    module: Module
+    walk: str                    # "plain", "dark", "language=fr"
+
+    @property
+    def key(self) -> str:
+        """The name results are filed under: "colours", "colours:dark", "localization:fr"."""
+        if self.walk == self.module.walk:
+            return self.module.key
+        return f"{self.module.key}:{self.walk.partition('=')[2] or self.walk}"
+
+    @property
+    def options(self) -> dict[str, str]:
+        """What the walk's name says: "language=fr" gives {"language": "fr"}."""
+        name, _, value = self.walk.partition("=")
+        return {name: value} if value else {}
+
+    @property
+    def label(self) -> str:
+        if self.walk == self.module.walk:
+            return self.module.label
+        return f"{self.module.label} ({self.walk.partition('=')[2] or self.walk})"
+
+
+def find(key: str) -> Module:
+    for module in ALL:
+        if module.key == key:
+            return module
+    raise ConfigError(f"unknown module {key!r}; known: {', '.join(m.key for m in ALL)}")
+
+
+def pick(text: str) -> Pick:
+    """A pick from its name: "colours", "colours:dark", "localization:fr"."""
+    key, _, variant = text.strip().partition(":")
+    module = find(key)
+    takes_value = [w for w in module.walks if w.endswith("=")]
+    if not variant:
+        if module.walk.endswith("="):
+            raise ConfigError(f"{key} needs a value after a colon, for example "
+                              f"{key}:fr ({module.walk.rstrip('=')})")
+        return Pick(module, module.walk)
+    if variant in module.walks:
+        return Pick(module, variant)
+    if takes_value:
+        return Pick(module, takes_value[0] + variant)
+    raise ConfigError(f"{key} cannot judge a {variant!r} walk; it takes: "
+                      f"{', '.join(module.walks)}")
+
+
+def picks(text: str) -> list[Pick]:
+    """Picks from a comma-separated list, each once, in the order given. "all" is every
+    module that needs no value, on its usual walk."""
+    names = [n for n in (part.strip() for part in text.split(",")) if n]
+    if names == ["all"]:
+        return [Pick(m, m.walk) for m in ALL if not m.walk.endswith("=")]
+    chosen = {p.key: p for p in map(pick, names)}
+    if not chosen:
+        raise ConfigError("name at least one module: " + ", ".join(m.key for m in ALL))
+    return list(chosen.values())
+
+
+def rules() -> Mapping[str, Mapping[str, tuple[str, ...]]]:
+    """For each module, the WCAG rules each of its kinds of finding bears on."""
+    return {m.key: m.rules for m in ALL if m.rules}
+
+
+def catalogue() -> list[dict[str, object]]:
+    """Every module, described for a person choosing: what the dashboard and
+    `journey modules` show."""
+    return [m.info() for m in ALL]

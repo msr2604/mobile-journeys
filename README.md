@@ -9,13 +9,17 @@ Give journey a mobile app. It works out what people use the app for, walks each 
 **user journeys** in the real app with an AI agent, and hands back a strip of screenshots
 per journey, plus an honest number for how much of the app the walk covered.
 
+Then you pick **modules** to run on the walked journeys. Each module answers one question
+(could a blind person do this? does it work in dark mode? is it translated into French?)
+and each stands alone: use one, several, or one on a single screenshot with no app at all.
+
 ![The journey dashboard during a walk of the Wikipedia app: progress, coverage, cost, the journey being walked with its screenshot strip, and a feed of what changed](docs/images/dashboard.png)
 
 *The live dashboard while journey walks the Wikipedia app.*
 
 **Contents:** [How it works](#how-it-works) · [Get started](#get-started) ·
 [Commands](#commands) · [What you get](#what-you-get) · [Is the result right?](#is-the-result-right) ·
-[Accessibility](#accessibility) · [Safety](#safety) · [Settings](#settings) · [Apps](#apps) · [Add your own app](#add-your-own-app) ·
+[Modules](#modules) · [Safety](#safety) · [Settings](#settings) · [Apps](#apps) · [Add your own app](#add-your-own-app) ·
 [Troubleshooting](#troubleshooting) · [For developers](#for-developers) ·
 [Glossary](#glossary) · [Citing journey](#citing-journey)
 
@@ -172,10 +176,10 @@ yours from `apps.toml`. Add `--platform ios` where it applies.
 | `journey stop APP` | ask the running stage to stop after its current step |
 | `journey report APP` | rebuild coverage and the report of the latest run |
 | `journey score APP [--init] [--json]` | how right the run was, against an answer key you fill in |
-| `journey access APP [--journey ID] [--only CHECK] [--run RUN]` | accessibility checks from what a walk saved: `reader`, `colours`, `keys`, `words`, `motion` |
-| `journey access-walk APP MODE [--journey ID] [--serial ID]` | walk again on the phone under a condition: `blind`, `large-text`, `dark`, `high-contrast`, `motion` |
-| `journey scorecard APP [--json] [--save FILE]` | the findings against the WCAG 2.2 rules |
-| `journey screen PNG [--tree JSON] [--want TEXT] [--large-text] [--json]` | the checks that work on one screenshot |
+| `journey modules [--json]` | list the modules: what each finds out and how to pick it |
+| `journey build APP --with LIST [--journey ID] [--rewalk] [--no-walk] [--serial ID]` | run the modules you pick on the walked journeys; `LIST` is module names separated by commas (`reader,colours:dark,localization:fr`, or `all`) |
+| `journey use MODULE --png FILE [--tree JSON] [--want TEXT] [--language CODE] [--json]` | one module on one screenshot from anywhere: no app, no walk, no phone |
+| `journey scorecard APP [--json] [--save FILE]` | the accessibility findings against the WCAG 2.2 rules |
 | `journey reflect APP` | suggest changes to journey itself from the latest run |
 | `journey lessons [accept\|reject\|done ID --note "..."]` | read those suggestions and decide on them |
 
@@ -190,9 +194,9 @@ workspace/apps/wikipedia/android/
   research/            the raw research answers, for audit
   source.json          screens and paths counted from the source code
   answer_key.json      your answer key, once you start one (journey score)
-  access.json          what the accessibility checks said, per journey, and the scorecard
-  access/<walk>/       walks made under a condition (by ear, large text...): their own
-                       copy of the list and their own runs
+  results.json         what the modules said, per journey, and the scorecard
+  walks/<walk>/        walks made for modules (plain, by-ear, dark, language-fr...): their
+                       own copy of the list and their own runs
   runs/<run>/
     report.html        the dashboard frozen at the end of the run: open it, no server needed
     shots/  thumbs/    every screenshot, full size and small; shots/0001.json is the same
@@ -236,59 +240,117 @@ were really showing ([docs/COVERAGE.md](docs/COVERAGE.md)). Screens that need an
 debug screens, and screens that only open after paying, donating or publishing are left
 out of scope, each with a written reason.
 
-## Accessibility
+## Modules
 
-journey can check every journey for the people most often shut out of apps. Each check is
-a part of its own, takes plain data (a screen, or a journey's saved screens) and returns a
-result, so each also works on its own on one screenshot or one journey.
+A **module** is one question about a walked journey. Each module lives in a package of its
+own, knows no other module, and follows one small contract: it is handed a journey as it
+was walked (or one screenshot) and gives back a verdict, a summary and findings. So you can
+run one, several or all of them, and adding a module changes nothing else.
 
-| Check | Who it is for | How it works | Needs |
+| Pick it as | What it finds out | Who it is for | The walk it judges |
 |---|---|---|---|
-| **Screen reader, replayed** | blind people | Code builds what a screen reader says on each screen. At each step the model hears only that and picks; code compares its pick with the control the walk used | saved screens |
-| **Walked by ear** | blind people | The agent walks the journey again with no picture at all, only what a screen reader says, finding its own way | the phone |
-| **Focus order** | blind people | Code finds where the reading order goes back up the screen (part of the screen-reader check) | saved screens |
-| **Keyboard and switch** | people who cannot use touch | Code checks that each control a step used says it can take focus, and flags long presses and sideways swipes with no other way. It does not press keys on the phone | saved screens |
-| **Colour and contrast** | colour-blind and low-vision people | Code measures each text's contrast from the pixels and renders the screen for red-weak, green-weak, blue-weak and no-colour vision; the model reports what stops working | screenshots |
-| **Dark mode**, **high-contrast text** | people who use those settings | The journey is walked with the phone set that way, then colour and contrast are reviewed | the phone |
-| **Largest text** | low-vision people | The journey is walked with text at 200%; the model looks for text cut off, clipped or overlapping, and controls out of reach | the phone |
-| **Motion and time** | screen-reader, magnifier and slow readers | Each new screen is watched without touching it: content that keeps moving with no pause, messages that vanish | the phone |
-| **Plain words** | people with cognitive disabilities, second-language readers | Code measures the reading level; the model judges only the app's own words for jargon, unclear buttons and errors | saved screens |
-| **Scorecard** | whoever must act on it | Every finding laid against the WCAG 2.2 rules: fails, no problem found, or not checked | results |
+| `reader` | **Screen reader, replayed.** Code builds what a screen reader says on each screen. At each step the model hears only that and picks; code compares its pick with the control the walk used. Also flags unnamed controls, vague names, small targets and a reading order that jumps | blind people | plain |
+| `by-ear` | **Walked by ear.** The agent walks the journey again with no picture at all, only what a screen reader says, finding its own way | blind people | its own: `by-ear` |
+| `keys` | **Keyboard and switch.** Can each control a step used take focus? Flags long presses and sideways swipes with no other way. Code only | people who cannot use touch | plain |
+| `colours` | **Colour and contrast.** Code measures each text's contrast from the pixels and renders the screen for red-weak, green-weak, blue-weak and no-colour vision; the model reports what stops working | colour-blind and low-vision people | plain; also `colours:dark` and `colours:high-contrast` |
+| `layout` | **Largest text.** With text at 200%: is anything cut off, clipped, overlapping or out of reach? | low-vision people | `large-text` |
+| `motion` | **Motion and time.** Each new screen is watched without touching it: content that keeps moving with no pause, messages that vanish. Code only | slow readers, magnifier and screen-reader users | its own: `motion` (a coarser `motion:plain` needs no new walk) |
+| `words` | **Plain words.** Code measures the reading level; the model judges only the app's own words for jargon, unclear buttons and errors | people with cognitive disabilities, second-language readers | plain |
+| `localization:CODE` | **Localization.** With the app set to another language (`localization:fr`, `localization:ar`): is everything translated, does it fit, are dates and numbers right, is the screen mirrored for right-to-left languages? Code finds placeholders shown raw and texts that did not change | people who use the app in another language | `language=CODE` |
+
+`journey modules` prints this list from the code, so it is always current.
+
+### The builder: run what you pick
 
 ```bash
-# from what a walk saved: no phone needed
-journey access wikipedia                          # every check, every journey of the latest run
-journey access wikipedia --journey ID --only reader --only keys
+journey build wikipedia --with reader,keys,words           # three modules, every completed journey
+journey build wikipedia --with colours,colours:dark        # the same module on two walks
+journey build wikipedia --with localization:fr --journey ID   # one module, one journey
+journey build wikipedia --with all                         # every module (not localization: it needs a language)
+journey build wikipedia --with research,source,walk,reader # the three stages first, then a module
 
-# walks made on the phone under one condition (the phone is put back afterwards)
-journey access-walk wikipedia blind               # by ear only
-journey access-walk wikipedia large-text          # also: dark, high-contrast, motion
-journey access-walk wikipedia dark --journey ID   # one journey (default: every completed one)
-
-journey scorecard wikipedia                       # the WCAG 2.2 table; --save card.md, --json
-journey screen shot.png --tree shot.json --want "my open tabs" --large-text    # one screenshot
+journey scorecard wikipedia                                # the WCAG 2.2 table; --save card.md, --json
 ```
 
-The same rule as everywhere in journey: **code measures and compares, the model
+What the builder does, in order:
+
+1. **Works out the walks.** Modules judge what a walk saved. Most judge the *plain* walk
+   (by sight, phone as it is). Some need a walk of their own: by ear, with the largest
+   text, in dark mode, in another language.
+2. **Reuses or makes each walk.** A walk saves every screenshot, every screen's elements
+   and the control each step used, so one walk can be judged again and again with no phone.
+   A walk that is missing is made on the emulator first; `--rewalk` makes them again;
+   `--no-walk` never touches the phone (modules whose walk is missing say "not checked").
+3. **Runs only the picked modules** and files each result under the pick's name. Running a
+   module again replaces that one result and keeps the rest.
+
+```mermaid
+flowchart LR
+    pick["you pick<br/>reader, colours:dark,<br/>localization:fr"] --> builder
+    subgraph builder["builder"]
+        walks["which walks?<br/>plain · dark · language=fr"] --> saved{"saved?"}
+        saved -- no --> phone["walk it on the emulator<br/>(setting applied, then put back)"]
+        saved -- yes --> material["one journey as walked:<br/>screens, pictures, steps"]
+        phone --> material
+    end
+    material --> m1["reader"] & m2["colours"] & m3["localization"]
+    m1 & m2 & m3 --> result["a verdict, a summary, findings"]
+    result --> file["results.json · dashboard · scorecard"]
+```
+
+Walks made for modules run on a scratch copy of the journey list under `walks/<walk>/`, so
+your real list, its statuses and its runs are never touched. Phone settings (text size,
+dark mode, high-contrast text, the app's language) are set for the walk and always put
+back.
+
+### One module, one screenshot
+
+Every module that can judge a single screen also works with no app, no walk and no phone:
+
+```bash
+journey use colours --png shot.png                                # contrast and colour vision
+journey use reader --png shot.png --tree shot.json --want "my open tabs"
+journey use localization --png shot.png --language fr
+journey use keys --png shot.png --tree shot.json --json           # code only, no model
+```
+
+`--tree` is the screen's elements as a walk saves them (`shots/0001.json`). Modules that
+read text or focus need it; modules that look at pixels do not.
+
+### On the dashboard
+
+Open a journey, then "Full details": its page shows what every module said about it. The
+"pick modules" link opens the builder page: tick the modules you want and the page writes
+the `journey build` command for you to copy. The dashboard is read-only: it shows results
+and writes commands; it never starts a run.
+
+### How a verdict is reached
+
+Every module answers **passes**, **check**, **fails** or **not checked**, and every finding
+is **blocks**, **serious**, **minor** or a **hint** (a place to look that counts for
+nothing). The same rule as everywhere in journey: **code measures and compares, the model
 perceives.** The model picks an item by ear, or reports what it sees in a picture and how
 serious it is. Code does the rest: it compares the pick with what the walk did, measures
-the contrast, and sets pass, check or fail from the measurements and from whether the
-model called a finding serious. A walk by ear counts as done only when the separate
-second look confirms it from the screenshots.
+the contrast, and sets the verdict. A walk that was stopped, ran out of moves or never
+started is "not checked", never a failure: it says nothing about the app.
 
-Walks under a condition run on a scratch copy of the journey list in their own folder, so
-your real list, its statuses and its runs are never touched; only `access.json` is
-written. The dashboard shows the results on each journey's own page (open a journey, then
-"Full details and accessibility") and on a scorecard page for the whole app.
+The accessibility modules name the WCAG 2.2 rules their findings bear on, and the
+scorecard lays every finding against those rules: fails, no problem found, or not checked.
 
-The checks use the same model as the rest (Claude Opus 5.5) at medium effort
+Modules use the same model as the rest (Claude Opus 5.5) at medium effort
 (`JOURNEY_ACCESS_EFFORT`). On Wikipedia a step by ear cost about $0.01, a screen's colour
-or large-text review about $0.04, and a walk of one journey under a condition one to two
+or large-text review about $0.04, and a walk of one journey for a module one to two
 minutes.
 
 What this is not: a replacement for testing with people who use these tools every day, or
 a statement that an app conforms to WCAG. A machine can show that a rule is broken; it
 cannot show that a rule is met. The scorecard says "no problem found", never "passes".
+
+### Write your own module
+
+A module is one file that exposes a `Module`: its name, the walk it judges, and a function
+from a walked journey to a result. [docs/MODULES.md](docs/MODULES.md) shows the contract,
+a complete example, and how to use a module from Python or lift it into its own project.
 
 ## Safety
 
@@ -413,14 +475,19 @@ flowchart TB
         cli["cli · pipeline · doctor"]
         views["live (dashboard) · report"]
     end
-    subgraph stages["Stages and checks"]
+    subgraph stages["Stages and the builder"]
         research["research"]
         explore["explore"]
         source["source"]
         coverage["coverage"]
         lessons["lessons"]
         score["score"]
-        access["access<br/>screenreader · colors · layout<br/>keys · motion · words · scorecard"]
+        builder["builder<br/>runs the picked modules"]
+    end
+    subgraph mods["Modules (each stands alone)"]
+        contract["module<br/>the contract"]
+        each["screenreader · colors · layout · keys<br/>motion · words · localization"]
+        scorecard["scorecard"]
     end
     subgraph tools["Tools behind interfaces"]
         llm["llm<br/>Claude plan or API"]
@@ -432,14 +499,17 @@ flowchart TB
         screen["screen<br/>screen types"]
         stopping["stopping"]
     end
-    cli --> views & research & explore & source & lessons & score & access
+    cli --> views & research & explore & source & lessons & score & builder
     views --> book & coverage
     research --> llm & book & stopping
     explore --> llm & device & safety & book & stopping
     coverage --> source
     lessons --> llm & book
     score --> book
-    access --> llm & screen
+    builder --> contract & scorecard & book
+    cli --> each
+    each --> contract
+    contract --> llm & screen
     device --> screen
     safety --> screen
 ```
@@ -456,14 +526,17 @@ src/journey/
   llm/        the model interface: Claude Code on a plan, or the Anthropic API
   coverage/   the measure: screens reached and paths taken, against the source map
   live/       dashboard server, terminal view, and the page (live/web)
+  module.py   the contract every module follows: its input, its output, its description
   screenreader/  what a screen reader says, an audit, the reading order, a walk by ear
   colors/     measured contrast, colour-vision views, a review of one screenshot
   layout/     does it still fit with the largest text
   keys/       can it be done with a keyboard or a switch
   motion/     does a screen move by itself or show messages that vanish
   words/      are the app's own words plain
+  localization/  is a screen properly shown in another language
   scorecard/  findings laid against the WCAG 2.2 rules
-  access.py   feeds those checks from what walks saved, and records walks under a condition
+  modules.py  the list of every module, and how one is picked by name
+  builder.py  runs the picked modules: finds or asks for each walk, files each result
   lessons/    what a run says about journey itself
   score.py    precision, recall and the second look, against an answer key
   stopping.py the shared "nothing new for two minutes" rule
@@ -472,7 +545,8 @@ src/journey/
 ```
 
 Read next: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (the design, the decisions, and
-how to split a part out), [docs/SAFETY.md](docs/SAFETY.md),
+how to split a part out), [docs/MODULES.md](docs/MODULES.md) (the module contract and how
+to write one), [docs/SAFETY.md](docs/SAFETY.md),
 [docs/COVERAGE.md](docs/COVERAGE.md), and [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ### Learning from a run
@@ -498,6 +572,11 @@ accepts or rejects it, and a developer carries it out with a test.
 | **run** | one exploration: its screenshots, moves, coverage and report |
 | **snapshot** | a saved emulator state each run can start from |
 | **lesson** | a suggested change to journey itself, for a person to decide |
+| **module** | one question about a walked journey, in a package of its own: `reader`, `colours`, `localization` |
+| **pick** | a module and the walk it should judge: `colours`, `colours:dark`, `localization:fr` |
+| **builder** | runs the modules you pick: finds or makes each walk, files each result |
+| **plain walk** | a journey walked by sight with the phone as it is; other walks change one thing (by ear, dark mode, a language) |
+| **verdict** | what a module answers: passes, check, fails or not checked |
 | **stop** | one item a screen reader reads out: its name, its kind, its state |
 | **by ear** | judged only from what a screen reader says, without seeing the screen |
 

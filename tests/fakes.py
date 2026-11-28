@@ -92,6 +92,7 @@ class FakePhone:
         self.settings: dict[tuple[str, str], str] = {}
         self.setting_log: list[tuple[str, str, str]] = []
         self.night = "no"
+        self.language: str | None = ""       # the app's language; None: the phone cannot say
 
     # ---- Device -------------------------------------------------------------------
     def observe(self, screenshot: bool = True) -> Observation:
@@ -155,7 +156,7 @@ class FakePhone:
                       "        mView=android.widget.FrameLayout{abc V.E...}"]
         return "\n".join(lines)
 
-    # ---- what live accessibility walks ask of a phone --------------------------------
+    # ---- what walks made for modules ask of a phone - --------------------------------
     def get_setting(self, namespace: str, key: str) -> str:
         return self.settings.get((namespace, key), "")
 
@@ -169,6 +170,13 @@ class FakePhone:
     def set_night_mode(self, value: str) -> None:
         self.setting_log.append(("night", "", value))
         self.night = value
+
+    def app_language(self, package: str) -> str | None:
+        return self.language
+
+    def set_app_language(self, package: str, tags: str) -> None:
+        self.setting_log.append(("language", package, tags))
+        self.language = tags
 
     def installed(self, package: str) -> bool:
         return package == self.package

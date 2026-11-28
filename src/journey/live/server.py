@@ -17,6 +17,7 @@ the answer is an empty "304 Not Modified" and the picture is not even rebuilt.
 import json
 import logging
 import re
+from collections.abc import Sequence
 from functools import lru_cache
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -48,6 +49,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
     """Answers the dashboard's requests. Read-only: it only ever handles GET."""
 
     workspace: Workspace                    # set by `make_handler`
+    modules: Sequence[dict[str, Any]] = ()  # the modules there are to pick from
 
     def do_GET(self) -> None:
         url = urlsplit(self.path)
@@ -74,7 +76,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
         if self.headers.get("If-None-Match") == tag:
             self._send(HTTPStatus.NOT_MODIFIED, b"", "application/json", tag=tag)
             return
-        self._json(app_state(self.workspace, app, platform, run_id), tag=tag)
+        self._json(app_state(self.workspace, app, platform, run_id, self.modules), tag=tag)
 
     def _shot(self, small: bool, app_id: str, platform: str, run_id: str,
               number: int) -> None:
@@ -113,16 +115,19 @@ class DashboardHandler(BaseHTTPRequestHandler):
         log.debug("dashboard: " + format, *args)
 
 
-def make_handler(ws: Workspace) -> type[BaseHTTPRequestHandler]:
-    """The handler class for one workspace (the server makes one object per request)."""
+def make_handler(ws: Workspace, catalogue: Sequence[dict[str, Any]] = ()
+                 ) -> type[BaseHTTPRequestHandler]:
+    """The handler class for one workspace (the server makes one object per request).
+    `catalogue`: the modules there are, described for a person choosing."""
     class Handler(DashboardHandler):
         workspace = ws
+        modules = catalogue
 
     return Handler
 
 
-def serve(ws: Workspace, port: int = 8787) -> None:
-    server = ThreadingHTTPServer(("127.0.0.1", port), make_handler(ws))
+def serve(ws: Workspace, port: int = 8787, catalogue: Sequence[dict[str, Any]] = ()) -> None:
+    server = ThreadingHTTPServer(("127.0.0.1", port), make_handler(ws, catalogue))
     print(f"journey dashboard: http://127.0.0.1:{port}  (Ctrl-C to stop)", flush=True)
     try:
         server.serve_forever()
