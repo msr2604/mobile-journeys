@@ -1,0 +1,45 @@
+# safety
+
+The guard: may this action touch the phone? It is code, not a prompt, so it holds
+whatever the model was told and whatever a screen says.
+
+| | |
+|---|---|
+| **Takes in** | the screen as it is, and the action about to happen (a tap at a point, a swipe, text into a field) |
+| **Gives back** | allowed, or refused with the reason |
+| **Uses a model** | no |
+| **Depends on** | `screen.py` only |
+
+## Use it alone
+
+```python
+from journey.safety import Guard
+
+guard = Guard("org.wikipedia")                      # the app under test
+verdict = guard.check_tap(screen, x, y)             # screen: an Observation
+if not verdict.ok:
+    print(verdict.reason)       # "'donate' is never pressed ('Donate')"
+```
+
+## Where it sits
+
+```mermaid
+flowchart LR
+    M["Model<br/>picks an action"] --> X["Executor"]
+    X --> G{"Guard"}
+    G -- allowed --> P["Phone"]
+    G -- "refused, and why" --> M
+```
+
+Only the executor can touch the phone, and it asks the guard first; a test fails if any
+other code calls the phone's input. A refusal is an ordinary answer: the agent reads why
+and picks something else.
+
+What it refuses: money, accounts, publishing, contacting people, store actions and system
+grants; a "yes" to a risky question; clearing data in a run that cannot put it back.
+The full list is in [Safety](../../../docs/SAFETY.md).
+
+## Inside
+
+`guard.py` the checks · `rules.py` the words it goes by · `known.py` the stricter guard
+for a walk in a language it cannot read

@@ -1,0 +1,43 @@
+# source
+
+Stage 2: count the app's screens and the paths between them from its source code. A
+measuring stick only: the agent that walks the app never sees it.
+
+| | |
+|---|---|
+| **Takes in** | a folder with the app's source (Android or iOS) |
+| **Gives back** | a source map: every screen, every path, and whether each is in scope |
+| **Uses a model** | no |
+| **Depends on** | `catalog.py`, `errors.py` |
+
+## Use it alone
+
+```bash
+journey analyze wikipedia                       # clones the repository, then counts
+journey analyze wikipedia --source ~/code/app   # or reads a folder where it is
+journey analyze wikipedia --platform ios
+```
+
+```python
+from pathlib import Path
+from journey.catalog import Platform, find_app
+from journey.source import analyze
+
+source = analyze(find_app("wikipedia"), Platform.ANDROID, Path("~/code/app").expanduser())
+print(source.summary())        # screens, paths, how many are in scope
+```
+
+## Scope
+
+Not every screen can be reached by a signed-out walk that never pays. Each screen is
+marked in scope or out, with a written reason: needs sign-in, internal (debug), unlinked
+(nothing leads to it), or behind a safety limit (paying, donating, publishing).
+
+It reads native Android (activities, fragments, Compose navigation) and native iOS
+(UIKit, SwiftUI). Flutter and React Native keep their screens inside one host screen and
+are not counted yet.
+
+## Inside
+
+`android.py` · `ios.py` the readers · `scan.py` reading code without building it ·
+`scope.py` the scope rules · `checkout.py` getting the source · `model.py` the source map

@@ -1,0 +1,121 @@
+"""The documents stay true: links lead somewhere, the commands and files they name exist,
+every part has its own README, and the top-level README stays short."""
+
+import re
+from pathlib import Path
+
+import pytest
+
+from journey import modules
+from journey.cli import build_parser
+
+ROOT = Path(__file__).resolve().parent.parent
+SOURCE = ROOT / "src" / "journey"
+PAGES = sorted([*ROOT.glob("*.md"), *(ROOT / "docs").glob("*.md"), *SOURCE.glob("*/README.md"),
+                *(ROOT / ".github").glob("*.md")])
+README_LIMIT = 200                   # lines; details belong under docs/
+PART_README_LIMIT = 90
+LINK = re.compile(r"\[[^\]]*\]\(([^)\s]+)\)")
+CODE = re.compile(r"```.*?```|`[^`\n]+`", re.S)
+COMMAND = re.compile(r"journey ([a-z][a-z-]*)")
+# words that follow "journey" inside code without being a command
+NOT_COMMANDS = {"list"}
+
+
+def text_of(page: Path) -> str:
+    return page.read_text(encoding="utf-8")
+
+
+def anchors(page: Path) -> set[str]:
+    """The link targets GitHub makes from a page's headings."""
+    found = set()
+    for line in re.sub(r"```.*?```", "", text_of(page), flags=re.S).splitlines():
+        if line.startswith("#"):
+            title = line.lstrip("#").strip().lower()
+            title = re.sub(r"[`*_]|\[([^\]]*)\]\([^)]*\)", r"\1", title)
+            found.add(re.sub(r"\s", "-", re.sub(r"[^\w\s-]", "", title)))
+    return found
+
+
+def test_there_are_pages_to_check() -> None:
+    names = {p.relative_to(ROOT).as_posix() for p in PAGES}
+    assert {"README.md", "docs/GETTING_STARTED.md", "docs/MODULES.md",
+            "src/journey/safety/README.md"} <= names
+
+
+@pytest.mark.parametrize("page", PAGES, ids=lambda p: p.relative_to(ROOT).as_posix())
+def test_every_link_leads_somewhere(page: Path) -> None:
+    prose = re.sub(r"```.*?```", "", text_of(page), flags=re.S)
+    for target in LINK.findall(prose):
+        if re.match(r"[a-z]+:", target):
+            continue                                         # a web address or a mail link
+        path, _, anchor = target.partition("#")
+        there = (page.parent / path).resolve() if path else page
+        assert there.exists(), f"{page.name}: {target} leads nowhere"
+        if anchor and there.suffix == ".md":
+            assert anchor in anchors(there), \
+                f"{page.name}: no heading for #{anchor} in {there.name}"
+
+
+def test_every_command_the_documents_name_exists() -> None:
+    parser = build_parser()
+    known = set(next(a for a in parser._actions if a.dest == "command").choices)
+    named: dict[str, str] = {}
+    for page in PAGES:
+        for code in CODE.findall(text_of(page)):
+            for line in code.strip("`").splitlines():        # a command starts its line
+                found = COMMAND.match(line.strip())
+                if found:
+                    named.setdefault(found.group(1), page.name)
+    unknown = {c: page for c, page in named.items() if c not in known | NOT_COMMANDS}
+    assert not unknown, f"documents name commands that do not exist: {unknown}"
+    assert {"run", "build", "use", "snapshot", "score", "serve"} <= set(named)   # and it looks
+
+
+def test_every_module_the_documents_show_can_be_picked() -> None:
+    table = text_of(ROOT / "docs" / "MODULES.md")
+    for module in modules.ALL:
+        assert f"`{module.key}" in table, f"docs/MODULES.md does not list {module.key}"
+    for removed in ("motion:plain", "colours:high-contrast", "journey access"):
+        for page in PAGES:
+            if page.name != "CHANGELOG.md":
+                assert removed not in text_of(page), f"{page.name} still names {removed}"
+
+
+def test_every_part_has_its_own_short_readme() -> None:
+    parts = sorted(p for p in SOURCE.iterdir() if p.is_dir() and (p / "__init__.py").exists())
+    assert len(parts) >= 18
+    for part in parts:
+        readme = part / "README.md"
+        assert readme.exists(), f"{part.name} has no README.md"
+        text = text_of(readme)
+        assert text.startswith(f"# {part.name}\n"), part.name
+        for heading in ("## Use it alone", "## Inside"):
+            assert heading in text, f"{part.name}/README.md has no '{heading}'"
+        assert len(text.splitlines()) <= PART_README_LIMIT, f"{part.name}/README.md is too long"
+        inside = text[text.index("## Inside"):]
+        for file in re.findall(r"`([\w/]+\.(?:py|js)|\w+/)`", inside):
+            assert (part / file).exists() or (part / "web" / file).exists(), \
+                f"{part.name}/README.md names {file}, which is not there"
+
+
+def test_the_readme_links_every_part_and_stays_short() -> None:
+    readme = text_of(ROOT / "README.md")
+    assert len(readme.splitlines()) <= README_LIMIT, "the README has grown: move detail to docs/"
+    for part in SOURCE.iterdir():
+        if part.is_dir() and (part / "README.md").exists():
+            assert f"src/journey/{part.name}/README.md" in readme, \
+                f"README does not link {part.name}"
+    for page in (ROOT / "docs").glob("*.md"):
+        if page.name != "README.md":
+            assert f"docs/{page.name}" in readme, f"README does not link docs/{page.name}"
+
+
+def test_the_pictures_the_documents_show_are_there() -> None:
+    for page in PAGES:
+        for picture in re.findall(r"!\[[^\]]*\]\(([^)\s]+)\)", text_of(page)):
+            if re.match(r"[a-z]+:", picture):
+                continue                                     # a badge served from the web
+            assert (page.parent / picture).resolve().exists(), f"{page.name}: {picture}"
+            assert re.search(rf"!\[[^\]]{{15,}}\]\({re.escape(picture)}\)", text_of(page)), \
+                f"{page.name}: {picture} needs words that say what it shows"

@@ -1,0 +1,40 @@
+# research
+
+Stage 1: what do people use this app for? Journeys are found from public information
+only, never from the app's source and never from the app itself.
+
+| | |
+|---|---|
+| **Takes in** | an app's name and its public pages: store listing, help pages, release notes, reviews |
+| **Gives back** | a ranked list of journeys, each with a goal, steps and the quotes that back it |
+| **Uses a model** | yes, with web search and fetch and nothing else |
+| **Depends on** | the journey list (`book`), the model interface, `stopping.py` |
+
+## Use it alone
+
+```bash
+journey research wikipedia      # needs no phone
+journey status wikipedia        # the list it wrote
+```
+
+## How it works
+
+```mermaid
+flowchart LR
+    L["Lenses<br/>(new user, daily use,<br/>settings, edge cases...)"] --> S["Searches,<br/>several at once"]
+    S --> J["Journeys with<br/>quoted sources"]
+    J --> C["Code opens each page<br/>and looks for the quote"]
+    C --> B[("The journey list")]
+    B -- "nothing new for 2 minutes" --> Stop["stop"]
+```
+
+- **Quotes are checked.** A journey cites pages with the exact words that support it; code
+  fetches each page and looks for those words.
+- **Completeness is estimated.** Every search that finds a journey is recorded, which
+  gives "found N of about M" and not only "we stopped finding more".
+- **The app's source hosts are never read**, so research stays independent of the code.
+
+## Inside
+
+`researcher.py` the loop · `lenses.py` the angles it searches from · `prompts.py` what
+the model is told · `sources.py` checking quotes · `estimate.py` how many there are in all

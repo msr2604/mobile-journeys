@@ -1,0 +1,139 @@
+# How it works
+
+What journey does with an app, step by step, and how it checks its own results. For how
+the code is put together, see [ARCHITECTURE.md](ARCHITECTURE.md).
+
+- [The three stages](#the-three-stages)
+- [One move of the agent](#one-move-of-the-agent)
+- [How a journey ends](#how-a-journey-ends)
+- [How journey checks itself](#how-journey-checks-itself)
+- [Learning from a run](#learning-from-a-run)
+
+## The three stages
+
+journey has three stages. They share one **journey list**, and everything you see (the
+dashboard, the terminal view, the report) is read from that list as it changes.
+
+```mermaid
+flowchart LR
+    web["Public information<br/>store listing, help pages,<br/>release notes, reviews"] --> R["1 · Research<br/>what do people use<br/>the app for?"]
+    R --> B[("The journey list<br/>goals, steps, sources,<br/>status, screenshots")]
+    phone["The app on an<br/>Android emulator"] <--> E["3 · Explore<br/>an AI agent walks<br/>each journey"]
+    B <--> E
+    code["The app's<br/>source code"] --> S["2 · Source<br/>count screens<br/>and paths"]
+    S --> C["Coverage<br/>N of M screens,<br/>K of L paths"]
+    E -. which screens were showing .-> C
+    B --> V["Dashboard · terminal ·<br/>report.html"]
+    C --> V
+```
+
+1. **Research** reads only public information and thinks from the user's side: what
+   brings someone to this app, and how do they move through it? The result is a ranked
+   list of journeys, each with a goal, its steps, and the web pages that back it.
+2. **Source** counts the app's screens and the paths between them in its source code
+   (Android and iOS). This is a measuring stick only: the agent never sees it.
+3. **Explore** has an AI agent use the app on an Android emulator the way a person would
+   (Android only: an iOS app is counted from source, never walked). It walks
+   every journey, saves a screenshot of every screen on the way, and keeps the list true to
+   the app: it adds journeys it finds, corrects ones that differ, and removes ones the app
+   does not offer. What the app showed outranks what a web page said.
+
+Both research and exploration stop by the same rule: **nothing new for two minutes.** For
+research, new means a new journey. For exploration it also means a kind of screen not
+seen before, so the agent keeps going while it still reaches new parts of the app.
+
+## One move of the agent
+
+Every action passes a **guard** written in code before it can touch the phone, and every
+"done" gets a **second look** from a separate check that sees only the screenshots.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant X as Explorer
+    participant P as Phone
+    participant M as Model (Claude)
+    participant G as Guard (code)
+    participant V as Second look
+    X->>P: read the screen once it has stopped changing
+    X->>M: the journey, recent moves, the screen and its screenshot
+    M-->>X: what this screen is, how the journey stands, one action
+    X->>G: may this action happen?
+    alt allowed
+        G-->>X: yes
+        X->>P: tap, type, scroll, back
+    else refused (pay, sign in, publish, ...)
+        G-->>X: no, and why: the agent picks something else
+    end
+    X->>X: save the screenshot, log the move
+    opt the agent says the journey is done
+        X-)V: check the last screenshots (runs in the background)
+        V--)X: confirmed, or "said done, not confirmed"
+    end
+```
+
+What a finished walk looks like on a journey's own page, with what each module found
+below it:
+
+![A journey's page: the walk with its screenshot strip, the expected steps and sources, then each module's verdict and findings](images/journey-page.png)
+
+## How a journey ends
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    [*] --> to_walk: research or the agent adds it
+    to_walk --> walking: the agent starts
+    walking --> completed: done, and the second look agrees
+    walking --> said_done_not_confirmed: done, but the screenshots do not show it
+    walking --> stopped_at_a_safety_limit: the next step would pay, sign in or publish
+    walking --> not_in_the_app: the app does not offer it
+    walking --> not_finished: out of moves
+    to_walk --> needs_sign_in: needs an account (left out of scope)
+    to_walk --> removed: the agent learns it is not real
+```
+
+## How journey checks itself
+
+journey checks itself in three ways, and you can add a fourth:
+
+- **Sources are checked.** Every researched journey cites pages with the exact words that
+  support it, and code opens each page and looks for those words.
+- **"Done" is checked.** A separate look at the last screenshots, without the agent's
+  notes, decides whether the result is really shown. If not: "said done, not confirmed".
+- **Completeness is estimated.** Every search that finds a journey is recorded, which gives
+  "found N of about M journeys" rather than only "we stopped finding more".
+- **Your answer key.** For the outside check, a person marks what is true:
+
+```bash
+journey score wikipedia --fill   # asks one question at a time: y, n, Enter to skip, q to stop
+journey score wikipedia          # precision, recall, and how often the second look agreed
+```
+
+`--fill` shows each journey's goal, how the walk ended and what the second look said, with
+the link to its page for the screenshots, and asks two things: is this something people
+really do, and (for journeys called done) do the last screenshots show the result? At
+the end it asks for real journeys that are not on the list at all. Every answer is saved
+at once, so you can stop and go on later. The answers are yours: journey never fills one
+in. (`--init` only writes `answer_key.json` for editing by hand.) Only what you decided
+is counted; after a new run the new journeys are added and your answers are kept.
+
+**Coverage** is measured by the phone, never by the model: which of the app's code screens
+were really showing ([Coverage](COVERAGE.md)). Screens that need an account,
+debug screens, and screens that only open after paying, donating or publishing are left
+out of scope, each with a written reason.
+
+## Learning from a run
+
+A run also says something about journey itself. `journey reflect APP` counts what happened
+(moves the guard refused, "done" claims not confirmed, researched journeys the app did not
+have, where the time went) and asks a model what journey should change. Each suggestion
+must cite the counted facts behind it, and nothing is applied automatically: a person
+accepts or rejects it, and a developer carries it out with a test.
+
+A lesson is about journey, not about the app that was tested, so it has to hold for any
+app on Android or iOS. A suggestion that would only make journey better at one app (a rule
+for one of its screens, a word only it uses) is left out, and `journey reflect` says which
+ones it left out. Each lesson says why it applies beyond the app that showed it, and
+`journey lessons` shows how widely it has been seen: "seen in 1 app only so far" until a
+second app raises the same thing.

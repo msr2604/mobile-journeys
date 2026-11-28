@@ -51,6 +51,17 @@ screenshot, or both), one line in `modules.py`, its entry in `ALLOWED`, and test
 fakes. Nothing in the builder, the commands or the dashboard changes. A module's prompt
 carries a `VERSION` like the others.
 
+## Documentation
+
+- The top-level README stays short: what journey is, what it gives you, how to start,
+  how it is structured. Details live under `docs/`, one subject a page, and nothing is
+  said twice.
+- Every part has a `README.md` next to its code: what it does, what it takes in, what
+  it gives back, how to use it alone. A new part comes with one.
+- Prefer a diagram or a table where it is clearer than a paragraph.
+- `tests/test_docs.py` fails when a link points nowhere, when a page names a command
+  or a file that does not exist, or when the README grows past its limit.
+
 ## Changing what the agents are told
 
 Prompts live in `research/prompts.py` and `explore/prompts.py`. Bump `VERSION` in the file

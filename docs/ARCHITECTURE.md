@@ -1,5 +1,19 @@
 # Architecture
 
+How journey is put together, for someone who wants to change it or take a part of it.
+What journey does, from the outside, is in [How it works](HOW_IT_WORKS.md); each part's
+own README (linked in the table below) says what that part takes in and gives back.
+
+- [The idea in one paragraph](#the-idea-in-one-paragraph)
+- [Ports and adapters](#ports-and-adapters)
+- [The book](#the-book)
+- [The three stages](#the-three-stages)
+- [The stop rule](#the-stop-rule)
+- [Lessons](#lessons)
+- [Parts and how to split them](#parts-and-how-to-split-them)
+- [Modules and the builder](#modules-and-the-builder)
+- [Decisions worth knowing](#decisions-worth-knowing)
+
 ## The idea in one paragraph
 
 Three stages share one piece of state, the journey list (the *book*). Research writes it,
@@ -70,111 +84,53 @@ new `LLM` adapter. Neither touches research, exploration or the book.
   One writer at a time: an open store holds an exclusive lock on the app's folder, so two
   processes can never overwrite each other's changes. Readers need no lock.
 
-## Stage 1: research
+## The three stages
 
-`Researcher` runs rounds. A round sends a few *probes* at once; each probe looks from one
-*lens* (the product's purpose, everyday tasks, setup and settings, what users say, then
-newcomers, power users, recent features...) with web search and fetch, sees the list so
-far, and returns only its changes. Changes land in the book the moment a probe finishes,
-so the list grows live. After a round, one tidy-up call merges the duplicates that
-parallel probes create; it may update and remove, never add.
+Each stage has its own README with a diagram; this is what matters about how they are
+built.
 
-Research reads public pages only and is blocked from source-code hosts and app-binary
-sites: how people use a product is a different question from how it is built.
+**Research** ([README](../src/journey/research/README.md)). `Researcher` runs rounds. A
+round sends a few probes at once, each from one lens (the product's purpose, everyday
+tasks, settings, what users say...), with web search and fetch. A probe sees the list so
+far and returns only its changes, which land in the book the moment it finishes. After a
+round one tidy-up call merges duplicates; it may update and remove, never add. Two things
+make the list checkable: every source carries the exact words that support the journey,
+and code fetches the page and looks for them; and every probe reports which listed
+journeys it found, which gives "found N of an estimated M" (Chao1). Research is blocked
+from source-code hosts: how people use a product is a different question from how it is
+built.
 
-Two mechanisms turn the list from plausible into checkable:
+**Source** ([README](../src/journey/source/README.md)). Code is read without building it:
+regex-level, no toolchain, seconds on a large repository. The source comes from a folder
+or a shallow clone of any git address, with the person's own git sign-in; git is never left
+at a password prompt, and tokens in URLs are masked. The source never reaches a model.
+What is counted and the blind spots: [Coverage](COVERAGE.md).
 
-- **Quotes, checked by code** (`research/sources.py`). Each source carries the exact words
-  that support the journey. After every round a plain HTTP client (public hosts only,
-  robots.txt respected) opens the page and looks for the quote; the verdict (found, not
-  found, unreachable) is stored on the source. No model is involved in the check.
-- **Sightings and an estimate** (`research/estimate.py`). Each probe also reports which
-  listed journeys it found evidence for, so every journey knows how many independent
-  searches found it. From those counts the Chao1 estimator gives "found N of an estimated
-  M". It is a floor, shown beside the stop rule, not a replacement for it. When the tidy-up
-  merges duplicates, the kept journey takes over the other's sightings and sources.
+**Explore** ([README](../src/journey/explore/README.md), with the diagram of one move).
+Before the first journey the explorer gets the app ready: past welcome pages and tips,
+within a small move budget that belongs to no journey. Then one loop with two modes:
+*walking* the most important journey not yet walked, and, when none is left, *looking
+around* for journeys the list is missing. One move:
 
-## Stage 2: source
-
-`journey.source` reads code without building it (regex-level, no toolchain, seconds on a
-large repository):
-
-- `scan.py`: files, comments, class declarations, references
-- `android.py` / `ios.py`: what a screen is on each platform, and Compose navigation
-- `scope.py`: which screens and paths count (sign-in, internal, unlinked, behind a safety limit), each with a
-  written reason
-- `checkout.py`: a folder you point at, or a shallow clone (at the tag for an app version
-  when `journey analyze --version-tag` names one; an existing checkout is used as it is),
-  from any git address (GitHub's owner/name, an https or ssh URL on any
-  server, private ones included). Cloning uses the person's own git sign-in; git is never
-  left at a password prompt, and tokens in URLs are masked. The source never reaches a
-  model.
-
-Apps come from the built-in `catalog.toml` and, optionally, the person's own `apps.toml` in
-the workspace folder (same format; theirs replace built-in apps with the same id).
-
-See [COVERAGE.md](COVERAGE.md) for what is counted and the known blind spots.
-
-## Stage 3: explore
-
-Before the first journey the explorer *gets ready*: it opens the app fresh and clears
-whatever a first launch puts in the way (welcome pages, permission prompts, tips), within a
-small move budget. Those moves belong to no journey, so first-launch screens are not charged
-to whichever journey happens to be walked first.
-
-`Explorer` (`explore/agent.py`) is then one loop with two modes. *Walking*: take the most important journey not yet
-walked, reopen the app, and move one model-chosen action at a time until the model says
-the journey is completed, blocked or not available. *Looking around*: when nothing is left
-to walk, explore freely for journeys the list is missing; a new one sends the loop back to
-walking.
-
-Each turn (`Mover`, `explore/mover.py`):
-
-1. look (`Device.observe`: screenshot + accessibility elements), once the screen has stopped
-   changing: quick glances (elements only) watch it until two in a row agree, for at most
-   three seconds, and only then is the screenshot taken, once (`explore/settle.py`). A page
-   still loading, or a tip sliding in, would otherwise make the model decide about a screen
-   already gone
+1. look, once the screen has stopped changing (quick glances until two agree, at most
+   three seconds; then one screenshot)
 2. the referee notes which code screens are showing (for coverage; never shown to the model)
-3. ask the model for one `Turn`: what this screen is, journey state, list changes, one
-   action. The prompt comes in two parts: what rarely changes (the app, the journey list)
-   first, so repeated moves read it from the cache, then the screen and recent moves. While
-   looking around freely, the agent is also shown its own names for the screens it has
-   already been to, so it goes somewhere new
-4. apply list changes to the book (live)
-5. hand the action to the `Executor`, which asks the `Guard`, reads the screen once more
-   (the model's answer is seconds old), asks the guard again, and only then touches the device
-6. save the screenshot as the journey's next shot; log the step
+3. ask the replayer, then the model, for one action; the prompt's stable part (the app,
+   the list) comes first so repeated moves read it from the cache
+4. apply any list changes to the book
+5. the `Executor` asks the `Guard`, reads the screen once more (the answer is seconds
+   old), asks again, and only then touches the device
+6. save the screenshot, the screen's elements and the move
 
-The agent never touches the phone directly. `Executor` is the only caller of the device's
-input methods, and it always asks the guard first.
+Three habits keep a walk honest. The model judges its own previous action against the new
+screen, and two misses in a row earn it a nudge. "Completed" is a claim: a separate call
+sees only the journey and the last screenshots and decides whether the result is shown,
+running beside the walk. And every walk that stops short records what stopped it.
 
-Three habits keep the walk honest:
-
-- **Look back first.** Each turn the model judges its own previous action against the new
-  screen (worked, partly, did not). That verdict is what it remembers, and two misses in a
-  row earn it a nudge to change course.
-- **"Completed" is a claim** (`explore/verifier.py`). A separate call sees only the journey
-  and the last screenshots, not the agent's reasoning, and decides whether the result is
-  really shown, judged as the person who wanted the journey would: the main result counts,
-  any one part of an "or" goal is enough, and an action the app visibly accepted counts
-  even if it finishes out of sight. Unconfirmed, the journey is "unverified". A person can
-  overrule it; `journey score` still judges the check by its own decision. The check runs beside the walk
-  (`explore/second_look.py`): the explorer starts the next journey at once, and the run
-  ends only when every check has come back.
-- **Every stop has a reason.** A walk that does not finish records what stopped it: sign-in,
-  payment, publishing, the guard, missing data, not offered, the move budget, an
-  interruption.
-
-### The app outranks the web
-
-When the explorer corrects a journey from what the app showed, the reason is kept on the
-journey (`app_note`), along with anything that has to be set first (`needs_first`). From
-then on, and for any journey walked to its result, the book lets research add sources,
-sightings and importance but not reword the journey, change its scope or remove it
-(`Book._update`, `Book._remove`). Later research is shown those journeys marked "checked in
-the app" and told to treat them as facts, so a second run on the same app starts from what
-the first one learned.
+**The app outranks the web.** When the explorer corrects a journey from what the app
+showed, the reason is kept (`app_note`). From then on the book lets research add sources
+and sightings to that journey but not reword it, change its scope or remove it, so a
+second run starts from what the first one learned.
 
 ## The stop rule
 
@@ -191,24 +147,7 @@ The explorer applies the rule to looking around, after the listed journeys are w
 never abandons journeys it has not tried. Two safety valves exist and are named as such
 (a per-journey move budget, a cap on research rounds); they are not goals.
 
-## The dashboard page
-
-The page is plain modules in `live/web/`, with no build step and no dependencies:
-
-- `format.js`: text helpers (escaping, times, plurals). Pure.
-- `model.js`: turns the state the server sends into what the page shows: groups, filters,
-  counts, the headline. Pure.
-- `render.js`: turns that into HTML strings. Pure.
-- `pages.js`: the full pages: one journey, the builder, the scorecard. Pure. It knows no
-  module: the state carries the list of modules and their results, all in one shape.
-- `app.js`: the only part that touches the document or the network (polling, clicks, the
-  screenshot viewer).
-
-`live/page.py` joins them into the one page the server sends and the report embeds. Because
-all but one of these files are pure functions, `node --test tests/web` checks them without a
-browser, and `pytest` runs those tests too when Node is installed.
-
-## Lessons: what a run says about journey
+## Lessons
 
 `lessons/` closes the loop from a run back to journey's own design, with a person in it.
 
@@ -234,6 +173,51 @@ There is deliberately no path from a lesson to a prompt or a guard rule at run t
 model that could loosen its own guard by "learning" would undo the reason the guard is code.
 
 ## Parts and how to split them
+
+```mermaid
+flowchart TB
+    subgraph program["The program"]
+        cli["cli · pipeline · doctor"]
+        views["live (dashboard) · report"]
+    end
+    subgraph stages["Stages and the builder"]
+        research["research"]
+        explore["explore"]
+        source["source"]
+        coverage["coverage"]
+        lessons["lessons"]
+        score["score"]
+        builder["builder<br/>runs the picked modules"]
+    end
+    subgraph mods["Modules (each stands alone)"]
+        contract["module<br/>the contract"]
+        each["screenreader · colors · layout · keys<br/>motion · words · localization"]
+        scorecard["scorecard"]
+    end
+    subgraph tools["Tools behind interfaces"]
+        llm["llm<br/>Claude plan or API"]
+        device["device<br/>adb today"]
+        safety["safety<br/>the guard"]
+    end
+    subgraph kernel["Shared"]
+        book["book<br/>the journey list"]
+        screen["screen<br/>screen types"]
+        stopping["stopping"]
+    end
+    cli --> views & research & explore & source & lessons & score & builder
+    views --> book & coverage
+    research --> llm & book & stopping
+    explore --> llm & device & safety & book & stopping
+    coverage --> source
+    lessons --> llm & book
+    score --> book
+    builder --> contract & scorecard & book
+    cli --> each
+    each --> contract
+    contract --> llm & screen
+    device --> screen
+    safety --> screen
+```
 
 journey is one repository, but it is built from parts that each have one job and a short,
 written list of what they may use. `tests/test_architecture.py` holds that list (`ALLOWED`)
@@ -285,10 +269,8 @@ on purpose, so the map above stays true.
 
 ## Modules and the builder
 
-A module is one capability, in a package of its own: `screenreader` (two modules: the
-replay and the walk by ear), `colors`, `layout`, `keys`, `motion`, `words`,
-`localization`. [docs/MODULES.md](MODULES.md) is the guide to the contract and to writing
-one; this section says how the pieces fit.
+A module is one question about a walked journey, in a package of its own.
+[Writing a module](WRITING_A_MODULE.md) has the contract; this is how the pieces fit.
 
 ```
             journey.module            the contract: Walked / Shot in, Result out
@@ -303,80 +285,32 @@ one; this section says how the pieces fit.
           (drives the phone)    hands it to the module, files the result
 ```
 
-- **One contract** (`module.py`). Every module is given the same input, a `Walked` (one
-  journey as it was walked) or a `Shot` (one screenshot), and gives back the same output,
-  a `Result` (verdict, summary, findings). So whatever runs modules needs to know nothing
-  about any of them.
-- **Modules know nothing of each other** or of the rest of journey: only the contract, the
-  screen types and, where one uses a model, the model interface. None touches a phone, the
-  journey list or the explorer (`test_every_module_stands_alone`).
-- **The builder knows no module** (`builder.py`). It is handed picks, works out which
-  walks they need, finds each walk's saved material or asks a `Walker` to make it, calls
-  `judge`, and stores what comes back. Only the picked modules run; a result is replaced
-  only by running that pick again (`test_the_builder_and_the_dashboard_know_no_module`).
-- **The dashboard knows no module** either. The state carries the list of modules (handed
-  in by `journey serve`) and the results, all in one shape; `pages.js` renders any of
-  them. Its builder panel writes the command to copy and starts nothing.
+- **Modules know nothing of each other**, nor a phone, the journey list or the explorer.
+- **The builder knows no module.** It is handed picks, finds each walk's saved material or
+  asks a `Walker` to make it, calls `judge`, and stores what comes back.
+- **The dashboard knows no module.** Its state carries the list of modules and the
+  results, all in one shape. Its builder page writes a command and starts nothing.
 - **The scorecard knows the rules, not the modules.** Each module names the WCAG rules its
-  kinds of finding bear on; `scorecard.build` lays findings against them.
+  findings bear on.
 
-Three things in the rest of journey make this possible, and none of them knows what it is
-used for:
+Three things in the rest of journey make this possible, and none knows what it is used for:
+every move saves the screen's elements and the control that was used, so a journey can be
+judged again without a phone; a walk can be given a `ScreenView` (how the agent perceives:
+by sight, or by ear); and a walk can be given probes that look at each new screen and
+cannot touch the phone.
 
-- Every move saves, next to its screenshot, the screen's elements (`shots/0001.json`) and
-  the element that was used (`kind`, `target` in the step log), so a journey can be
-  judged again and again without a phone.
-- A walk can be given a `ScreenView` (`explore/view.py`): how the agent perceives each
-  screen. The default is sight. The screen-reader module's `ByEar` gives it only what a
-  screen reader says and no picture; the explorer just asks the view to describe the
-  screen.
-- A walk can be given probes: functions that look at each kind of screen seen for the
-  first time (the motion module's), whose findings are saved beside the screenshot. A
-  probe is handed a way to look and nothing else, so it cannot act on the phone or get
-  round the guard.
+**Walks for modules** run on a scratch copy of the journey list under `walks/<walk>/`,
+start from the emulator snapshot that is set, and put back every phone setting they
+change. A walk that sees a journey another way **replays** the plain walk's moves
+(`explore/replay.py`): a move is replayed only on the same kind of screen, on a control
+found again without its words; elsewhere the model decides. A replayed move goes through
+the guard like any other, and the walk still gets its second look. A walk in another
+language may press only what the plain walk pressed ([Safety](SAFETY.md)).
 
-Walks made for modules (`pipeline.walk_for_modules`) run on a scratch copy of the journey
-list under `walks/<walk>/`, with the list fixed (nothing is added) and no free
-exploration; how each journey ended is kept with the run (`walk.json`). Phone settings
-(text size, dark mode, the app's language) are set through `device/conditions.py`, which
-always puts them back. Every walk, ordinary or made for a module, starts from the
-emulator snapshot that is set (`--snapshot`, the app's own in `apps.toml`, or
-`JOURNEY_SNAPSHOT`), so walks are comparable and leave nothing behind.
-
-**Replay.** A walk that sees a journey another way does not work the route out again.
-The builder hands the walker the plain walk of each journey; `pipeline.recipes` turns it
-into a recipe (each move: the screen it was made on, the control, what was typed), and
-the explorer's `Replayer` (`explore/replay.py`) is asked before the model on every
-move. It answers only when the screen in front is the same kind of screen and the
-control can be found again without its words (the matching in `safety/known.py`);
-otherwise the model decides that move, and the replay picks up when the screens match
-again. A replayed move goes to the executor like any other, so the guard checks it; a
-replayed walk ends in "completed" only on a screen of the kind the plain walk ended
-on, and then gets the second look as always. Replay never decides that a journey
-worked; it only gets there without paying for each step. The plain walk itself and the
-walk by ear are never replayed.
-
-A walk in another language gets a stricter guard (`safety/known.py`): the guard goes by
-words and cannot read them there, so only controls the plain walk already pressed may be
-pressed, matched by what does not change with the language. [SAFETY.md](SAFETY.md) has
-the rule and its limit.
-
-The same rule as everywhere else: code measures and compares, the model only perceives.
-
-- Screen reader: code builds what is read out and flags what is certain (a control with no
-  name, an order that goes back up the screen). The model, given only that text, picks a
-  stop; code compares the pick with the control the walk used and sets the verdict.
-- Colours, layout, words, localization: code measures or finds what is certain (contrast
-  from pixels, text past the screen's edge, a placeholder shown raw) and
-  renders the colour-vision views with published matrices. The model looks, reports, and
-  says how serious each finding is; code sets the verdict from the measurements and that
-  seriousness. What code can only suspect (two overlapping boxes, a text that did not
-  change from the first language) is handed to the model as a place to look, never
-  counted by itself.
-- Keys, motion, scorecard: code only.
-- A walk that was stopped, ran out of moves or never started is "not checked", never a
-  failure: it says nothing about the app. A walk that journey's own guard stopped is not
-  held against the app either; the screens it did reach are still judged.
+The rule everywhere: **code measures and compares, the model only perceives.** The model
+picks an item by ear or reports what it sees and how serious it is; code compares, measures
+and sets the verdict. A walk that was stopped, ran out of moves or never started is "not
+checked", never a failure.
 
 ## Decisions worth knowing
 

@@ -1,253 +1,141 @@
 # Modules
 
-A module is one capability: "could a blind person do this journey", "does this screen
-work in dark mode", "is it translated". This page is for someone who wants to use a module
-from code, write a new one, or lift one into a project of its own.
+A **module** is one question about a walked journey. Each module lives in a package of its
+own, knows no other module, and follows one small contract: it is handed a journey as it
+was walked (or one screenshot) and gives back a verdict, a summary and findings. So you can
+run one, several or all of them, and adding a module changes nothing else.
 
-- [The contract](#the-contract)
-- [What a module is given](#what-a-module-is-given)
-- [What a module gives back](#what-a-module-gives-back)
-- [Walks](#walks)
-- [How the builder feeds modules](#how-the-builder-feeds-modules)
-- [Write a module](#write-a-module)
-- [Use a module from Python](#use-a-module-from-python)
-- [Lift a module into its own project](#lift-a-module-into-its-own-project)
+| Pick it as | What it finds out | Who it is for | The walk it judges |
+|---|---|---|---|
+| `reader` (default) | **Screen reader, replayed.** Code builds what a screen reader says on each screen. At each step the model hears only that and picks; code compares its pick with the control the walk used. Also flags unnamed controls, vague names, small targets and a reading order that jumps | blind people | plain |
+| `by-ear` (opt-in) | **Walked by ear.** The agent walks the journey again with no picture at all, only what a screen reader says, finding its own way. Every move is decided by the model, so it costs a full walk; it runs only when you name it | blind people | its own: `by-ear` |
+| `keys` (default) | **Keyboard and switch.** Can each control a step used take focus? Flags long presses and sideways swipes with no other way. Code only | people who cannot use touch | plain |
+| `colours` (default) | **Colour and contrast.** Code measures each text's contrast from the pixels and renders the screen for red-weak, green-weak, blue-weak and no-colour vision; the model reports what stops working | colour-blind and low-vision people | plain; also `colours:dark` |
+| `layout` | **Largest text.** With text at 200%: is anything cut off, clipped, overlapping or out of reach? | low-vision people | `large-text` |
+| `motion` | **Motion and time.** Each new screen is watched without touching it: content that keeps moving with no pause, messages that vanish. Code only | slow readers, magnifier and screen-reader users | its own: `motion` |
+| `words` (default) | **Plain words.** The model judges only the app's own words for jargon, unclear buttons and errors | people with cognitive disabilities, second-language readers | plain |
+| `localization:CODE` (opt-in) | **Localization.** With the app set to another language (`localization:fr`, `localization:ar`): is everything translated, does it fit, are dates and numbers right, is the screen mirrored for right-to-left languages? Code finds placeholders shown raw and texts that did not change | people who use the app in another language | `language=CODE` |
 
-## The contract
+`journey modules` prints this list from the code, so it is always current.
 
-Everything is in one file, [`src/journey/module.py`](../src/journey/module.py). A module
-is described by a `Module`:
+- **Default** modules judge the plain walk, so they need no walk of their own. They run
+  when you name nothing. The screen-reader check among them is the replayed one.
+- `all` adds the modules that need their own walk (`colours:dark`, `layout`, `motion`).
+- **Opt-in** modules (`by-ear`, `localization:CODE`) run only when you name them.
 
-```python
-Module(
-    key="colours",                 # how it is picked
-    label="Colour and contrast",   # for people
-    about="...",                   # one line: what it finds out
-    who="...",                     # who it helps
-    judge=...,                     # (Tools, Walked) -> Result: a walked journey
-    judge_shot=...,                # (Tools, Shot)   -> Result: one screenshot
-    walk="plain",                  # the walk it judges by default
-    walks=("plain", "dark"),       # the walks it can judge: colours:dark
-    reference=False,               # also wants the plain walk of the same journey
-    uses_model=True,               # judging calls a model
-    opt_in=False,                  # True: runs only when named, never by default or in "all"
-    view=None, probe=None,         # equipment for a walk of its own (see Walks)
-    rules={"contrast": ("1.4.3",)},  # WCAG 2.2 rules each kind of finding bears on
-)
+## The builder: run what you pick
+
+```bash
+journey build wikipedia                                    # the default modules, every completed journey
+journey build wikipedia --with reader,keys,words           # just these three
+journey build wikipedia --with colours,colours:dark        # the same module on two walks
+journey build wikipedia --with localization:fr --journey ID   # one module, one journey
+journey build wikipedia --with all                         # the default ones and those with their own walk
+journey build wikipedia --with by-ear --journey ID         # opt-in: the agent finds its way by ear
+journey build wikipedia --with research,source,walk,reader # the three stages first, then a module
+
+journey scorecard wikipedia                                # the WCAG 2.2 table; --save card.md, --json
 ```
 
-A module must give `judge`, `judge_shot`, or both. Nothing else is required.
+What the builder does, in order:
 
-Three rules keep modules independent, and tests hold them
-(`tests/test_architecture.py`):
+1. **Works out the walks.** Modules judge what a walk saved. Most judge the *plain* walk
+   (by sight, phone as it is). Some need a walk of their own: by ear, with the largest
+   text, in dark mode, in another language.
+2. **Reuses or makes each walk.** A walk saves every screenshot, every screen's elements
+   and the control each step used, so one walk can be judged again and again with no phone.
+   A walk that is missing is made on the emulator first, from the snapshot that is set;
+   `--rewalk` makes them again; `--no-walk` never touches the phone (modules whose walk
+   is missing say "not checked").
+3. **Replays instead of deciding again.** A walk in dark mode, with the largest text or
+   in another language follows the moves the plain walk already made: the same control
+   on the same kind of screen, found without its words. The model is asked only where
+   the app no longer matches. Every replayed move still passes the guard, and the walk
+   still gets its second look. So such a walk costs one model call for a journey, not
+   one for every move. (The walk by ear is never replayed: finding the way is its point.)
+4. **Runs only the picked modules** and files each result under the pick's name. Running a
+   module again replaces that one result and keeps the rest.
 
-1. A module imports only `journey.module`, `journey.screen` and, if it uses a model,
-   `journey.llm`. Never another module, the phone, the journey list or the explorer.
-2. The builder and the dashboard import no module. They are handed picks and results.
-3. Only `journey/modules.py` knows every module: it is the list.
-
-## What a module is given
-
-**A walked journey** (`Walked`): what one walk of one journey saved.
-
-| Field | What it is |
-|---|---|
-| `id`, `name`, `goal`, `done_when` | the journey |
-| `steps` | one `Step` per move, in order |
-| `ended` | how the walk ended: `completed`, `unverified`, `blocked`, `partial`, `not_found` |
-| `outcome`, `stopped_by` | how it ended, in words; what stopped it (`guard`, `interrupted`, `out_of_moves`...) |
-| `walk` | the walk this is from: `plain`, `dark`, `language=fr` |
-| `options` | what the walk's name says: `{"language": "fr"}` |
-| `reference` | the plain walk of the same journey, when the module asked for it |
-| `finished` | the walk got to an end that says something about the app |
-
-**A step** (`Step`): one move.
-
-| Field | What it is |
-|---|---|
-| `name` | what this screen is |
-| `screen` | its elements (`Observation`), as a screen reader gets them; `None` if not saved |
-| `picture` | a function that reads its screenshot (PNG bytes); `None` if there is none |
-| `kind`, `target`, `action` | what was done (`tap`, `type`, `scroll`...), on which element, in words |
-| `text`, `submit`, `direction` | what was typed, whether Enter followed, which way a scroll went |
-| `done` | the move reached the phone |
-| `replayed` | the move followed the plain walk's recipe instead of being decided by the model |
-| `probed` | what the walk's probes found on this kind of screen |
-
-**One screenshot** (`Shot`): `png`, optionally `screen` (its elements), a `name`, and
-`options` (`{"language": "fr"}`, `{"want": "my open tabs"}`).
-
-**Tools** (`Tools`): `tools.model()` is the model (it raises if none was given), and
-`tools.memo` is a scratch dict kept for one command, so a kind of screen judged for one
-journey is not paid for again for the next.
-
-Helpers in the same file: `screens(walked)` gives each kind of screen once;
-`unfinished(walked)` answers "not checked" for a walk that never got to an end;
-`stuck(walked, kind)` is the finding for a walk a setting blocked; `cut_short(walked)`
-says in the summary that later screens were not seen; `verdict_of(findings)` adds
-findings up to a verdict.
-
-## What a module gives back
-
-A `Result`:
-
-```python
-Result(verdict, summary, findings=(), facts={}, cost_usd=0.0)
-Finding(kind, severity, where, detail)
+```mermaid
+flowchart LR
+    pick["you pick<br/>reader, colours:dark,<br/>localization:fr"] --> builder
+    subgraph builder["builder"]
+        walks["which walks?<br/>plain · dark · language=fr"] --> saved{"saved?"}
+        saved -- no --> phone["walk it on the emulator<br/>from the snapshot, following<br/>the plain walk's moves"]
+        saved -- yes --> material["one journey as walked:<br/>screens, pictures, steps"]
+        phone --> material
+    end
+    material --> m1["reader"] & m2["colours"] & m3["localization"]
+    m1 & m2 & m3 --> result["a verdict, a summary, findings"]
+    result --> file["results.json · dashboard · scorecard"]
 ```
 
-- `verdict`: `passes`, `check`, `fails` or `not checked`.
-- `summary`: one or two sentences a person can act on.
-- `findings`: each with the module's own word for it (`kind`), how much it matters
-  (`blocks`, `serious`, `minor`, or `hint`: a place to look that counts for nothing), where
-  it is, and what is wrong in plain words.
-- `facts`: numbers worth keeping (`{"screens": 7}`).
-- `cost_usd`: what the model calls cost.
+Walks made for modules run on a scratch copy of the journey list under `walks/<walk>/`, so
+your real list, its statuses and its runs are never touched. Phone settings (text size,
+dark mode, the app's language) are set for the walk and always put back.
 
-`not_checked("why")` is for when there was nothing to judge. A walk that was stopped by a
-person, ran out of moves or never started is "not checked", never a failure.
+## One module, one screenshot
 
-The house rule: **code measures and compares; the model only perceives.** Let the model
-report what it sees and how serious it is; set the verdict in code.
-
-## Walks
-
-A module judges what a walk saved. The walk is named by a string:
-
-| Walk | How it is made |
-|---|---|
-| `plain` | by sight, phone as it is. The ordinary run that walked the journey is used when it saved its screens |
-| `large-text`, `dark` | the phone is set that way for the walk, and put back |
-| `language=CODE` | the app is set to that language for the walk, and put back |
-| `by-ear`, `motion` | a module brings equipment: a way of perceiving, or a probe |
-
-Every walk starts from the emulator snapshot that is set. A walk other than `plain` is
-made after the plain walk of the same journey and follows its moves where the screens
-still match (`explore/replay.py`); the model decides only the moves that do not. A walk
-with a `view` of its own (by ear) is never replayed. A module does not have to care: a
-replayed step looks like any other, and says so in `Step.replayed`.
-
-Which modules run when nothing is named: those whose `walk` is `plain` and that are not
-`opt_in`. `all` adds every other walk of every module that is not `opt_in`.
-
-A module names its usual walk (`walk`) and every walk it can judge (`walks`). A name
-ending in `=` takes a value from the pick: `walks=("language=",)` and the pick
-`localization:fr` give the walk `language=fr` and `options == {"language": "fr"}`.
-
-**Equipment.** A module whose `walk` is its own can hand the walk:
-
-- `view`: how the agent perceives each screen. The screen-reader module's `ByEar` gives
-  the agent only what a screen reader says and no picture.
-- `probe`: a function `(look, observation) -> dict` run on each new kind of screen. It is
-  handed a way to look and nothing else, so it cannot touch the phone. What it returns is
-  saved and comes back in `Step.probed`.
-
-The walk does not know what either is for.
-
-A new phone setting (a new kind of walk) is added in `device/conditions.py` and named in
-`pipeline.SETTINGS`; a module then lists it in `walks`.
-
-## How the builder feeds modules
-
-`journey build APP --with a,b:variant` ([`builder.py`](../src/journey/builder.py)):
-
-1. Turns each name into a pick: a module and a walk.
-2. Lists the walks the picks need (the plain walk first; modules with `reference=True`
-   get it too).
-3. For each walk and journey, finds the newest saved walk. If none is usable and a phone
-   may be used, it asks for the walk to be made, the plain walk first, and hands the
-   walker the plain walks so the new walk can follow them.
-4. Hands each picked module its `Walked` and files the `Result` in `results.json` under
-   the pick's name (`colours`, `colours:dark`, `localization:fr`).
-5. Rebuilds the scorecard from every filed finding and every module's `rules`.
-
-The builder imports no module; it is handed picks. A test runs it with a module written
-inside the test.
-
-## Write a module
-
-A complete module that flags screens with too many buttons:
-
-```python
-# src/journey/crowding/module.py
-from journey.module import MINOR, Finding, Module, Result, Shot, Tools, Walked
-from journey.module import not_checked, screens, verdict_of
-from journey.screen import Observation
-
-LIMIT = 12
-
-
-def crowded(screen: Observation, where: str) -> list[Finding]:
-    buttons = [e for e in screen.elements if e.clickable and e.area > 0]
-    if len(buttons) <= LIMIT:
-        return []
-    return [Finding("crowded", MINOR, where, f"{len(buttons)} things to press on one screen")]
-
-
-def judge(tools: Tools, walked: Walked) -> Result:
-    findings = [f for _, step in screens(walked, pictures=False)
-                if step.screen is not None for f in crowded(step.screen, step.name)]
-    if not any(step.screen is not None for step in walked.steps):
-        return not_checked("the walk did not save its screens: walk the journey again")
-    return Result(verdict_of(findings), f"{len(findings)} crowded screens", tuple(findings))
-
-
-def judge_shot(tools: Tools, shot: Shot) -> Result:
-    if shot.screen is None:
-        return not_checked("this needs the screen's elements (--tree)")
-    findings = crowded(shot.screen, shot.name)
-    return Result(verdict_of(findings), f"{len(findings)} crowded screens", tuple(findings))
-
-
-CROWDING = Module(key="crowding", label="Crowded screens",
-                  about="Are there too many things to press on one screen?",
-                  who="people with motor or cognitive disabilities",
-                  judge=judge, judge_shot=judge_shot, uses_model=False)
+```mermaid
+sequenceDiagram
+    participant Y as You
+    participant M as A module
+    participant C as Model
+    Y->>M: one screenshot (and the screen's elements, if you have them)
+    M->>M: code measures what it can
+    opt the module uses a model
+        M->>C: the picture, and what code found
+        C-->>M: what it sees, and how serious it is
+    end
+    M-->>Y: a verdict, a summary, findings
 ```
 
-Then:
+Every module that can judge a single screen also works with no app, no walk and no phone:
 
-1. Export it from the package (`crowding/__init__.py`: `from journey.crowding.module import CROWDING`).
-2. Add it to `ALL` in [`src/journey/modules.py`](../src/journey/modules.py).
-3. Add the package to `MODULES` and `ALLOWED` in `tests/test_architecture.py`.
-4. Write its tests with the fakes in `tests/fakes.py`: no phone, no model, no network.
-
-That is all. `journey modules` lists it, `journey build APP --with crowding` runs it,
-`journey use crowding --png shot.png --tree shot.json` runs it on one screen, and the
-dashboard shows its results and offers it in the builder. To put it on the accessibility
-scorecard, name the rules its findings bear on (`rules={"crowded": ("2.5.8",)}`); a rule
-the scorecard does not know yet is added to `CRITERIA` in `scorecard/card.py`.
-
-A module that calls a model takes it from `tools.model()`, sends one request with a JSON
-schema (see `colors/review.py` for the pattern), and lets `cost_usd` carry the cost.
-
-## Use a module from Python
-
-No builder, no app, no workspace:
-
-```python
-from pathlib import Path
-from journey.colors import COLOURS
-from journey.llm import ClaudeCodeLLM
-from journey.module import Shot, Tools
-
-tools = Tools(ClaudeCodeLLM("claude-opus-5-5", "medium"))
-result = COLOURS.judge_shot(tools, Shot(png=Path("shot.png").read_bytes()))
-print(result.verdict, result.summary)
-for finding in result.findings:
-    print(finding.severity, finding.kind, finding.where, finding.detail)
+```bash
+journey use colours --png shot.png                                # contrast and colour vision
+journey use reader --png shot.png --tree shot.json --want "my open tabs"
+journey use localization --png shot.png --language fr
+journey use keys --png shot.png --tree shot.json --json           # code only, no model
 ```
 
-For a whole journey, build a `Walked` from your own data (each `Step` needs a name, and
-the screen and picture the module reads) and call `judge`.
+`--tree` is the screen's elements as a walk saves them (`shots/0001.json`). Modules that
+read text or focus need it; modules that look at pixels do not.
 
-## Lift a module into its own project
+## On the dashboard
 
-1. Copy the module's package, `module.py`, `screen.py` and, if it uses a model, `llm/`
-   (with `errors.py` and `imaging.py`, which `llm/` uses).
-2. Rename the imports (`journey.colors` to the new package's name).
-3. Take its tests and the fakes they use from `tests/fakes.py`.
-4. Keep the Apache-2.0 `LICENSE` and the `NOTICE` file with the credit, and a citation
-   file pointing back to journey.
+![The pick-modules page: every module with a tick box, the command it writes, and each journey against what was run](images/modules-page.png)
 
-In journey, depend on the new package and keep the one line in `modules.py`.
+Open a journey, then "Full details": its page shows what every module said about it. The
+"pick modules" link opens the builder page: tick the modules you want and the page writes
+the `journey build` command for you to copy. The dashboard is read-only: it shows results
+and writes commands; it never starts a run.
+
+## How a verdict is reached
+
+Every module answers **passes**, **check**, **fails** or **not checked**, and every finding
+is **blocks**, **serious**, **minor** or a **hint** (a place to look that counts for
+nothing). The same rule as everywhere in journey: **code measures and compares, the model
+perceives.** The model picks an item by ear, or reports what it sees in a picture and how
+serious it is. Code does the rest: it compares the pick with what the walk did, measures
+the contrast, and sets the verdict. A walk that was stopped, ran out of moves or never
+started is "not checked", never a failure: it says nothing about the app.
+
+The accessibility modules name the WCAG 2.2 rules their findings bear on, and the
+scorecard lays every finding against those rules: fails, no problem found, or not checked.
+
+Modules use the same model as the rest (Claude Opus 5.5) at medium effort
+(`JOURNEY_ACCESS_EFFORT`). On Wikipedia a step by ear cost about $0.01 and a screen's
+colour or large-text review about $0.04. A replayed walk of one journey takes about a
+minute and one model call (the second look); a walk the model decides move by move (the
+plain walk, the walk by ear) takes one to two minutes and a call for every move.
+
+What this is not: a replacement for testing with people who use these tools every day, or
+a statement that an app conforms to WCAG. A machine can show that a rule is broken; it
+cannot show that a rule is met. The scorecard says "no problem found", never "passes".
+
+## Write your own module
+
+A module is one file that exposes a `Module`: its name, the walk it judges, and a function
+from a walked journey to a result. [Writing a module](WRITING_A_MODULE.md) shows the contract,
+a complete example, and how to use a module from Python or lift it into its own project.
