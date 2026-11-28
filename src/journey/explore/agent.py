@@ -42,6 +42,7 @@ from journey.device.port import Device
 from journey.errors import PlanLimitError
 from journey.explore.mover import ACTOR, SETTLE_SECONDS, Mover
 from journey.explore.recorder import Recorder, RunRecord
+from journey.explore.replay import Replayer
 from journey.explore.turn import JourneyState
 from journey.explore.verifier import Verifier
 from journey.explore.view import Probe, ScreenView
@@ -68,7 +69,8 @@ class Explorer:
                  verifier: Verifier | None = None, setup_moves: int = SETUP_MOVES,
                  settle_seconds: float = SETTLE_SECONDS,
                  background_checks: bool = True, view: ScreenView | None = None,
-                 probes: tuple[Probe, ...] = (), fixed_list: bool = False) -> None:
+                 probes: tuple[Probe, ...] = (), fixed_list: bool = False,
+                 replayer: Replayer | None = None) -> None:
         self._book = book
         self._recorder = recorder
         self._quiet = quiet
@@ -83,7 +85,7 @@ class Explorer:
                             clock=clock, sleep=sleep, verifier=verifier,
                             settle_seconds=settle_seconds,
                             background_checks=background_checks, view=view, probes=probes,
-                            fixed_list=fixed_list)
+                            fixed_list=fixed_list, replayer=replayer)
 
     # ---- the loop ------------------------------------------------------------------
     def run(self) -> ExploreResult:

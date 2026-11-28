@@ -9,11 +9,11 @@ const MODULES = [
   {key: "reader", label: "Screen reader, replayed", about: "Each step, judged by ear.", who: "blind people",
    walk: "plain", walks: ["plain"], uses_model: true, journeys: true, screenshots: true, rules: ["4.1.2"]},
   {key: "colours", label: "Colour and contrast", about: "Contrast, and other colour vision.", who: "people with low vision",
-   walk: "plain", walks: ["plain", "dark", "high-contrast"], uses_model: true, journeys: true, screenshots: true, rules: ["1.4.3"]},
+   walk: "plain", walks: ["plain", "dark"], uses_model: true, journeys: true, screenshots: true, rules: ["1.4.3"]},
   {key: "keys", label: "Keyboard and switch", about: "Can every control take focus?", who: "people who cannot touch",
    walk: "plain", walks: ["plain"], uses_model: false, journeys: true, screenshots: true, rules: ["2.1.1"]},
   {key: "localization", label: "Localization", about: "Is it translated?", who: "people in another language",
-   walk: "language=", walks: ["language="], uses_model: true, journeys: true, screenshots: true, rules: []},
+   walk: "language=", walks: ["language="], uses_model: true, opt_in: true, journeys: true, screenshots: true, rules: []},
 ];
 
 const RESULTS = {
@@ -64,7 +64,7 @@ test("a journey no module has judged says so and offers the builder", () => {
 
 test("every module can be picked, on each walk it can judge", () => {
   assert.deepEqual(choices(MODULES).map(c => c.pick),
-                   ["reader", "colours", "colours:dark", "colours:high-contrast", "keys", "localization"]);
+                   ["reader", "colours", "colours:dark", "keys", "localization"]);
   assert.deepEqual(choices(undefined), []);
 });
 
@@ -82,6 +82,7 @@ test("the builder writes the command and starts nothing", () => {
   assert.ok(panel.includes("journey build demo --with keys --journey a"));
   assert.ok(panel.includes("judged in code"));
   assert.ok(panel.includes("it starts nothing"));
+  assert.ok(panel.includes("opt-in: runs only when named"));
   assert.ok(!/<form|method=|fetch\(/.test(panel), "nothing in the panel can send anything");
   assert.match(builderPanel(s, {picks: new Set(), value: ""}, ""), /tick at least one module.*disabled/);
 });

@@ -93,6 +93,7 @@ class FakePhone:
         self.setting_log: list[tuple[str, str, str]] = []
         self.night = "no"
         self.language: str | None = ""       # the app's language; None: the phone cannot say
+        self.saved: list[str] = []           # the emulator's snapshots
 
     # ---- Device -------------------------------------------------------------------
     def observe(self, screenshot: bool = True) -> Observation:
@@ -170,6 +171,17 @@ class FakePhone:
     def set_night_mode(self, value: str) -> None:
         self.setting_log.append(("night", "", value))
         self.night = value
+
+    def save_snapshot(self, name: str) -> None:
+        self.inputs.append(f"save {name}")
+        self.saved.append(name)
+
+    def snapshots(self) -> list[str]:
+        return list(self.saved)
+
+    def load_snapshot(self, name: str) -> None:
+        self.inputs.append(f"load {name}")
+        self.current, self.history = self.start, [self.start]
 
     def app_language(self, package: str) -> str | None:
         return self.language

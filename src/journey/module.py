@@ -85,8 +85,11 @@ class Step:
     kind: str = ""                               # tap, long_press, type, scroll, back...
     target: int = -1                             # the element that was used, -1 for none
     action: str = ""                             # the move in words: 'tap "Search"'
+    text: str = ""                               # what was typed
+    submit: bool = False                         # Enter was pressed after typing
+    direction: str = ""                          # which way a scroll went
+    replayed: bool = False                       # the move was replayed, not decided
     done: bool = True                            # the move reached the phone
-    settled: bool | None = None                  # the screen had come to rest (None: not recorded)
     probed: Mapping[str, Any] = field(default_factory=dict)  # what the walk's probes found here
 
 
@@ -204,6 +207,8 @@ class Module:
     #                                              "language=" for "localization:fr"
     reference: bool = False                      # it wants the plain walk of the same journey too
     uses_model: bool = True
+    opt_in: bool = False                         # runs only when named: never by default,
+    #                                              never as part of "all"
     view: Any = None                             # a way of perceiving for a walk of its own
     probe: Any = None                            # a probe for a walk of its own
     rules: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
@@ -214,5 +219,6 @@ class Module:
         """What a person choosing modules needs to know."""
         return {"key": self.key, "label": self.label, "about": self.about, "who": self.who,
                 "walk": self.walk, "walks": list(self.walks), "uses_model": self.uses_model,
+                "opt_in": self.opt_in,
                 "journeys": self.judge is not None, "screenshots": self.judge_shot is not None,
                 "rules": sorted({rule for rules in self.rules.values() for rule in rules})}

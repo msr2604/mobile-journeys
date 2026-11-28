@@ -127,3 +127,10 @@ def test_an_app_without_a_repository_says_how_to_add_one(tmp_path: Path,
     catalog(tmp_path, '[[app]]\nid = "acme"\nname = "Acme"\nandroid_package = "com.acme"')
     assert main(["analyze", "acme"]) == 2                   # a clear error, not a crash
     assert find_app("acme", tmp_path / "apps.toml").repo(Platform.ANDROID) == ""
+
+
+def test_an_app_can_name_the_snapshot_its_walks_start_from(tmp_path: Path) -> None:
+    own = catalog(tmp_path, '[[app]]\nid = "acme"\nname = "Acme"\nandroid_package = "a.b"\n'
+                            'snapshot = "acme-clean"\n')
+    assert find_app("acme", own).snapshot == "acme-clean"
+    assert find_app("wikipedia").snapshot == ""              # built-in apps name none

@@ -36,6 +36,10 @@ class Settings:
     # Before each decision the explorer waits for the screen to stop changing, at most this
     # many seconds (0 = do not wait). See journey.explore.settle.
     settle_seconds: float = 3.0
+    # The emulator snapshot every walk starts from ("" = none): the same state each time,
+    # so runs can be compared, and what a walk changes in the app is undone by the next.
+    # An app's own `snapshot` in apps.toml, or --snapshot, goes before it.
+    snapshot: str = ""
 
     def __post_init__(self) -> None:
         for effort in (self.effort, self.explore_effort, self.access_effort):
@@ -66,6 +70,7 @@ def load_settings(env: dict[str, str] | None = None) -> Settings:
             max_free_moves=int(e.get("JOURNEY_MAX_FREE_MOVES", base.max_free_moves)),
             model_image_side=int(e.get("JOURNEY_IMAGE_SIDE", base.model_image_side)),
             settle_seconds=float(e.get("JOURNEY_SETTLE_SECONDS", base.settle_seconds)),
+            snapshot=e.get("JOURNEY_SNAPSHOT", base.snapshot),
         )
     except ValueError as err:
         raise ConfigError(f"bad JOURNEY_* setting: {err}") from err

@@ -41,6 +41,11 @@ class Step:
     tree: str = ""                   # the screen's elements as the screen reader gets them
     kind: str = ""                   # what was done: tap, long_press, type, scroll, back...
     target: int = -1                 # the element acted on (its index in `tree`), if any
+    text: str = ""                   # what was typed
+    submit: bool = False             # Enter was pressed after typing
+    direction: str = ""              # which way a scroll went
+    replayed: bool = False           # the move came from an earlier walk's recipe, not
+                                     # from the model (journey.explore.replay)
     cost_usd: float = 0.0            # model calls of this step (and the second look it ended
                                      # with), at API list prices
 

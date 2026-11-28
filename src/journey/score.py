@@ -10,8 +10,9 @@ person goes through what journey found for one app and writes down the truth, in
 - the real journeys journey did not find at all (`missed`)
 
 `journey score APP --init` writes the key with every journey listed and nothing decided,
-and adds journeys found later without touching what the person already wrote. Then
-`journey score APP` counts:
+and adds journeys found later without touching what the person already wrote.
+`journey score APP --fill` asks the open questions one at a time, so the key can be filled
+without editing the file (`questions`, `answer`). Then `journey score APP` counts:
 
 - precision: of the journeys judged, how many are real
 - recall: of the real journeys (found and missed), how many were found
@@ -102,6 +103,57 @@ def read_key(path: Path) -> dict[str, Any] | None:
     if not isinstance(data, dict):
         raise ConfigError(f"{path} must hold one JSON object")
     return data
+
+
+def add_missed(path: Path, name: str) -> None:
+    """Add a real journey that journey did not find, as a person named it."""
+    key = read_key(path)
+    name = " ".join(name.split())
+    if key is None or not name:
+        return
+    missed = key.setdefault("missed", [])
+    if name not in missed:
+        missed.append(name)
+        write_json(path, key)
+
+
+@dataclass(frozen=True, slots=True)
+class Question:
+    """One thing the answer key still leaves open."""
+
+    journey_id: str
+    name: str
+    field: str                       # "real" or "shown"
+    ask: str                         # the question, for a person
+
+
+ASK = {"real": "Is this something people really do in the app, signed out?",
+       "shown": "Do its last screenshots show the result?"}
+
+
+def questions(key: dict[str, Any], book: dict[str, Any]) -> list[Question]:
+    """Every answer still open (null), in the order of the key: for each journey that
+    counts, first whether it is real, then (when it was called done) whether its result is
+    shown. Nothing is asked about a journey that is out of scope or removed."""
+    statuses = {j["id"]: j.get("status", "") for j in book.get("journeys", [])}
+    out = []
+    for journey_id, entry in key.get("journeys", {}).items():
+        if statuses.get(journey_id, entry.get("status", "")) in NOT_COUNTED:
+            continue
+        for name in ("real", "shown"):
+            if name in entry and entry[name] is None:
+                out.append(Question(journey_id, entry.get("name", journey_id), name,
+                                    ASK[name]))
+    return out
+
+
+def answer(path: Path, question: Question, value: bool) -> None:
+    """Write one answer a person gave into the key, at once, so stopping loses nothing."""
+    key = read_key(path)
+    if key is None or question.journey_id not in key.get("journeys", {}):
+        raise ConfigError(f"{path} has no entry for {question.journey_id!r}")
+    key["journeys"][question.journey_id][question.field] = value
+    write_json(path, key)
 
 
 def second_looks(events: list[dict[str, Any]]) -> dict[str, bool]:

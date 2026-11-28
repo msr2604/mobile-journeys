@@ -153,7 +153,7 @@ ALLOWED: dict[str, set[str]] = {
     "scorecard": set(),
     # the one list of every module, and the builder that feeds picked modules their walks
     "modules": MODULES | {"errors", "module"},
-    "builder": KERNEL | {"explore", "module", "safety", "scorecard", "screen"},
+    "builder": KERNEL | {"explore", "module", "scorecard", "screen"},
     # the views and the program around them
     "live": KERNEL | {"coverage", "explore", "imaging", "lessons", "research", "source"},
     "report": {"book", "live"},

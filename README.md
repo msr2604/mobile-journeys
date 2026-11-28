@@ -9,6 +9,11 @@ Give journey a mobile app. It works out what people use the app for, walks each 
 **user journeys** in the real app with an AI agent, and hands back a strip of screenshots
 per journey, plus an honest number for how much of the app the walk covered.
 
+**Android and iOS are not equal today.** The agent walks apps on an Android emulator
+only. For iOS, journey researches the journeys and counts screens and paths from the
+source code; it does not drive an iOS app, so there are no iOS walks, screenshots,
+coverage or module results.
+
 Then you pick **modules** to run on the walked journeys. Each module answers one question
 (could a blind person do this? does it work in dark mode? is it translated into French?)
 and each stands alone: use one, several, or one on a single screenshot with no app at all.
@@ -46,7 +51,8 @@ flowchart LR
    list of journeys, each with a goal, its steps, and the web pages that back it.
 2. **Source** counts the app's screens and the paths between them in its source code
    (Android and iOS). This is a measuring stick only: the agent never sees it.
-3. **Explore** has an AI agent use the app on an emulator the way a person would. It walks
+3. **Explore** has an AI agent use the app on an Android emulator the way a person would
+   (Android only: an iOS app is counted from source, never walked). It walks
    every journey, saves a screenshot of every screen on the way, and keeps the list true to
    the app: it adds journeys it finds, corrects ones that differ, and removes ones the app
    does not offer. What the app showed outranks what a web page said.
@@ -140,19 +146,25 @@ journey never installs apps and never signs in. You set the phone up once:
 2. Install the app on it, for example from the app's official release page or store, then
    check that `adb devices` lists the emulator. For an app that is not built in, add it to
    `apps.toml` first ([Add your own app](#add-your-own-app)).
-3. Optional but recommended: save a clean starting point, so every run starts the same way
-   (and journey may try local actions like "clear history" that the next run gets back):
+3. Save a starting point. With the app installed, signed out and past its first-launch
+   screens, save the emulator as it is, and tell journey to start every walk from it:
 
 ```bash
-adb emu avd snapshot save clean_wikipedia
+journey snapshot save clean_wikipedia     # the emulator as it is now
+export JOURNEY_SNAPSHOT=clean_wikipedia    # or: snapshot = "clean_wikipedia" under the app in apps.toml
 ```
+
+   Every walk then starts from the same state, so runs can be compared, a long day of
+   walks does not slow the emulator down, and journey may try local actions like "clear
+   history" because the next walk gets the data back. Without a snapshot journey still
+   works; `journey doctor` tells you that none is set.
 
 ### 4. Check and run
 
 ```bash
 journey doctor                   # checks Claude, the emulator and git; says what to fix
 journey serve                    # the live dashboard at http://127.0.0.1:8787 (leave it open)
-journey run wikipedia --snapshot clean_wikipedia     # research, source, explore, report
+journey run wikipedia            # research, source, explore, report
 ```
 
 A first run takes one to two hours, most of it the walk. You can watch it on the dashboard,
@@ -161,23 +173,25 @@ and stop it cleanly at any time with `journey stop wikipedia`.
 ## Commands
 
 `APP` is an app id from `journey apps` (or its name or package): a built-in app or one of
-yours from `apps.toml`. Add `--platform ios` where it applies.
+yours from `apps.toml`. `--platform ios` works for `research` and `analyze` only: iOS is
+counted from source, and every command that walks an app is Android only.
 
 | Command | What it does |
 |---|---|
 | `journey apps` | list the apps journey knows: built-in and yours |
 | `journey doctor` | check that this machine is ready |
-| `journey run APP [--snapshot NAME] [--rewalk] [--serial ID] [--source FOLDER]` | all three stages, then coverage and the report |
+| `journey snapshot save NAME` / `journey snapshot list` | save the emulator as it is now, for walks to start from; list its snapshots |
+| `journey run APP [--snapshot NAME] [--rewalk] [--serial ID] [--source FOLDER]` | all three stages, then coverage and the report. Android only |
 | `journey research APP` | stage 1: journeys from public information |
 | `journey analyze APP [--platform ios] [--source FOLDER] [--version-tag V]` | stage 2: screens and paths from the source code (cloned, or a folder you name; with `--version-tag`, cloned at the tag for that app version) |
-| `journey explore APP [--snapshot NAME] [--rewalk] [--serial ID]` | stage 3: the agent walks the journeys; `--rewalk` walks every journey again, not only new ones |
+| `journey explore APP [--snapshot NAME] [--rewalk] [--serial ID]` | stage 3: the agent walks the journeys (Android only); `--rewalk` walks every journey again, not only new ones. `--snapshot` names the starting point for this run instead of the one that is set |
 | `journey serve [--port 8787]` | the live dashboard |
 | `journey status APP` / `journey watch APP` | the journey list in the terminal, once or live |
 | `journey stop APP` | ask the running stage to stop after its current step |
 | `journey report APP` | rebuild coverage and the report of the latest run |
-| `journey score APP [--init] [--json]` | how right the run was, against an answer key you fill in |
+| `journey score APP [--fill] [--init] [--json]` | how right the run was, against an answer key you fill in; `--fill` asks you the open questions one at a time |
 | `journey modules [--json]` | list the modules: what each finds out and how to pick it |
-| `journey build APP --with LIST [--journey ID] [--rewalk] [--no-walk] [--serial ID]` | run the modules you pick on the walked journeys; `LIST` is module names separated by commas (`reader,colours:dark,localization:fr`, or `all`) |
+| `journey build APP [--with LIST] [--journey ID] [--rewalk] [--no-walk] [--snapshot NAME] [--serial ID]` | run modules on the walked journeys. `LIST` is module names separated by commas (`reader,colours:dark,localization:fr`, or `all`); with no list, the modules that need no walk of their own |
 | `journey use MODULE --png FILE [--tree JSON] [--want TEXT] [--language CODE] [--json]` | one module on one screenshot from anywhere: no app, no walk, no phone |
 | `journey scorecard APP [--json] [--save FILE]` | the accessibility findings against the WCAG 2.2 rules |
 | `journey reflect APP` | suggest changes to journey itself from the latest run |
@@ -226,14 +240,17 @@ journey checks itself in three ways, and you can add a fourth:
 - **Your answer key.** For the outside check, a person marks what is true:
 
 ```bash
-journey score wikipedia --init   # writes answer_key.json: every journey, nothing decided
-# fill in: real (is this something people do?), shown (for journeys called done: do the
-# last screenshots show the result?), and the real journeys journey missed
+journey score wikipedia --fill   # asks one question at a time: y, n, Enter to skip, q to stop
 journey score wikipedia          # precision, recall, and how often the second look agreed
 ```
 
-Only what you decided is counted; running `--init` again after a new run adds the new
-journeys and keeps your answers.
+`--fill` shows each journey's goal, how the walk ended and what the second look said, with
+the link to its page for the screenshots, and asks two things: is this something people
+really do, and (for journeys called done) do the last screenshots show the result? At
+the end it asks for real journeys that are not on the list at all. Every answer is saved
+at once, so you can stop and go on later. The answers are yours: journey never fills one
+in. (`--init` only writes `answer_key.json` for editing by hand.) Only what you decided
+is counted; after a new run the new journeys are added and your answers are kept.
 
 **Coverage** is measured by the phone, never by the model: which of the app's code screens
 were really showing ([docs/COVERAGE.md](docs/COVERAGE.md)). Screens that need an account,
@@ -249,24 +266,31 @@ run one, several or all of them, and adding a module changes nothing else.
 
 | Pick it as | What it finds out | Who it is for | The walk it judges |
 |---|---|---|---|
-| `reader` | **Screen reader, replayed.** Code builds what a screen reader says on each screen. At each step the model hears only that and picks; code compares its pick with the control the walk used. Also flags unnamed controls, vague names, small targets and a reading order that jumps | blind people | plain |
-| `by-ear` | **Walked by ear.** The agent walks the journey again with no picture at all, only what a screen reader says, finding its own way | blind people | its own: `by-ear` |
-| `keys` | **Keyboard and switch.** Can each control a step used take focus? Flags long presses and sideways swipes with no other way. Code only | people who cannot use touch | plain |
-| `colours` | **Colour and contrast.** Code measures each text's contrast from the pixels and renders the screen for red-weak, green-weak, blue-weak and no-colour vision; the model reports what stops working | colour-blind and low-vision people | plain; also `colours:dark` and `colours:high-contrast` |
+| `reader` (default) | **Screen reader, replayed.** Code builds what a screen reader says on each screen. At each step the model hears only that and picks; code compares its pick with the control the walk used. Also flags unnamed controls, vague names, small targets and a reading order that jumps | blind people | plain |
+| `by-ear` (opt-in) | **Walked by ear.** The agent walks the journey again with no picture at all, only what a screen reader says, finding its own way. Every move is decided by the model, so it costs a full walk; it runs only when you name it | blind people | its own: `by-ear` |
+| `keys` (default) | **Keyboard and switch.** Can each control a step used take focus? Flags long presses and sideways swipes with no other way. Code only | people who cannot use touch | plain |
+| `colours` (default) | **Colour and contrast.** Code measures each text's contrast from the pixels and renders the screen for red-weak, green-weak, blue-weak and no-colour vision; the model reports what stops working | colour-blind and low-vision people | plain; also `colours:dark` |
 | `layout` | **Largest text.** With text at 200%: is anything cut off, clipped, overlapping or out of reach? | low-vision people | `large-text` |
-| `motion` | **Motion and time.** Each new screen is watched without touching it: content that keeps moving with no pause, messages that vanish. Code only | slow readers, magnifier and screen-reader users | its own: `motion` (a coarser `motion:plain` needs no new walk) |
-| `words` | **Plain words.** Code measures the reading level; the model judges only the app's own words for jargon, unclear buttons and errors | people with cognitive disabilities, second-language readers | plain |
-| `localization:CODE` | **Localization.** With the app set to another language (`localization:fr`, `localization:ar`): is everything translated, does it fit, are dates and numbers right, is the screen mirrored for right-to-left languages? Code finds placeholders shown raw and texts that did not change | people who use the app in another language | `language=CODE` |
+| `motion` | **Motion and time.** Each new screen is watched without touching it: content that keeps moving with no pause, messages that vanish. Code only | slow readers, magnifier and screen-reader users | its own: `motion` |
+| `words` (default) | **Plain words.** The model judges only the app's own words for jargon, unclear buttons and errors | people with cognitive disabilities, second-language readers | plain |
+| `localization:CODE` (opt-in) | **Localization.** With the app set to another language (`localization:fr`, `localization:ar`): is everything translated, does it fit, are dates and numbers right, is the screen mirrored for right-to-left languages? Code finds placeholders shown raw and texts that did not change | people who use the app in another language | `language=CODE` |
 
 `journey modules` prints this list from the code, so it is always current.
+
+- **Default** modules judge the plain walk, so they need no walk of their own. They run
+  when you name nothing. The screen-reader check among them is the replayed one.
+- `all` adds the modules that need their own walk (`colours:dark`, `layout`, `motion`).
+- **Opt-in** modules (`by-ear`, `localization:CODE`) run only when you name them.
 
 ### The builder: run what you pick
 
 ```bash
-journey build wikipedia --with reader,keys,words           # three modules, every completed journey
+journey build wikipedia                                    # the default modules, every completed journey
+journey build wikipedia --with reader,keys,words           # just these three
 journey build wikipedia --with colours,colours:dark        # the same module on two walks
 journey build wikipedia --with localization:fr --journey ID   # one module, one journey
-journey build wikipedia --with all                         # every module (not localization: it needs a language)
+journey build wikipedia --with all                         # the default ones and those with their own walk
+journey build wikipedia --with by-ear --journey ID         # opt-in: the agent finds its way by ear
 journey build wikipedia --with research,source,walk,reader # the three stages first, then a module
 
 journey scorecard wikipedia                                # the WCAG 2.2 table; --save card.md, --json
@@ -279,9 +303,16 @@ What the builder does, in order:
    text, in dark mode, in another language.
 2. **Reuses or makes each walk.** A walk saves every screenshot, every screen's elements
    and the control each step used, so one walk can be judged again and again with no phone.
-   A walk that is missing is made on the emulator first; `--rewalk` makes them again;
-   `--no-walk` never touches the phone (modules whose walk is missing say "not checked").
-3. **Runs only the picked modules** and files each result under the pick's name. Running a
+   A walk that is missing is made on the emulator first, from the snapshot that is set;
+   `--rewalk` makes them again; `--no-walk` never touches the phone (modules whose walk
+   is missing say "not checked").
+3. **Replays instead of deciding again.** A walk in dark mode, with the largest text or
+   in another language follows the moves the plain walk already made: the same control
+   on the same kind of screen, found without its words. The model is asked only where
+   the app no longer matches. Every replayed move still passes the guard, and the walk
+   still gets its second look. So such a walk costs one model call for a journey, not
+   one for every move. (The walk by ear is never replayed: finding the way is its point.)
+4. **Runs only the picked modules** and files each result under the pick's name. Running a
    module again replaces that one result and keeps the rest.
 
 ```mermaid
@@ -289,7 +320,7 @@ flowchart LR
     pick["you pick<br/>reader, colours:dark,<br/>localization:fr"] --> builder
     subgraph builder["builder"]
         walks["which walks?<br/>plain · dark · language=fr"] --> saved{"saved?"}
-        saved -- no --> phone["walk it on the emulator<br/>(setting applied, then put back)"]
+        saved -- no --> phone["walk it on the emulator<br/>from the snapshot, following<br/>the plain walk's moves"]
         saved -- yes --> material["one journey as walked:<br/>screens, pictures, steps"]
         phone --> material
     end
@@ -300,8 +331,7 @@ flowchart LR
 
 Walks made for modules run on a scratch copy of the journey list under `walks/<walk>/`, so
 your real list, its statuses and its runs are never touched. Phone settings (text size,
-dark mode, high-contrast text, the app's language) are set for the walk and always put
-back.
+dark mode, the app's language) are set for the walk and always put back.
 
 ### One module, one screenshot
 
@@ -338,9 +368,10 @@ The accessibility modules name the WCAG 2.2 rules their findings bear on, and th
 scorecard lays every finding against those rules: fails, no problem found, or not checked.
 
 Modules use the same model as the rest (Claude Opus 5.5) at medium effort
-(`JOURNEY_ACCESS_EFFORT`). On Wikipedia a step by ear cost about $0.01, a screen's colour
-or large-text review about $0.04, and a walk of one journey for a module one to two
-minutes.
+(`JOURNEY_ACCESS_EFFORT`). On Wikipedia a step by ear cost about $0.01 and a screen's
+colour or large-text review about $0.04. A replayed walk of one journey takes about a
+minute and one model call (the second look); a walk the model decides move by move (the
+plain walk, the walk by ear) takes one to two minutes and a call for every move.
 
 What this is not: a replacement for testing with people who use these tools every day, or
 a statement that an app conforms to WCAG. A machine can show that a rule is broken; it
@@ -375,7 +406,8 @@ All optional, as environment variables:
 | `JOURNEY_MODEL` | `claude-opus-5-5` | the model for every call |
 | `JOURNEY_EFFORT` | `high` | effort for research, lessons and the second look |
 | `JOURNEY_EXPLORE_EFFORT` | `medium` | effort for the agent's moves (hundreds of calls) |
-| `JOURNEY_ACCESS_EFFORT` | `medium` | effort for the accessibility checks |
+| `JOURNEY_ACCESS_EFFORT` | `medium` | effort for the modules' own model calls |
+| `JOURNEY_SNAPSHOT` | none | the emulator snapshot every walk starts from (`journey snapshot save NAME`) |
 | `JOURNEY_QUIET_SECONDS` | `120` | the stop rule: how long "nothing new" lasts |
 | `JOURNEY_RESEARCH_PARALLEL` | `4` | research searches run at once |
 | `JOURNEY_MAX_MOVES` | `30` | most moves for one journey (a safety valve, not a goal) |
@@ -394,7 +426,8 @@ this page. What works today:
 |---|---|---|
 | Research | yes | yes |
 | Source counting and coverage | native and Compose apps | native and SwiftUI apps |
-| Walking the app | yes | not yet |
+| Walking the app | yes | no: iOS is source-count only |
+| Modules (they judge walks) | yes | no |
 
 Flutter and React Native apps can be researched and walked, but their screens cannot be
 counted from source yet (they live inside one host screen and need their own reader).
@@ -570,7 +603,8 @@ accepts or rejects it, and a developer carries it out with a test.
 | **in scope** | reachable signed out, without paying, donating or publishing |
 | **coverage** | in-scope screens reached and paths taken, out of all the code has |
 | **run** | one exploration: its screenshots, moves, coverage and report |
-| **snapshot** | a saved emulator state each run can start from |
+| **snapshot** | a saved emulator state every walk starts from |
+| **replay** | a later walk following the plain walk's moves instead of asking the model for each one |
 | **lesson** | a suggested change to journey itself, for a person to decide |
 | **module** | one question about a walked journey, in a package of its own: `reader`, `colours`, `localization` |
 | **pick** | a module and the walk it should judge: `colours`, `colours:dark`, `localization:fr` |

@@ -29,7 +29,7 @@ SEVERITY = {UNREACHABLE: BLOCKS, GESTURE: MINOR}
 
 def _judge(tools: Tools, walked: Walked) -> Result:
     views = [Step(screen=s.screen, kind=s.kind, target=s.target, name=s.name,
-                  direction=s.action.rsplit(" ", 1)[-1] if s.kind == "scroll" else "")
+                  direction=s.direction)
              for s in walked.steps if s.done and s.kind and s.screen is not None]
     if not views:
         return not_checked(NO_SCREENS)

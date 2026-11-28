@@ -19,7 +19,7 @@ from journey.lessons import Decision, LessonBook
 from journey.live import app_state
 from journey.live.server import serve
 from journey.live.terminal import render, watch
-from journey.module import Result, Shot, Tools
+from journey.module import PLAIN, Result, Shot, Tools
 from journey.workspace import Workspace
 
 
@@ -52,7 +52,8 @@ def build_parser() -> argparse.ArgumentParser:
     for p in (explore, app_command("run", "all three stages, then the report")):
         p.add_argument("--serial", default="", help="emulator serial (default: the only one)")
         p.add_argument("--snapshot", default="",
-                       help="emulator snapshot to start from (makes local changes undoable)")
+                       help="emulator snapshot to start from (default: the app's own in "
+                            "apps.toml, else JOURNEY_SNAPSHOT)")
         p.add_argument("--rewalk", action="store_true",
                        help="walk every journey again, not only the new ones")
         if p is not explore:
@@ -67,7 +68,14 @@ def build_parser() -> argparse.ArgumentParser:
                                    "wrote (answer_key.json)")
     scoring.add_argument("--init", action="store_true",
                          help="write or extend the answer key for a person to fill in")
+    scoring.add_argument("--fill", action="store_true",
+                         help="answer the open questions of the answer key one at a time")
     scoring.add_argument("--json", action="store_true", help="print the score as JSON")
+    snap = sub.add_parser("snapshot", help="save the emulator as it is now, for every walk "
+                                           "to start from; or list its snapshots")
+    snap.add_argument("action", choices=["save", "list"])
+    snap.add_argument("name", nargs="?", default="", help="for save: the snapshot's name")
+    snap.add_argument("--serial", default="", help="emulator serial (default: the only one)")
     review = sub.add_parser("lessons", help="list the suggested changes to journey, or decide "
                                             "on one (nothing is applied automatically)")
     review.add_argument("decision", nargs="?", choices=["accept", "reject", "done"],
@@ -89,11 +97,14 @@ def _module_commands(sub: Any, app_command: Callable[[str, str],
                                              "it needs, and how to pick it")
     listing.add_argument("--json", action="store_true", help="print the list as JSON")
     build = app_command("build", "run the modules you pick on an app's walked journeys")
-    build.add_argument("--with", dest="picked", required=True, metavar="LIST",
+    build.add_argument("--with", dest="picked", default="", metavar="LIST",
                        help="what to run, separated by commas: module names (see `journey "
                             "modules`), each optionally with a walk after a colon "
-                            "(colours:dark, localization:fr), or `all`. The stages "
-                            "research, source and walk may be listed too; they run first")
+                            "(colours:dark, localization:fr). Default: the modules that "
+                            "need no walk of their own. `all` adds the ones that do; "
+                            "opt-in modules (by-ear, localization) run only when named. "
+                            "The stages research, source and walk may be listed too; they "
+                            "run first")
     build.add_argument("--journey", action="append", default=[],
                        help="a journey's id (may be given more than once; default: every "
                             "completed journey)")
@@ -102,6 +113,9 @@ def _module_commands(sub: Any, app_command: Callable[[str, str],
                        help="make every walk the modules need again, even when one is saved")
     build.add_argument("--no-walk", action="store_true",
                        help="never touch the phone: judge saved walks only")
+    build.add_argument("--snapshot", default="",
+                       help="emulator snapshot every walk starts from (default: the app's "
+                            "own in apps.toml, else JOURNEY_SNAPSHOT)")
     card = app_command("scorecard", "the accessibility findings laid against the WCAG 2.2 rules")
     card.add_argument("--json", action="store_true", help="print it as JSON")
     card.add_argument("--save", type=Path, default=None, help="write it to this file as Markdown")
@@ -155,7 +169,8 @@ def _apps(settings: Settings, workspace: Workspace, args: argparse.Namespace) ->
 def _doctor(settings: Settings, workspace: Workspace, args: argparse.Namespace) -> int:
     checks = run_checks(settings)
     for check in checks:
-        print(f"{'ok ' if check.ok else 'FIX'}  {check.name}: {check.detail}")
+        mark = "FIX " if not check.ok else "note" if check.note else "ok  "
+        print(f"{mark} {check.name}: {check.detail}")
     return 0 if all(c.ok for c in checks) else 1
 
 
@@ -181,6 +196,20 @@ def _analyze(ctx: pipeline.Context, args: argparse.Namespace) -> None:
 def _explore(ctx: pipeline.Context, args: argparse.Namespace) -> None:
     result = pipeline.explore(ctx, args.serial, args.snapshot, args.rewalk)
     print(f"explore: {result.moves} moves; {result.stopped}")
+
+
+def _snapshot(settings: Settings, workspace: Workspace, args: argparse.Namespace) -> int:
+    if args.action == "list":
+        names = pipeline.snapshots(args.serial)
+        print("\n".join(names) if names else "this emulator has no snapshots yet")
+        return 0
+    if not args.name:
+        raise JourneyError("which name? `journey snapshot save NAME`")
+    pipeline.save_snapshot(args.name, args.serial)
+    print(f"saved the emulator as it is now as {args.name!r}. To start every walk from it: "
+          f"export JOURNEY_SNAPSHOT={args.name} (or put snapshot = \"{args.name}\" under the "
+          "app in apps.toml)")
+    return 0
 
 
 def _run(ctx: pipeline.Context, args: argparse.Namespace) -> None:
@@ -225,8 +254,11 @@ def _modules(settings: Settings, workspace: Workspace, args: argparse.Namespace)
                                          "single screenshots" if m.judge_shot else "") if x)
               + f"; walk: {m.walk + 'CODE' if value else m.walk}"
               + (f" (also {', '.join(f'{m.key}:{w}' for w in takes)})" if takes else "")
-              + ("" if m.uses_model else "; judged in code, no model"))
-    print("\nRun some on an app's journeys:  journey build APP --with reader,colours:dark"
+              + ("" if m.uses_model else "; judged in code, no model")
+              + ("; opt-in: runs only when named" if m.opt_in else
+                 "; runs by default" if m.walk == PLAIN else "; part of `all`"))
+    print("\nRun the default ones:           journey build APP"
+          "\nRun some on an app's journeys:  journey build APP --with reader,colours:dark"
           "\nRun one on one screenshot:      journey use colours --png shot.png")
     return 0
 
@@ -235,18 +267,19 @@ def _build(ctx: pipeline.Context, args: argparse.Namespace) -> None:
     names = [n.strip() for n in args.picked.split(",") if n.strip()]
     stages = [n for n in names if n in STAGES]
     rest = ",".join(n for n in names if n not in STAGES)
-    picked = modules.picks(rest) if rest else []       # a wrong name fails before any stage
+    # a wrong name fails before any stage; stages alone run no module
+    picked = modules.picks(rest) if rest or not stages else []
     if "research" in stages:
         _research(ctx, args)
     if "source" in stages:
         print(_source_line(pipeline.analyze_source(ctx).summary()))
     if "walk" in stages:
-        result = pipeline.explore(ctx, args.serial)
+        result = pipeline.explore(ctx, args.serial, args.snapshot)
         print(f"explore: {result.moves} moves; {result.stopped}")
     if not picked:
         return
     results = pipeline.build(ctx, picked, tuple(args.journey), args.serial, args.rewalk,
-                             walk=not args.no_walk, say=print)
+                             walk=not args.no_walk, snapshot=args.snapshot, say=print)
     counts = results["scorecard"]["counts"]
     print(f"build: {len(results['journeys'])} journeys have results; accessibility "
           f"scorecard: {counts['fails']} rules with evidence against them, "
@@ -301,14 +334,59 @@ def _score(ctx: pipeline.Context, args: argparse.Namespace) -> None:
         listed, added = score.init_key(path, book)
         print(f"answer key: {path} ({listed} journeys, {added} new); fill in every null")
         return
+    if args.fill:
+        score.init_key(path, book)               # every journey is in the key, new ones too
+        _fill(ctx, path, book)
     key = score.read_key(path)
     if key is None:
-        raise JourneyError(f"no answer key yet: `journey score {ctx.app.id} --init`, then "
-                           f"fill in {path}")
+        raise JourneyError(f"no answer key yet: `journey score {ctx.app.id} --fill` asks "
+                           f"one question at a time (or --init, then edit {path})")
     events = read_events(ctx.space, limit=1_000_000)
     result = score.score(key, book, score.second_looks(events))
     print(json.dumps(result.to_dict(), indent=2) if args.json else
           "\n".join(score.lines(result)))
+
+
+YES, NO, SKIP, QUIT = ("y", "yes"), ("n", "no"), ("s", "skip", ""), ("q", "quit")
+
+
+def _fill(ctx: pipeline.Context, path: Path, book: dict[str, Any],
+          ask: Callable[[str], str] | None = None) -> None:
+    """Ask a person the open questions of the answer key, one at a time. Each answer is
+    saved at once; skipping or quitting leaves the rest open. Nothing is ever answered
+    for them."""
+    ask = ask or input
+    key = score.read_key(path) or {}
+    todo = score.questions(key, book)
+    journeys = {j["id"]: j for j in book.get("journeys", [])}
+    print(f"{len(todo)} answers are open. y = yes, n = no, Enter = skip, q = stop here. "
+          f"The screenshots of each journey are on its page: run `journey serve`.")
+    shown_for = ""
+    try:
+        for number, question in enumerate(todo, 1):
+            j = journeys.get(question.journey_id, {})
+            if question.journey_id != shown_for:
+                shown_for = question.journey_id
+                print(f"\n{question.name}")
+                for label, value in (("goal", j.get("goal")), ("ended", j.get("status")),
+                                     ("the walk said", j.get("outcome")),
+                                     ("the second look said", j.get("check"))):
+                    if value:
+                        print(f"  {label}: {value}")
+                print(f"  page: http://127.0.0.1:8787/#journey/{question.journey_id}")
+            reply = ask(f"  [{number}/{len(todo)}] {question.ask} [y/n/Enter/q] ").strip().lower()
+            if reply in QUIT:
+                break
+            if reply in YES or reply in NO:
+                score.answer(path, question, reply in YES)
+        else:
+            print("\nA real journey that is not on the list at all? Name it, or press Enter.")
+            while name := ask("  missed: ").strip():
+                score.add_missed(path, name)
+    except EOFError:
+        print()
+    left = len(score.questions(score.read_key(path) or {}, book))
+    print(f"{len(todo) - left} answered, {left} still open. Saved to {path}\n")
 
 
 def _reflect(ctx: pipeline.Context, args: argparse.Namespace) -> None:
@@ -364,7 +442,7 @@ def _decide(book: LessonBook, args: argparse.Namespace) -> int:
 
 WORKSPACE_COMMANDS: dict[str, Callable[[Settings, Workspace, argparse.Namespace], int]] = {
     "apps": _apps, "doctor": _doctor, "serve": _serve, "lessons": _lessons,
-    "modules": _modules, "use": _use}
+    "modules": _modules, "use": _use, "snapshot": _snapshot}
 APP_COMMANDS: dict[str, Callable[[pipeline.Context, argparse.Namespace], None]] = {
     "research": _research, "analyze": _analyze, "explore": _explore, "run": _run,
     "status": _status, "watch": _watch, "report": _report, "reflect": _reflect,

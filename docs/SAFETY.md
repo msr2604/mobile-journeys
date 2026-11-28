@@ -60,9 +60,9 @@ stops at the step that would publish, pay or reach another person.
 
 - Emulators only. A phone named with `--serial` must be an emulator too; a physical phone
   is refused.
-- Walks made for modules (`journey build`) may change four things for the length of the
-  walk: text size, dark mode, high-contrast text, and the language of the app under test
-  (only that app's; never the phone's own language). Each is read first and put back
+- Walks made for modules (`journey build`) may change three things for the length of the
+  walk: text size, dark mode, and the language of the app under test (only that app's;
+  never the phone's own language). Each is read first and put back
   afterwards, whatever happens in between; a setting that cannot be read is not changed.
 - Only one walk drives an app's phone at a time: an ordinary run and a walk made for
   modules hold the same lock.
@@ -70,7 +70,12 @@ stops at the step that would publish, pay or reach another person.
   `screencap`; with the optional fast reader, one helper file is pushed to the device's
   temp folder for the run and removed when it ends.
 - At least one second between inputs.
-- `--snapshot NAME` starts each run from the same saved emulator state.
+- Every walk starts from the emulator snapshot that is set (`--snapshot NAME`, the app's
+  own in `apps.toml`, or `JOURNEY_SNAPSHOT`). `journey snapshot save NAME` saves the
+  emulator as it is; journey never saves or deletes one on its own.
+- A walk that follows an earlier walk's moves (replay) is not a way round the guard: each
+  replayed move is handed to the executor like one the model chose and is checked the
+  same way, and the walk gets the same second look.
 
 ## Walks in another language
 

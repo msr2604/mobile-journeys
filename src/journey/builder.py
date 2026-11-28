@@ -5,6 +5,8 @@ walked. The builder's whole job is to put that input together and hand it over:
 
 1. Work out which walks the picked modules need. Most judge the plain walk; some need a
    walk of their own (by ear, with the largest text, in dark mode, in another language).
+   Such a walk is made after the plain walk of the same journey, and is handed it: it may
+   follow the plain walk's moves instead of deciding them again.
 2. Find each walk's saved material. A walk saves, for every move, the screenshot, the
    screen's elements and the control that was used, so a walk is made once and judged as
    often as wanted. A walk that is missing is made by the `Walker` the builder is given
@@ -26,6 +28,7 @@ list, so the real list, its statuses and its runs are never touched.
 
 import fcntl
 import json
+import re
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
@@ -48,7 +51,6 @@ from journey.module import (
     Walked,
     not_checked,
 )
-from journey.safety.known import known_controls
 from journey.scorecard import Evidence, Scorecard
 from journey.scorecard import build as lay_out
 from journey.screen import Observation, kind_of, screen_from_dict
@@ -56,7 +58,6 @@ from journey.workspace import AppSpace, RunSpace
 
 Say = Callable[[str], None]
 Rules = Mapping[str, Mapping[str, tuple[str, ...]]]
-PRESSES = ("tap", "long_press", "type")
 WALK_FILE = "walk.json"          # in a scratch walk's run folder: how each journey ended
 
 
@@ -76,10 +77,11 @@ class Picked(Protocol):
 
 
 # Makes the walk named by the first argument for the journeys named by the second, and
-# saves it under the app's `walks/<walk>/`. The third argument is the controls the plain
-# walk pressed (said without their words), for a walk that may press nothing else. Returns, for each
-# journey it did not walk, why.
-Walker = Callable[[str, Sequence[str], frozenset[str]], Mapping[str, str]]
+# saves it under the app's `walks/<walk>/`. The third argument is the plain walk of each of
+# those journeys, where one is saved: a later walk may follow its moves instead of deciding
+# them again, and a walk in another language may press only what it pressed. Returns, for
+# each journey it did not walk, why.
+Walker = Callable[[str, Sequence[str], Mapping[str, Walked]], Mapping[str, str]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -195,7 +197,8 @@ def _material(run: RunSpace, walk: str, journey: dict[str, Any], ended: dict[str
             picture=shot.read_bytes if shot is not None and shot.exists() else None,
             kind=s.get("kind", ""), target=int(s.get("target", -1)),
             action=str(s.get("action", "")), done=bool(s.get("done")),
-            settled=bool(s["settled"]) if "settled" in s else None,
+            text=_typed(s), submit=_submitted(s), direction=_direction(s),
+            replayed=bool(s.get("replayed")),
             probed=probed.get(kind_of(screen.elements), {}) if screen is not None else {}))
     walked = Walked(
         id=journey["id"], name=journey.get("name", journey["id"]),
@@ -204,6 +207,33 @@ def _material(run: RunSpace, walk: str, journey: dict[str, Any], ended: dict[str
         outcome=ended.get("check") or ended.get("outcome", ""),
         stopped_by=ended.get("stopped_by", ""), walk=walk)
     return Material(walked, run.root.name, any(step.screen is not None for step in out))
+
+
+# Runs made before a step kept what it typed say it only in the step's words:
+# `type "Jupiter" in "Search Wikipedia" and search`. Those words cut a long text short, so
+# a text that fills them to the limit is not trusted.
+TYPED = re.compile(r'type "(.*)" in ')
+WORDS_LIMIT = 40
+
+
+def _typed(step: dict[str, Any]) -> str:
+    if "text" in step or step.get("kind") != "type":
+        return str(step.get("text", ""))
+    found = TYPED.match(str(step.get("action", "")))
+    text = found.group(1) if found else ""
+    return text if len(text) < WORDS_LIMIT else ""
+
+
+def _submitted(step: dict[str, Any]) -> bool:
+    if "submit" in step:
+        return bool(step["submit"])
+    return step.get("kind") == "type" and str(step.get("action", "")).endswith(" and search")
+
+
+def _direction(step: dict[str, Any]) -> str:
+    if "direction" in step or step.get("kind") != "scroll":
+        return str(step.get("direction", ""))
+    return str(step.get("action", "")).rsplit(" ", 1)[-1]
 
 
 def _probed(run: RunSpace) -> dict[str, dict[str, Any]]:
@@ -266,9 +296,17 @@ def _build(space: AppSpace, journeys: list[dict[str, Any]], picked: Sequence[Pic
         missing = [j for j in journeys
                    if rewalk or not _usable(material(space, walk, j))]
         if missing and walker is not None:
+            if walk != PLAIN:
+                # a walk that sees a journey another way follows its plain walk, so that
+                # one is made first where there is none yet
+                first = [j for j in missing if not _usable(material(space, PLAIN, j))]
+                if first:
+                    say(f"walking {len(first)} journeys: {PLAIN}")
+                    walker(PLAIN, [j["id"] for j in first], {})
+            plain = {j["id"]: found.walked for j in missing
+                     if _usable(found := material(space, PLAIN, j)) and found is not None}
             say(f"walking {len(missing)} journeys: {walk}")
-            known = known_controls(_presses(have.get((PLAIN, j["id"])) for j in missing))
-            for jid, why in walker(walk, [j["id"] for j in missing], known).items():
+            for jid, why in walker(walk, [j["id"] for j in missing], plain).items():
                 why_not[walk, jid] = why
         for j in journeys:
             have[walk, j["id"]] = material(space, walk, j)
@@ -302,13 +340,6 @@ def _walks_needed(picked: Sequence[Picked]) -> list[str]:
 
 def _usable(found: Material | None) -> bool:
     return found is not None and found.usable
-
-
-def _presses(found: Iterator[Material | None]) -> Iterator[tuple[Observation, int]]:
-    for one in found:
-        for step in (one.walked.steps if one else ()):
-            if step.kind in PRESSES and step.done and step.screen is not None:
-                yield step.screen, step.target
 
 
 def _judge(p: Picked, found: Material | None, plain: Material | None, tools: Tools,

@@ -1,10 +1,9 @@
 """Settings a person may have their phone on, which a walk can be made under.
 
 Many people do not use a phone as it comes out of the box: the text is set larger, the
-screen is dark, text is drawn with extra contrast. An app that works only on default
-settings does not work for them. A `Condition` names one such setting; `applied` turns it
-on for the length of a walk and always puts the phone back as it was, even if the walk
-fails.
+screen is dark. An app that works only on default settings does not work for them. A
+`Condition` names one such setting; `applied` turns it on for the length of a walk and
+always puts the phone back as it was, even if the walk fails.
 
 A walk can also be made with the app in another language (`language("fr", package)`): only
 that app's language is changed, never the phone's.
@@ -35,8 +34,6 @@ class Condition:
 LARGE_TEXT = Condition("large_text", "largest text (200%)",
                        settings=(("system", "font_scale", "2.0"),))
 DARK = Condition("dark", "dark mode", night="yes")
-HIGH_CONTRAST = Condition("high_contrast", "high-contrast text",
-                          settings=(("secure", "high_text_contrast_enabled", "1"),))
 
 
 LANGUAGE_TAG = re.compile(r"[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*")

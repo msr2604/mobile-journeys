@@ -12,11 +12,11 @@ from journey.keys import check as check_keys
 from journey.layout import fit
 from journey.layout import review as review_layout
 from journey.llm import Request
-from journey.motion import from_wait, watch
+from journey.motion import watch
 from journey.scorecard import CRITERIA, Evidence, build, markdown
 from journey.screen import Element, Observation
 from journey.screenreader import ByEar, audit
-from journey.words import measure, review, texts_of
+from journey.words import review, texts_of
 
 
 def screen(*elements: Element) -> Observation:
@@ -148,11 +148,6 @@ def test_a_message_that_goes_away_by_itself_is_reported_with_how_long_it_stayed(
     assert found[0].seconds == 2.0
 
 
-def test_a_walks_own_wait_gives_the_coarse_answer() -> None:
-    assert from_wait(True, 3.0) == []
-    assert from_wait(False, 3.0)[0].kind == "moves"
-
-
 # ---- keyboard and switch ---------------------------------------------------------------------
 def focusable(index: int, label: str, can: bool = True, **more: Any) -> Element:
     return el(index, label, focusable=can, bounds=(0, 200 * index, 1080, 200 * index + 150),
@@ -184,17 +179,6 @@ def test_a_screen_that_does_not_say_what_takes_focus_is_not_judged() -> None:
 
 
 # ---- plain words ---------------------------------------------------------------------------
-def test_the_reading_level_is_measured_from_sentences_not_labels() -> None:
-    assert measure(["Save", "Settings", "Search Wikipedia"]) is None
-    easy = measure(["Tap the star to save this page for later."])
-    hard = measure(["Authentication credentials necessitate periodic revalidation to "
-                    "facilitate uninterrupted synchronisation of personalised configuration."])
-    assert easy is not None
-    assert hard is not None
-    assert easy.grade < 6 < hard.grade
-    assert hard.long_words > easy.long_words
-
-
 def test_each_text_is_judged_once_under_the_screen_it_first_appears_on() -> None:
     seen: list[Request] = []
     jargon = {"kind": "jargon", "screen": "Settings", "words": "Sync", "why": "insider word",

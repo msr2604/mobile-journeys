@@ -31,6 +31,7 @@ from journey.errors import DeviceError, LLMError, PlanLimitError
 from journey.explore import prompts
 from journey.explore.executor import Executor, Outcome
 from journey.explore.recorder import Recorder, RunRecord, Step
+from journey.explore.replay import Replayer
 from journey.explore.second_look import SecondLooks
 from journey.explore.settle import settled_look
 from journey.explore.turn import TURN_SCHEMA, ActionType, JourneyState, Turn, Worked
@@ -77,7 +78,8 @@ class Mover:
                  verifier: Verifier | None = None,
                  settle_seconds: float = SETTLE_SECONDS,
                  background_checks: bool = True, view: ScreenView | None = None,
-                 probes: tuple[Probe, ...] = (), fixed_list: bool = False) -> None:
+                 probes: tuple[Probe, ...] = (), fixed_list: bool = False,
+                 replayer: Replayer | None = None) -> None:
         self._llm = llm
         self._device = device
         self._guard = guard
@@ -94,6 +96,8 @@ class Mover:
         self._view: ScreenView = view or Sighted()
         self._probes = probes
         self._fixed_list = fixed_list               # walk only what is listed: add nothing
+        self._replayer = replayer                   # moves an earlier walk already made
+        self._replaying = False                     # this move came from the replayer
         self._probed: dict[str, Any] = {}           # what the probes found on this screen
         self._settled = True
         self._visited: Counter[str] = Counter()     # the agent's names for screens seen
@@ -155,8 +159,12 @@ class Mover:
             showing = self._showing()        # read with the screenshot, before any action
             looked = time.monotonic()
             fresh_start, self._fresh_start = self._fresh_start, False
-            turn, spent = self._decide(obs, focus_id, move, moves_max, history, notices,
-                                             setup)
+            turn = self._replay(focus_id, obs, setup)
+            self._replaying = turn is not None
+            spent = Spent()
+            if turn is None:
+                turn, spent = self._decide(obs, focus_id, move, moves_max, history,
+                                           notices, setup)
         except (LLMError, DeviceError, ValueError) as err:
             if isinstance(err, PlanLimitError):
                 raise
@@ -183,6 +191,8 @@ class Mover:
             action = "app is ready" if setup else f"journey {turn.state.value}"
         else:
             outcome, action = self._act(turn, obs, notices)
+            if self._replaying and not outcome.done and self._replayer is not None:
+                self._replayer.missed(focus_id)      # the model decides the next move
         timing = (round(looked - started, 1), round(time.monotonic() - decided, 1),
                   round(time.monotonic() - started, 1))
         self._record_step(focus_id, turn, obs, action, outcome, showing, fresh_start, timing,
@@ -240,6 +250,13 @@ class Mover:
                 log.warning("a probe failed: %s", err)
         self._probed = found
         return self._observe(notices) if found else obs
+
+    def _replay(self, focus_id: str, obs: Observation, setup: bool) -> Turn | None:
+        """The next move of an earlier walk of this journey, when the screen matches it
+        (see journey.explore.replay). None: the model decides."""
+        if self._replayer is None or not focus_id or setup or not obs.elements:
+            return None
+        return self._replayer.next(focus_id, obs)
 
     def _decide(self, obs: Observation, focus_id: str, move: int, moves_max: int,
                 history: list[str], notices: list[str],
@@ -316,6 +333,10 @@ class Mover:
             fresh_start=fresh_start, look_s=timing[0], act_s=timing[1], total_s=timing[2],
             relooks=self._relooks, settled=self._settled, probe=probe_file, tree=tree_file,
             kind="" if ending else turn.action.type.value, target=outcome.target,
+            text="" if ending else turn.action.text,
+            submit=not ending and turn.action.submit,
+            direction="" if ending else turn.action.direction,
+            replayed=self._replaying,
             seconds=spent.seconds, tokens_in=spent.tokens_in, tokens_out=spent.tokens_out,
             cost_usd=round(spent.cost_usd + self.late_cost(), 4)))
         self._last_signature = signature

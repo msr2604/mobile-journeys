@@ -13,9 +13,6 @@ Two things that shut people out, both about time (WCAG 2.2: 2.2.2 Pause, Stop, H
 reports what changed with nobody doing anything. It is code, with no model: it is given a
 way to look (a function that returns the screen's elements) and a clock, so it works with
 any phone, or with recorded screens in a test.
-
-`from_wait` gives the coarser version from what an ordinary walk already records: whether
-the screen was still changing when the walk's own wait ran out.
 """
 
 import time
@@ -109,15 +106,6 @@ def watch(look: Callable[[], Observation], sleep: Callable[[float], None] = time
     return Motion(watched=watched, changes=changes, moving_for=max(0.0, moving),
                   still_moving=changes > 0 and watched - last_change <= 2 * interval,
                   can_pause=_can_pause(before), came_and_went=gone)
-
-
-def from_wait(settled: bool, waited: float) -> list[Finding]:
-    """What an ordinary walk's own wait says: the screen was still changing after `waited`
-    seconds. Coarser than `watch`: it says the screen moves, not for how long."""
-    if settled:
-        return []
-    return [Finding("moves", f"the screen was still changing by itself after {waited:.0f} "
-                    "seconds of waiting", waited)]
 
 
 def _layout(obs: Observation) -> tuple[object, ...]:

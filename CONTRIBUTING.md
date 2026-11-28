@@ -26,6 +26,8 @@ Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) first. The short version:
   `Book`.
 - A module (`screenreader/`, `colors/`, `localization/`...) knows the contract in
   `module.py` and nothing else in journey. The builder and the dashboard know no module.
+- iOS is source-count only: `research` and `source` work for iOS; everything that walks
+  an app drives Android through the `Device` interface.
 
 ## Tests
 

@@ -61,6 +61,7 @@ class App:
     source_subdir: str = ""
     scope_rule: tuple[ScopeRule, ...] = ()
     sites: tuple[str, ...] = ()
+    snapshot: str = ""               # the emulator snapshot this app's walks start from
     own: bool = False                # from your apps.toml, not the built-in list
 
     def package(self, platform: Platform) -> str:

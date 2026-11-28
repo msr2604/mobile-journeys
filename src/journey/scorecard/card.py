@@ -65,8 +65,6 @@ CRITERIA = (
               "nothing needs a long press, a drag or a swipe with no other way"),
     Criterion("2.5.8", "Target Size (Minimum)", "AA",
               "controls are big enough to hit"),
-    Criterion("3.1.5", "Reading Level", "AAA",
-              "the app's own words can be read without advanced schooling"),
     Criterion("3.2.4", "Consistent Identification", "AA",
               "the same thing has the same name everywhere"),
     Criterion("3.3.1", "Error Identification", "A",

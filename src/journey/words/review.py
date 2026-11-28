@@ -4,23 +4,20 @@ People with cognitive or learning disabilities, people reading in a second langu
 anyone in a hurry depend on plain words: a button that says what it does, an error that
 says what went wrong and what to do, the same thing called by the same name everywhere
 (WCAG 2.2: 3.3.1 Error Identification, 3.3.2 Labels or Instructions, 2.4.6 Headings and
-Labels, 3.2.4 Consistent Identification, and 3.1.5 Reading Level at the highest level).
+Labels, 3.2.4 Consistent Identification).
 
 Input: the words on one screen, or on the screens of one journey. Output: one
 `WordsReview`.
 
-- Measured by code: how long the sentences are and how many long words they use
-  (`measure`), which gives a rough school-grade reading level. A number, not an opinion.
-- Judged by a model: only the app's own words (buttons, labels, messages, instructions),
-  never content written by others (an article, a post, a product name). It reports jargon,
-  buttons that do not say what happens, errors with no way out, the same thing under two
-  names, and unexplained abbreviations.
+A model judges only the app's own words (buttons, labels, messages, instructions), never
+content written by others (an article, a post, a product name). It reports jargon,
+buttons that do not say what happens, errors with no way out, the same thing under two
+names, and unexplained abbreviations.
 
 The verdict is set by code from what the model reports: "fails" for something serious,
 "check" for lesser findings, "passes" otherwise.
 """
 
-import re
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
@@ -77,19 +74,6 @@ SCHEMA: dict[str, Any] = {
 
 
 @dataclass(frozen=True, slots=True)
-class Reading:
-    """How hard the sentences are to read, measured."""
-
-    sentences: int
-    words_per_sentence: float
-    long_words: float            # share of words with three or more syllables
-    grade: float                 # a rough school grade (Flesch-Kincaid)
-
-    def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
-
-
-@dataclass(frozen=True, slots=True)
 class Seen:
     kind: str
     screen: str
@@ -106,31 +90,13 @@ class Seen:
 class WordsReview:
     verdict: str                 # passes, check, fails
     summary: str
-    reading: Reading | None = None
     seen: list[Seen] = field(default_factory=list)
     cost_usd: float = 0.0
     version: str = VERSION
 
     def to_dict(self) -> dict[str, Any]:
         return {"verdict": self.verdict, "summary": self.summary, "version": self.version,
-                "reading": self.reading.to_dict() if self.reading else None,
                 "seen": [s.to_dict() for s in self.seen], "cost_usd": round(self.cost_usd, 4)}
-
-
-def measure(texts: list[str]) -> Reading | None:
-    """The reading level of the full sentences among `texts`; None when there are none
-    (labels of a word or two are not sentences)."""
-    sentences = [s for t in texts for s in re.split(r"(?<=[.!?])\s+", t)
-                 if len(s.split()) >= 5]
-    words = [w for s in sentences for w in re.findall(r"[A-Za-z']+", s)]
-    if not sentences or not words:
-        return None
-    syllables = [_syllables(w) for w in words]
-    per_sentence = len(words) / len(sentences)
-    grade = 0.39 * per_sentence + 11.8 * (sum(syllables) / len(words)) - 15.59
-    return Reading(sentences=len(sentences), words_per_sentence=round(per_sentence, 1),
-                   long_words=round(sum(1 for n in syllables if n >= 3) / len(words), 2),
-                   grade=round(max(0.0, grade), 1))
 
 
 def review(llm: LLM, screens: list[tuple[str, list[str]]]) -> WordsReview:
@@ -145,7 +111,6 @@ def review(llm: LLM, screens: list[tuple[str, list[str]]]) -> WordsReview:
             blocks.append(f"== {name or 'a screen'} ==\n" + "\n".join(f"- {t}" for t in fresh))
     if not blocks:
         return WordsReview(PASSES, "there are no words on these screens to review")
-    reading = measure(list(shown))
     reply = ask_with_retry(llm, Request(
         system=SYSTEM, schema=SCHEMA,
         prompt="The texts on the app's screens:\n\n" + "\n\n".join(blocks)
@@ -153,16 +118,8 @@ def review(llm: LLM, screens: list[tuple[str, list[str]]]) -> WordsReview:
     seen = [s for s in (_seen(raw) for raw in reply.data.get("findings", [])) if s]
     summary = " ".join(str(reply.data.get("summary", "")).split())[:300]
     verdict = FAILS if any(s.severity == "serious" for s in seen) else CHECK if seen else PASSES
-    return WordsReview(verdict=verdict, summary=summary, reading=reading, seen=seen,
+    return WordsReview(verdict=verdict, summary=summary, seen=seen,
                        cost_usd=reply.cost_usd)
-
-
-def _syllables(word: str) -> int:
-    """A count good enough for a reading level: groups of vowels, less a silent final e."""
-    groups = len(re.findall(r"[aeiouy]+", word.lower()))
-    if word.lower().endswith("e") and not word.lower().endswith(("le", "ee")) and groups > 1:
-        groups -= 1
-    return max(1, groups)
 
 
 def _seen(raw: Any) -> Seen | None:

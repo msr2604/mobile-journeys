@@ -70,6 +70,15 @@ def pick_serial(adb: Adb, allow_physical: bool = False) -> str:
     return pool[0]
 
 
+SNAPSHOT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
+
+
+def _check_snapshot_name(name: str) -> None:
+    if not SNAPSHOT_NAME.fullmatch(name):
+        raise ConfigError(f"{name!r} is not a snapshot name: use letters, digits, dots, "
+                          "dashes and underscores")
+
+
 def escape_input(text: str) -> str:
     """For `adb shell input text`: spaces become %s, shell metacharacters are escaped."""
     return re.sub(r"([\\()<>|;&*~\"'$`!?#\[\]{}])", r"\\\1", text).replace(" ", "%s")
@@ -234,7 +243,21 @@ class AndroidDevice:
         return m.group(1) if m else ""
 
     # ---- emulator snapshots: every run can start from the same clean state -----------
+    def save_snapshot(self, name: str) -> None:
+        """Save the emulator as it is now under `name` (replacing a snapshot of that
+        name). Walks that start from it get this state back each time."""
+        _check_snapshot_name(name)
+        out = self._adb.text("emu", "avd", "snapshot", "save", name, timeout=300)
+        if "KO" in out:
+            raise DeviceError(f"snapshot {name!r} could not be saved: {out.strip()[:120]}")
+
+    def snapshots(self) -> list[str]:
+        """The names of the emulator's saved snapshots."""
+        out = self._adb.text("emu", "avd", "snapshot", "list", timeout=60)
+        return [m.group(1) for m in re.finditer(r"^\S+\s+(\S+)\s+\d", out, re.MULTILINE)]
+
     def load_snapshot(self, name: str) -> None:
+        _check_snapshot_name(name)
         out = self._adb.text("emu", "avd", "snapshot", "load", name, timeout=180)
         if "KO" in out:
             raise DeviceError(f"snapshot {name!r} could not be loaded: {out.strip()[:120]}")

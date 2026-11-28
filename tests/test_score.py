@@ -5,7 +5,15 @@ from pathlib import Path
 from typing import Any
 
 from journey.cli import main
-from journey.score import init_key, read_key, score, second_looks
+from journey.score import (
+    add_missed,
+    answer,
+    init_key,
+    questions,
+    read_key,
+    score,
+    second_looks,
+)
 
 
 def book(*journeys: tuple[str, str]) -> dict[str, Any]:
@@ -94,3 +102,70 @@ def test_the_second_look_is_judged_by_its_own_decision_even_when_a_person_overru
     key = {"journeys": {"search": {"name": "Search", "real": True, "shown": True}}}
     s = score(key, BOOK, second_looks(events))
     assert (s.checks, s.agreed, s.shown_but_rejected) == (1, 0, 1)
+
+
+# ---- filling the key one question at a time -------------------------------------------------
+def test_the_open_questions_are_the_answers_still_null(tmp_path: Path) -> None:
+    path = tmp_path / "answer_key.json"
+    init_key(path, BOOK)
+    key = read_key(path)
+    assert key is not None
+    asked = [(q.journey_id, q.field) for q in questions(key, BOOK)]
+    assert asked == [("search", "real"), ("search", "shown"), ("save", "real"),
+                     ("save", "shown"), ("gallery", "real"), ("gallery", "shown"),
+                     ("game", "real"), ("year-review", "real")]     # never the out-of-scope one
+    first = questions(key, BOOK)[0]
+    answer(path, first, True)
+    again = read_key(path)
+    assert again is not None
+    assert again["journeys"]["search"]["real"] is True
+    assert (first.journey_id, first.field) not in [
+        (q.journey_id, q.field) for q in questions(again, BOOK)]
+    add_missed(path, "  Read  offline ")
+    add_missed(path, "Read offline")                         # the same name twice: once
+    add_missed(path, "")
+    assert (read_key(path) or {})["missed"] == ["Read offline"]
+
+
+def answers(*replies: str) -> Any:
+    """What a person types, one reply per question; then the terminal is closed."""
+    waiting = list(replies)
+
+    def reply(prompt: str) -> str:
+        if not waiting:
+            raise EOFError
+        return waiting.pop(0)
+
+    return reply
+
+
+def test_fill_asks_saves_each_answer_and_never_answers_for_the_person(
+        tmp_path: Path, capsys: Any, monkeypatch: Any) -> None:
+    monkeypatch.setenv("JOURNEY_HOME", str(tmp_path))
+    space = tmp_path / "apps" / "wikipedia" / "android"
+    space.mkdir(parents=True)
+    (space / "book.json").write_text(json.dumps(BOOK))
+    monkeypatch.setattr("builtins.input", answers("y", "n", "", "what?", "q"))
+    assert main(["score", "wikipedia", "--fill"]) == 0       # no key yet: --fill starts one
+    key = read_key(space / "answer_key.json")
+    assert key is not None
+    assert key["journeys"]["search"] == {"name": "search", "real": True, "status": "completed",
+                                         "shown": False}
+    assert key["journeys"]["save"]["real"] is None           # skipped: left open
+    assert key["journeys"]["save"]["shown"] is None          # not an answer: left open
+    assert key["journeys"]["gallery"]["real"] is None        # stopped before it
+    out = capsys.readouterr().out
+    assert "8 answers are open" in out
+    assert "2 answered, 6 still open" in out
+    assert "page: http://127.0.0.1:8787/#journey/search" in out
+    assert "precision: 100% (1 of 1 journeys found are real)" in out   # the score follows
+    # the rest, then a journey that was missed; closing the terminal ends it cleanly
+    monkeypatch.setattr("builtins.input", answers(*["y"] * 6, "Read offline", ""))
+    assert main(["score", "wikipedia", "--fill"]) == 0
+    done = read_key(space / "answer_key.json")
+    assert done is not None
+    assert questions(done, BOOK) == []
+    assert done["missed"] == ["Read offline"]
+    monkeypatch.setattr("builtins.input", answers())
+    assert main(["score", "wikipedia", "--fill"]) == 0       # nothing open: nothing asked
+    assert "0 answers are open" in capsys.readouterr().out

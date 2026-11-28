@@ -131,7 +131,7 @@ def test_every_module_answers_in_the_same_shape_on_the_same_input() -> None:
                         options=modules.pick(f"{m.key}:fr" if m.walk.endswith("=") else m.key
                                              ).options,
                         steps=(step(home, kind="tap", target=0, action="tap Search",
-                                    settled=True, probed={"motion": {"findings": []}}),))
+                                    probed={"motion": {"findings": []}}),))
         answers = FakeLLM(lambda r: {"pick": 1, "sure": True, "trouble": "", "findings": [],
                                      "summary": "ok"})
         result = m.judge(Tools(answers), walked)
@@ -158,11 +158,15 @@ def test_a_pick_names_a_module_and_the_walk_it_judges() -> None:
                                            {"language": "pt-BR"})
     assert modules.pick("colours:dark").label == "Colour and contrast (dark)"
     assert [p.key for p in modules.picks("keys, reader,keys")] == ["keys", "reader"]
-    everything = [p.key for p in modules.picks("all")]
-    assert "by-ear" in everything
-    assert "localization" not in everything
-    with pytest.raises(ConfigError, match="name at least one module"):
-        modules.picks(" , ")
+    # nothing named: the modules that need no walk of their own, the replayed reader among them
+    assert [p.key for p in modules.picks()] == ["reader", "keys", "colours", "words"]
+    assert [p.key for p in modules.picks(" , ")] == ["reader", "keys", "colours", "words"]
+    # "all" adds the ones with a walk of their own; the opt-in ones only run when named
+    assert [p.key for p in modules.picks("all")] == [
+        "reader", "keys", "colours", "colours:dark", "layout", "motion", "words"]
+    assert [m.key for m in modules.ALL if m.opt_in] == ["by-ear", "localization"]
+    assert [p.key for p in modules.picks("by-ear,localization:fr")] == [
+        "by-ear", "localization:fr"]
 
 
 def test_a_shot_only_module_is_refused_by_the_builder_not_run_blind() -> None:

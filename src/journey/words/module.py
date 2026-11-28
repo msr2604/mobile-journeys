@@ -29,9 +29,6 @@ def _result(found: WordsReview, facts: dict[str, object]) -> Result:
                         f"“{s.words}”: {s.why}" + (f" Plainer: “{s.plainer}”"
                                                    if s.plainer else ""))
                 for s in found.seen]
-    if found.reading is not None:
-        facts = {**facts, "reading_grade": found.reading.grade,
-                 "words_per_sentence": found.reading.words_per_sentence}
     return Result(verdict_of(findings), found.summary, tuple(findings), facts,
                   found.cost_usd)
 
@@ -56,6 +53,7 @@ WORDS = Module(
     about="Are the app's own words plain enough to follow?",
     who="people with cognitive or learning disabilities, and second-language readers",
     judge=_judge, judge_shot=_judge_shot,
-    rules={"jargon": ("3.1.5",), "abbreviation": ("3.1.5",), "long_sentence": ("3.1.5",),
-           "two_names": ("3.2.4",), "unclear_error": ("3.3.1",),
+    # jargon, abbreviations and long sentences are findings too, but bear on no A or AA
+    # rule (only on 3.1.5 Reading Level, which is AAA), so they are kept off the scorecard
+    rules={"two_names": ("3.2.4",), "unclear_error": ("3.3.1",),
            "unclear_action": ("2.4.6",)})

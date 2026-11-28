@@ -46,7 +46,8 @@ reads every import and fails when research imports the source reader or the expl
 when the explorer imports the source map, when anything but `pipeline.py` picks a real
 tool, or when the dashboard imports more than each stage's records.
 
-Adding iOS driving means one new `Device` adapter. Adding another model provider means one
+iOS is source-count only today: research and the source reader work for iOS, and nothing
+walks an iOS app. Adding iOS driving means one new `Device` adapter. Adding another model provider means one
 new `LLM` adapter. Neither touches research, exploration or the book.
 
 ## The book
@@ -246,13 +247,13 @@ So any part can be lifted into a repository of its own with exactly the parts it
 | Screen reader | `screenreader/` | what is read out on a screen, what is wrong with it, the reading order, a journey walked by ear | `screen`, `llm`, `module` | **yes**, with those |
 | Colours | `colors/` | measured text contrast, colour-vision views, a model's review of one screenshot | `screen`, `llm`, `module` | **yes**, with those |
 | Layout | `layout/` | does a screen still fit with the largest text | `screen`, `llm`, `module` | **yes**, with those |
-| Words | `words/` | reading level, and a model's review of the app's own words | `screen`, `llm`, `module` | **yes**, with those |
+| Words | `words/` | a model's review of the app's own words | `screen`, `llm`, `module` | **yes**, with those |
 | Localization | `localization/` | is a screen properly shown in another language | `screen`, `llm`, `module` | **yes**, with those |
 | Keys | `keys/` | can each step be done with a keyboard or a switch | `screen`, `module` | **yes**, with those |
 | Motion | `motion/` | does a screen move by itself or show messages that vanish | `screen`, `module` | **yes**, with those |
 | Scorecard | `scorecard/` | findings laid against the WCAG 2.2 rules | nothing | **yes**, alone |
 | Module list | `modules.py` | every module, and how one is picked by name | the modules | no: it is the list |
-| Builder | `builder.py` | runs the picked modules: finds or asks for each walk, files results in `results.json` | kernel, `explore`, `module`, `safety`, `scorecard` | no |
+| Builder | `builder.py` | runs the picked modules: finds or asks for each walk, files results in `results.json` | kernel, `explore`, `module`, `scorecard` | no |
 | Lessons | `lessons/` | counted facts from a run, suggested changes for a person | `book`, `llm` | with the kernel and `llm` |
 | Phone | `device/` | reading the screen and touching it (adb today) | `screen`, `errors` | **yes** |
 | Models | `llm/` | one structured answer per request (Claude plan or API) | `errors`, `imaging` | **yes** |
@@ -330,8 +331,23 @@ used for:
 Walks made for modules (`pipeline.walk_for_modules`) run on a scratch copy of the journey
 list under `walks/<walk>/`, with the list fixed (nothing is added) and no free
 exploration; how each journey ended is kept with the run (`walk.json`). Phone settings
-(text size, dark mode, high-contrast text, the app's language) are set through
-`device/conditions.py`, which always puts them back.
+(text size, dark mode, the app's language) are set through `device/conditions.py`, which
+always puts them back. Every walk, ordinary or made for a module, starts from the
+emulator snapshot that is set (`--snapshot`, the app's own in `apps.toml`, or
+`JOURNEY_SNAPSHOT`), so walks are comparable and leave nothing behind.
+
+**Replay.** A walk that sees a journey another way does not work the route out again.
+The builder hands the walker the plain walk of each journey; `pipeline.recipes` turns it
+into a recipe (each move: the screen it was made on, the control, what was typed), and
+the explorer's `Replayer` (`explore/replay.py`) is asked before the model on every
+move. It answers only when the screen in front is the same kind of screen and the
+control can be found again without its words (the matching in `safety/known.py`);
+otherwise the model decides that move, and the replay picks up when the screens match
+again. A replayed move goes to the executor like any other, so the guard checks it; a
+replayed walk ends in "completed" only on a screen of the kind the plain walk ended
+on, and then gets the second look as always. Replay never decides that a journey
+worked; it only gets there without paying for each step. The plain walk itself and the
+walk by ear are never replayed.
 
 A walk in another language gets a stricter guard (`safety/known.py`): the guard goes by
 words and cannot read them there, so only controls the plain walk already pressed may be
@@ -344,7 +360,7 @@ The same rule as everywhere else: code measures and compares, the model only per
   name, an order that goes back up the screen). The model, given only that text, picks a
   stop; code compares the pick with the control the walk used and sets the verdict.
 - Colours, layout, words, localization: code measures or finds what is certain (contrast
-  from pixels, text past the screen's edge, reading level, a placeholder shown raw) and
+  from pixels, text past the screen's edge, a placeholder shown raw) and
   renders the colour-vision views with published matrices. The model looks, reports, and
   says how serious each finding is; code sets the verdict from the measurements and that
   seriousness. What code can only suspect (two overlapping boxes, a text that did not

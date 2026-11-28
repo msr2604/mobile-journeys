@@ -2,8 +2,8 @@
 
 It judges each kind of screen a walk showed, once: measured text contrast, and a model
 looking at the screen as people with other colour vision see it. It can be given the
-plain walk, or a walk made with the phone in dark mode or with high-contrast text
-("colours:dark", "colours:high-contrast"): the judging is the same, the screens differ.
+plain walk, or a walk made with the phone in dark mode ("colours:dark"): the judging is
+the same, the screens differ.
 It also judges one screenshot from anywhere.
 """
 
@@ -90,7 +90,7 @@ COLOURS = Module(
     key="colours", label="Colour and contrast",
     about="Measured text contrast, and each screen as people with other colour vision see it.",
     who="people with low vision or who see colour differently",
-    judge=_judge, judge_shot=_judge_shot, walks=("plain", "dark", "high-contrast"),
+    judge=_judge, judge_shot=_judge_shot, walks=("plain", "dark"),
     rules={"contrast": ("1.4.3",), "text_over_picture": ("1.4.3",),
            "colour_only": ("1.4.1",), "states_look_alike": ("1.4.1",),
            "low_contrast": ("1.4.11",), "vanishes": ("1.4.11",)})

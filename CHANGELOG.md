@@ -20,10 +20,16 @@ First public version, created by Mayuresh Raut.
   out). `journey modules` lists them, `journey build APP --with a,b:variant` runs the ones
   you pick and reuses saved walks, `journey use MODULE --png FILE` runs one on one
   screenshot. The dashboard shows every module's results and writes the build command.
-- Accessibility modules: the journey replayed and walked by ear as a screen-reader user
-  would; keyboard and switch reach; colour and contrast, also in dark mode and with
-  high-contrast text; the largest text; motion and vanishing messages; plain words; and a
-  scorecard against the WCAG 2.2 rules.
+- Accessibility modules: the journey replayed by ear as a screen-reader user would hear
+  it (the default) or walked by ear (opt-in); keyboard and switch reach; colour and
+  contrast, also in dark mode; the largest text; motion and vanishing messages; plain
+  words; and a scorecard against the WCAG 2.2 rules.
+- Every walk can start from an emulator snapshot (`journey snapshot save NAME`,
+  `JOURNEY_SNAPSHOT`), and a walk made for a module follows the plain walk's moves
+  instead of asking the model for each one; every replayed move still passes the guard.
+- `journey score APP --fill` asks the answer key's open questions one at a time.
+- iOS is source-count only: journeys are researched and screens counted from source;
+  walking an app is Android only.
 - Localization module: the journey walked with the app in another language
   (`localization:fr`): untranslated words, translations that do not fit, placeholders
   shown raw, formats, mirroring for right-to-left languages. Such a walk may press only

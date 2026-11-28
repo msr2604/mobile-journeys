@@ -25,7 +25,6 @@ from journey.coverage import Coverage, measure, seen_from_steps
 from journey.device import AndroidDevice
 from journey.device.conditions import (
     DARK,
-    HIGH_CONTRAST,
     LARGE_TEXT,
     Condition,
     applied,
@@ -35,8 +34,11 @@ from journey.errors import ConfigError, DeviceError, JourneyError
 from journey.explore import (
     Explorer,
     ExploreResult,
+    Recorded,
     Recorder,
+    Replayer,
     RunRecord,
+    Script,
     Verifier,
     read_steps,
 )
@@ -44,12 +46,12 @@ from journey.explore import prompts as explore_prompts
 from journey.lessons import Lesson, LessonBook, collect, reflect
 from journey.live import app_state
 from journey.llm import LLM, AnthropicAPILLM, ClaudeCodeLLM
-from journey.module import PLAIN, Tools
+from journey.module import PLAIN, Tools, Walked
 from journey.report import write_report
 from journey.research import Researcher, ResearchResult
 from journey.research.sources import SourceChecker
 from journey.safety import Guard
-from journey.safety.known import KnownPresses
+from journey.safety.known import KnownPresses, known_controls
 from journey.source import SourceMap, analyze, commit_of, ensure_checkout
 from journey.stopping import QuietWindow
 from journey.workspace import AppSpace, Workspace
@@ -77,6 +79,11 @@ class Context:
 
     def llm(self, effort: str = "") -> LLM:
         return make_llm(self.settings, effort)
+
+    def snapshot(self, named: str = "") -> str:
+        """The emulator snapshot a walk starts from: the one named on the command line,
+        else this app's own, else the one in the settings ("" when none is set)."""
+        return named or self.app.snapshot or self.settings.snapshot
 
     def stop_requested(self) -> bool:
         return (self.space.root / "stop").exists()
@@ -127,6 +134,7 @@ def explore(ctx: Context, serial: str = "", snapshot: str = "", rewalk: bool = F
             book.reset_walks("journey", everything=True)
         package = ctx.app.package(ctx.platform)
         phone = device or AndroidDevice(serial=serial)
+        snapshot = ctx.snapshot(snapshot)
         if snapshot:
             log.info("loading emulator snapshot %s", snapshot)
             phone.load_snapshot(snapshot)
@@ -165,8 +173,7 @@ def explore(ctx: Context, serial: str = "", snapshot: str = "", rewalk: bool = F
 # The phone settings a walk can be made under, by the walk's name. A walk named
 # "language=fr" sets the app's language. A walk no setting is named for ("by-ear",
 # "motion") is one a module brings its own equipment to: a way of perceiving, or a probe.
-SETTINGS: dict[str, Condition] = {"large-text": LARGE_TEXT, "dark": DARK,
-                                  "high-contrast": HIGH_CONTRAST}
+SETTINGS: dict[str, Condition] = {"large-text": LARGE_TEXT, "dark": DARK}
 LANGUAGE = "language="
 NO_IDS = ("this app's screens have no ids to tell controls apart by, so a walk in another language "
           "cannot be kept safe (the guard cannot read the words); judge single screenshots "
@@ -175,20 +182,23 @@ NO_IDS = ("this app's screens have no ids to tell controls apart by, so a walk i
 
 def build(ctx: Context, picked: Sequence[modules.Pick], journey_ids: Sequence[str] = (),
           serial: str = "", rewalk: bool = False, walk: bool = True, llm: LLM | None = None,
-          device: AndroidDevice | None = None,
+          device: AndroidDevice | None = None, snapshot: str = "",
           say: Callable[[str], None] = lambda line: None) -> dict[str, Any]:
     """Run the picked modules on the named journeys (default: every completed journey).
 
     A module judges what a walk saved. Walks that are missing are made first, on the
     phone (`walk=False`: never; modules whose walk is missing say "not checked"). `rewalk`
-    makes every needed walk again. Only `results.json` and the scratch walks are written;
-    the journey list and its runs are not touched."""
+    makes every needed walk again. Every walk starts from the emulator snapshot that is
+    set (`snapshot`, the app's own, or the setting), and a walk under a setting follows
+    the plain walk's moves where it can. Only `results.json` and the scratch walks are
+    written; the journey list and its runs are not touched."""
     book = read_book(ctx.space)
     if book is None:
         raise ConfigError(f"no journeys yet: run `journey research {ctx.app.id}` first")
 
-    def walker(kind: str, ids: Sequence[str], known: frozenset[str]) -> Mapping[str, str]:
-        return walk_for_modules(ctx, kind, ids, known, serial, llm, device)
+    def walker(kind: str, ids: Sequence[str], plain: Mapping[str, Walked]
+               ) -> Mapping[str, str]:
+        return walk_for_modules(ctx, kind, ids, plain, serial, llm, device, snapshot)
 
     tools = Tools(llm or ctx.llm(ctx.settings.access_effort))
     return builder.build(ctx.space, book, picked, modules.rules(), tools, journey_ids,
@@ -196,22 +206,27 @@ def build(ctx: Context, picked: Sequence[modules.Pick], journey_ids: Sequence[st
 
 
 def walk_for_modules(ctx: Context, kind: str, journey_ids: Sequence[str],
-                     known: frozenset[str] = frozenset(), serial: str = "",
-                     llm: LLM | None = None,
-                     device: AndroidDevice | None = None) -> dict[str, str]:
+                     plain: Mapping[str, Walked] | None = None, serial: str = "",
+                     llm: LLM | None = None, device: AndroidDevice | None = None,
+                     snapshot: str = "") -> dict[str, str]:
     """Walk journeys again, the way `kind` names, and save the walk for modules to judge.
 
-    `kind`: "plain"; a phone setting ("large-text", "dark", "high-contrast": the phone is
-    set that way for the walk and put back afterwards); "language=fr" (the app is set to
-    that language and put back; `known` is then the only controls that may be pressed);
-    or a walk a module brings equipment to ("by-ear": the agent gets only what a screen
-    reader says; "motion": each new screen is watched).
+    `kind`: "plain"; a phone setting ("large-text", "dark": the phone is set that way for
+    the walk and put back afterwards); "language=fr" (the app is set to that language and
+    put back); or a walk a module brings equipment to ("by-ear": the agent gets only what
+    a screen reader says; "motion": each new screen is watched).
 
-    The walk runs on a scratch copy of the journey list in its own folder, so the real
-    list, its statuses and its runs are not touched. Returns, for each journey that was
-    not walked, why."""
+    `plain`: the plain walk of each journey, where one is saved. A walk that sees the
+    journey another way follows its moves instead of asking the model for each one
+    (journey.explore.replay); the model decides only where the screen no longer matches.
+    Not so for the plain walk itself, nor for a walk the agent must find its own way
+    through (by ear). In another language, only what the plain walk pressed may be pressed.
+
+    The walk starts from the emulator snapshot that is set, and runs on a scratch copy of
+    the journey list in its own folder, so the real list, its statuses and its runs are
+    not touched. Returns, for each journey that was not walked, why."""
     if ctx.platform is not Platform.ANDROID:
-        raise ConfigError("walks drive Android today")
+        raise ConfigError("walks drive Android today; iOS is counted from source only")
     owners = [m for m in modules.ALL if m.walk == kind and (m.view or m.probe)]
     if kind != PLAIN and kind not in SETTINGS and not kind.startswith(LANGUAGE) and not owners:
         raise ConfigError(f"unknown walk {kind!r}; known: plain, {', '.join(SETTINGS)}, "
@@ -221,18 +236,42 @@ def walk_for_modules(ctx: Context, kind: str, journey_ids: Sequence[str],
     if main is None:
         raise ConfigError(f"no journeys yet: run `journey research {ctx.app.id}` first")
     chosen = builder.journeys_of(main, journey_ids)
+    plain = plain or {}
+    known = known_controls(
+        (step.screen, step.target) for walked in plain.values() for step in walked.steps
+        if step.done and step.screen is not None and step.kind in PRESSES)
     if kind.startswith(LANGUAGE) and not known:
         return {j["id"]: NO_IDS for j in chosen}
     ctx.clear_stop()
     with BookStore(ctx.space) as real:           # one walk at a time on this app's phone:
         real.open(ctx.app.id, ctx.platform.value)    # an ordinary run holds the same lock
-        _walk(ctx, kind, chosen, main, known, serial, llm, device)
+        _walk(ctx, kind, chosen, main, plain, known, serial, llm, device,
+              ctx.snapshot(snapshot))
     return {}
 
 
+PRESSES = ("tap", "long_press", "type")
+
+
+def recipes(plain: Mapping[str, Walked]) -> dict[str, Script]:
+    """Each journey's plain walk as a recipe a later walk can follow. Only a walk that got
+    to the journey's end is one: a walk that was blocked has no route to follow."""
+    scripts = {}
+    for journey_id, walked in plain.items():
+        last = walked.steps[-1] if walked.steps else None
+        if walked.ended != "completed" or last is None or last.screen is None:
+            continue
+        moves = tuple(Recorded(screen=s.screen, name=s.name, kind=s.kind, target=s.target,
+                               text=s.text, submit=s.submit, direction=s.direction)
+                      for s in walked.steps if s.done and s.kind and s.screen is not None)
+        scripts[journey_id] = Script(moves=moves, end=last.screen, end_name=last.name,
+                                     outcome=walked.outcome)
+    return scripts
+
+
 def _walk(ctx: Context, kind: str, chosen: list[dict[str, Any]], main: dict[str, Any],
-          known: frozenset[str], serial: str, llm: LLM | None,
-          device: AndroidDevice | None) -> None:
+          plain: Mapping[str, Walked], known: frozenset[str], serial: str, llm: LLM | None,
+          device: AndroidDevice | None, snapshot: str) -> None:
     scratch = ctx.space.walk(kind)
     scratch.root.mkdir(parents=True, exist_ok=True)
     reset = {"status": "proposed", "shots": [], "run_id": "", "outcome": "", "check": "",
@@ -242,6 +281,9 @@ def _walk(ctx: Context, kind: str, chosen: list[dict[str, Any]], main: dict[str,
     scratch.events.unlink(missing_ok=True)
     package = ctx.app.package(ctx.platform)
     phone = device or AndroidDevice(serial=serial)
+    if snapshot:
+        log.info("loading emulator snapshot %s", snapshot)
+        phone.load_snapshot(snapshot)
     if not phone.installed(package):
         raise ConfigError(f"{package} is not installed on {phone.serial}")
     try:
@@ -251,20 +293,23 @@ def _walk(ctx: Context, kind: str, chosen: list[dict[str, Any]], main: dict[str,
         raise ConfigError(str(err)) from err
     owners = [m for m in modules.ALL if m.walk == kind]
     view = next((m.view for m in owners if m.view is not None), None)
+    # the plain walk is the route itself, and a walk with its own way of perceiving (by
+    # ear) is about finding the way: neither follows a recipe
+    replayer = Replayer(recipes(plain)) if kind != PLAIN and view is None else None
     run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     with BookStore(scratch) as store:
         book = store.open(ctx.app.id, ctx.platform.value)
         record = RunRecord(run_id=run_id, app=ctx.app.id, platform=ctx.platform.value,
                            model=ctx.settings.model, effort=ctx.settings.explore_effort,
                            prompt_version=explore_prompts.VERSION, device=phone.serial,
-                           app_version=phone.app_version(package),
+                           app_version=phone.app_version(package), snapshot=snapshot,
                            extra={"walk": kind})
         explorer = Explorer(
             llm=llm or ctx.llm(ctx.settings.explore_effort), device=phone,
             verifier=Verifier(llm or ctx.llm()),
             # in another language the guard cannot read the words: only known controls
-            guard=(KnownPresses(package, known) if kind.startswith(LANGUAGE)
-                   else Guard(package)),
+            guard=(KnownPresses(package, known, restorable=bool(snapshot))
+                   if kind.startswith(LANGUAGE) else Guard(package, restorable=bool(snapshot))),
             book=book, recorder=Recorder(scratch.run(run_id)),
             quiet=QuietWindow(ctx.settings.quiet_seconds),
             app=ctx.app, platform=ctx.platform, record=record,
@@ -272,7 +317,7 @@ def _walk(ctx: Context, kind: str, chosen: list[dict[str, Any]], main: dict[str,
             max_free_moves=0,                        # only the named journeys, no looking around
             should_stop=ctx.stop_requested, settle_seconds=ctx.settings.settle_seconds,
             view=view, probes=tuple(m.probe for m in owners if m.probe is not None),
-            fixed_list=True)                         # and nothing is added to the list
+            fixed_list=True, replayer=replayer)      # and nothing is added to the list
         try:
             if condition is not None:
                 with applied(phone, condition):      # the phone is put back whatever happens
@@ -281,7 +326,28 @@ def _walk(ctx: Context, kind: str, chosen: list[dict[str, Any]], main: dict[str,
                 explorer.run()
         finally:
             phone.close()
+            if replayer is not None:
+                record.extra["replayed_moves"] = replayer.replayed
+                Recorder(scratch.run(run_id)).save_run(record)
             builder.save_walk(scratch.run(run_id), read_book(scratch) or {"journeys": []})
+
+
+def save_snapshot(name: str, serial: str = "", device: AndroidDevice | None = None) -> None:
+    """Save the emulator as it is now, for walks to start from."""
+    phone = device or AndroidDevice(serial=serial)
+    try:
+        phone.save_snapshot(name)
+    finally:
+        phone.close()
+
+
+def snapshots(serial: str = "", device: AndroidDevice | None = None) -> list[str]:
+    """The emulator's saved snapshots."""
+    phone = device or AndroidDevice(serial=serial)
+    try:
+        return phone.snapshots()
+    finally:
+        phone.close()
 
 
 def lessons(ctx: Context, run_id: str = "", llm: LLM | None = None) -> list[Lesson]:

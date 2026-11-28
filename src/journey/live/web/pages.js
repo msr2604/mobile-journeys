@@ -60,7 +60,8 @@ export function builderPanel(state, ui, journeyId) {
     `<span><b>${esc(c.label)}</b>` +
     (c.value ? ` <input type="text" class="pickvalue" data-pickvalue size="6" value="${esc(value || DEFAULT_VALUE)}" aria-label="${esc(c.walk)} code">` : "") +
     `<br><small>${esc(c.module.about)} For ${esc(c.module.who)}.` +
-    ` Walk: ${esc(c.walk)}${c.module.uses_model ? "" : " · judged in code"}</small></span></label>`).join("");
+    ` Walk: ${esc(c.walk)}${c.module.uses_model ? "" : " · judged in code"}` +
+    `${c.module.opt_in ? " · opt-in: runs only when named" : ""}</small></span></label>`).join("");
   const command = buildCommand(state, picks, value, journeyId);
   return `<div class="builder" data-journey="${esc(journeyId || "")}"><div class="picks">${rows}</div>` +
     `<p class="fine">Tick what you want, then run this in a terminal. A walk that is already saved is reused; ` +

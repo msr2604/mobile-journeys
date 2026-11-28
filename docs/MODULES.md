@@ -30,6 +30,7 @@ Module(
     walks=("plain", "dark"),       # the walks it can judge: colours:dark
     reference=False,               # also wants the plain walk of the same journey
     uses_model=True,               # judging calls a model
+    opt_in=False,                  # True: runs only when named, never by default or in "all"
     view=None, probe=None,         # equipment for a walk of its own (see Walks)
     rules={"contrast": ("1.4.3",)},  # WCAG 2.2 rules each kind of finding bears on
 )
@@ -68,8 +69,9 @@ Three rules keep modules independent, and tests hold them
 | `screen` | its elements (`Observation`), as a screen reader gets them; `None` if not saved |
 | `picture` | a function that reads its screenshot (PNG bytes); `None` if there is none |
 | `kind`, `target`, `action` | what was done (`tap`, `type`, `scroll`...), on which element, in words |
+| `text`, `submit`, `direction` | what was typed, whether Enter followed, which way a scroll went |
 | `done` | the move reached the phone |
-| `settled` | the screen had come to rest when it was read |
+| `replayed` | the move followed the plain walk's recipe instead of being decided by the model |
 | `probed` | what the walk's probes found on this kind of screen |
 
 **One screenshot** (`Shot`): `png`, optionally `screen` (its elements), a `name`, and
@@ -115,9 +117,18 @@ A module judges what a walk saved. The walk is named by a string:
 | Walk | How it is made |
 |---|---|
 | `plain` | by sight, phone as it is. The ordinary run that walked the journey is used when it saved its screens |
-| `large-text`, `dark`, `high-contrast` | the phone is set that way for the walk, and put back |
+| `large-text`, `dark` | the phone is set that way for the walk, and put back |
 | `language=CODE` | the app is set to that language for the walk, and put back |
 | `by-ear`, `motion` | a module brings equipment: a way of perceiving, or a probe |
+
+Every walk starts from the emulator snapshot that is set. A walk other than `plain` is
+made after the plain walk of the same journey and follows its moves where the screens
+still match (`explore/replay.py`); the model decides only the moves that do not. A walk
+with a `view` of its own (by ear) is never replayed. A module does not have to care: a
+replayed step looks like any other, and says so in `Step.replayed`.
+
+Which modules run when nothing is named: those whose `walk` is `plain` and that are not
+`opt_in`. `all` adds every other walk of every module that is not `opt_in`.
 
 A module names its usual walk (`walk`) and every walk it can judge (`walks`). A name
 ending in `=` takes a value from the pick: `walks=("language=",)` and the pick
@@ -144,7 +155,8 @@ A new phone setting (a new kind of walk) is added in `device/conditions.py` and 
 2. Lists the walks the picks need (the plain walk first; modules with `reference=True`
    get it too).
 3. For each walk and journey, finds the newest saved walk. If none is usable and a phone
-   may be used, it asks for the walk to be made.
+   may be used, it asks for the walk to be made, the plain walk first, and hands the
+   walker the plain walks so the new walk can follow them.
 4. Hands each picked module its `Walked` and files the `Result` in `results.json` under
    the pick's name (`colours`, `colours:dark`, `localization:fr`).
 5. Rebuilds the scorecard from every filed finding and every module's `rules`.

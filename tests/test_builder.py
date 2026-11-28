@@ -99,15 +99,14 @@ def test_a_saved_screen_comes_back_as_it_was(tmp_path: Path) -> None:
 def test_only_the_picked_modules_run_for_each_journey_and_are_kept(tmp_path: Path) -> None:
     space, _ = app_with_run(tmp_path)
     said: list[str] = []
-    results = run_modules(space, "reader,keys,words,colours,motion:plain", say=said.append)
+    results = run_modules(space, "reader,keys,words,colours", say=said.append)
     assert set(results["journeys"]["search"]["results"]) == {
-        "reader", "keys", "words", "colours", "motion:plain"}       # and nothing else
+        "reader", "keys", "words", "colours"}                       # and nothing else
     # it can be done by ear, and the screen has a button with no name on the way: a look
     assert of(results, "search", "reader")["verdict"] == "check"
     assert of(results, "menu", "reader")["verdict"] == "fails"      # the button it needs
     assert of(results, "search", "keys")["verdict"] == "passes"
     assert of(results, "menu", "keys")["verdict"] == "fails"        # and cannot take focus
-    assert of(results, "search", "motion:plain")["verdict"] == "passes"
     assert of(results, "search", "words")["verdict"] == "passes"
     assert of(results, "search", "colours")["facts"]["screens"] == 2
     reader = of(results, "search", "reader")
@@ -151,26 +150,28 @@ def test_running_one_module_on_one_journey_keeps_everything_else(tmp_path: Path)
 
 def test_a_run_from_before_screens_were_saved_says_what_to_do(tmp_path: Path) -> None:
     space, _ = app_with_run(tmp_path, trees=False)
-    results = run_modules(space, "reader,keys,words,motion:plain,colours", model())
-    for pick in ("reader", "keys", "words", "motion:plain"):
+    results = run_modules(space, "reader,keys,words,colours", model())
+    for pick in ("reader", "keys", "words"):
         found = of(results, "search", pick)
         assert found["verdict"] == "not checked", pick
         assert "walk the journey again" in found["summary"]
     assert of(results, "search", "colours")["facts"]["screens"] == 2   # pictures still work
 
 
-def test_a_screen_still_changing_after_the_wait_is_a_hint_not_a_failure(tmp_path: Path) -> None:
-    """A slow page does that too: without a watch it is a reason to look, no more."""
+def test_motion_is_judged_from_its_own_watched_walk_only(tmp_path: Path) -> None:
+    """A plain walk's "still changing when the wait ran out" is no evidence: a slow page
+    does that too. Without its own walk the motion module says nothing."""
     space, run = app_with_run(tmp_path)
     steps = read_steps(run)
     steps[0]["settled"] = False
     run.steps.write_text("\n".join(json.dumps(s) for s in steps) + "\n")
-    results = run_modules(space, "motion:plain", model())
-    found = of(results, "search", "motion:plain")
-    assert found["verdict"] == "check"
-    assert found["findings"][0]["where"] == "Home"
-    rows = {r["id"]: r["status"] for r in results["scorecard"]["rows"]}
-    assert rows["2.2.2"] == "no problem found"               # no rule is failed on a hint
+    found = of(run_modules(space, "motion", model()), "search", "motion")
+    assert found["verdict"] == "not checked"
+    assert found["findings"] == []
+    with pytest.raises(ConfigError, match="cannot judge a 'plain' walk"):
+        modules.picks("motion:plain")
+    with pytest.raises(ConfigError, match="cannot judge a 'high-contrast' walk"):
+        modules.picks("colours:high-contrast")
 
 
 def test_a_kind_of_screen_is_reviewed_once_however_many_journeys_show_it(tmp_path: Path) -> None:
@@ -206,9 +207,11 @@ def test_the_builder_runs_any_module_it_is_handed(tmp_path: Path) -> None:
                                reference=True, walk="upside-down", walks=("upside-down",)),
                         "upside-down")
     asked: list[tuple[str, list[str]]] = []
+    handed: list[list[str]] = []
 
-    def walker(walk: str, ids: Any, known: frozenset[str]) -> dict[str, str]:
+    def walker(walk: str, ids: Any, plain: Any) -> dict[str, str]:
         asked.append((walk, list(ids)))
+        handed.append(sorted(plain))
         if walk == "upside-down":                            # "make" it: copy the plain run
             scratch = space.walk(walk)
             run = scratch.run("run-9")
@@ -224,6 +227,7 @@ def test_the_builder_runs_any_module_it_is_handed(tmp_path: Path) -> None:
 
     results = builder.build(space, BOOK, [mine], RULES, Tools(None), walker=walker)
     assert asked == [("upside-down", ["search", "menu"])]    # the plain walk was already saved
+    assert handed == [["menu", "search"]]                    # and is handed to the walker
     assert of(results, "search", "mine")["summary"] == "2 steps on the upside-down walk"
     assert of(results, "search", "mine")["run"] == "run-9"
     search = next(w for w in given if w.id == "search")
@@ -471,13 +475,7 @@ def test_a_walk_in_another_language_presses_only_what_the_plain_walk_pressed(
     told = [r for r in seen if "set to the language" in r.prompt]
     assert told
     assert all('"fr"' in r.prompt for r in told)
-    # the plain walk tapped Search; a model that goes for Settings in French is refused
-    strict = phone()
-    pipeline.build(ctx, modules.picks("localization:de"), llm=walker(seen := [], element=1),
-                   device=strict)
-    assert strict.history == ["home"]                        # Settings was never opened
-    assert any("only controls that the plain walk already pressed" in r.prompt for r in seen)
-    assert strict.language == ""                             # and the language was put back
+    assert device.language == ""                             # and the language was put back
 
 
 def test_an_app_with_no_ids_is_not_walked_in_another_language(tmp_path: Path) -> None:

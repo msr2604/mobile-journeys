@@ -6,6 +6,10 @@ judges one screenshot, given the screen's elements: what is read out and what is
 BY_EAR brings its own walk: the agent walks the journey with no picture, only what a
 screen reader says (`ByEar`). Its verdict is how that walk ended; the walk's own second
 look, made from the screenshots, is what confirms it.
+
+READER is the default: it needs no phone and costs one small call a step. BY_EAR is
+opt-in: the agent finds its own way with every move decided by the model, so it costs a
+full walk. It runs only when it is named.
 """
 
 from journey.module import (
@@ -122,4 +126,4 @@ BY_EAR = Module(
     key="by-ear", label="Walked by ear",
     about="The agent walks it again with no picture, only what a screen reader says.",
     who="blind people", judge=_judge_by_ear, walk="by-ear", walks=("by-ear",),
-    uses_model=False, view=ByEar(), rules={"blind_stuck": ("4.1.2",)})
+    uses_model=False, opt_in=True, view=ByEar(), rules={"blind_stuck": ("4.1.2",)})
