@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=69"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,7 +7,8 @@ name = "appjourney"
 dynamic = ["version"]
 description = "Finds the user journeys of a mobile app from public information, then walks them in the real app with an AI agent and records what it saw."
 readme = "README.md"
-license = { file = "LICENSE" }
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]     # the credit travels with every copy
 authors = [{ name = "Mayuresh Raut" }]
 maintainers = [{ name = "Mayuresh Raut" }]
 requires-python = ">=3.12"
@@ -17,7 +18,6 @@ classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",
     "Intended Audience :: Science/Research",
-    "License :: OSI Approved :: Apache Software License",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
@@ -42,9 +42,6 @@ Changelog = "https://github.com/msr2604/journey/blob/main/CHANGELOG.md"
 
 [project.scripts]
 journey = "journey.cli:main"
-
-[tool.setuptools]
-license-files = ["LICENSE", "NOTICE"]     # the credit travels with every copy
 
 [tool.setuptools.packages.find]
 where = ["src"]
