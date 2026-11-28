@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from journey.cli import main
-from journey.score import init_key, read_key, score
+from journey.score import init_key, read_key, score, second_looks
 
 
 def book(*journeys: tuple[str, str]) -> dict[str, Any]:
@@ -83,3 +83,14 @@ def test_the_command_writes_the_key_then_scores_it(tmp_path: Path, capsys: Any,
     assert main(["score", "wikipedia", "--json"]) == 0
     printed = capsys.readouterr().out
     assert json.loads(printed[printed.index("{"):])["precision"] == 0.8
+
+
+def test_the_second_look_is_judged_by_its_own_decision_even_when_a_person_overruled_it() -> None:
+    """A person marked the journey completed; the check had said "not shown"."""
+    events = [{"actor": "verifier", "kind": "status", "journey_id": "search",
+               "data": {"status": "unverified", "check": True}},
+              {"actor": "person", "kind": "status", "journey_id": "search",
+               "data": {"status": "completed", "check": True}}]
+    key = {"journeys": {"search": {"name": "Search", "real": True, "shown": True}}}
+    s = score(key, BOOK, second_looks(events))
+    assert (s.checks, s.agreed, s.shown_but_rejected) == (1, 0, 1)

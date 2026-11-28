@@ -154,7 +154,10 @@ Three habits keep the walk honest:
   row earn it a nudge to change course.
 - **"Completed" is a claim** (`explore/verifier.py`). A separate call sees only the journey
   and the last screenshots, not the agent's reasoning, and decides whether the result is
-  really shown. Unconfirmed, the journey is "unverified". The check runs beside the walk
+  really shown, judged as the person who wanted the journey would: the main result counts,
+  any one part of an "or" goal is enough, and an action the app visibly accepted counts
+  even if it finishes out of sight. Unconfirmed, the journey is "unverified". A person can
+  overrule it; `journey score` still judges the check by its own decision. The check runs beside the walk
   (`explore/second_look.py`): the explorer starts the next journey at once, and the run
   ends only when every check has come back.
 - **Every stop has a reason.** A walk that does not finish records what stopped it: sign-in,

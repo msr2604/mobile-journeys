@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from journey import __version__, pipeline, score
-from journey.book import read_book
+from journey.book import read_book, read_events
 from journey.catalog import Platform, all_apps, find_app
 from journey.config import Settings, load_settings
 from journey.doctor import run_checks
@@ -182,7 +182,8 @@ def _score(ctx: pipeline.Context, args: argparse.Namespace) -> None:
     if key is None:
         raise JourneyError(f"no answer key yet: `journey score {ctx.app.id} --init`, then "
                            f"fill in {path}")
-    result = score.score(key, book)
+    events = read_events(ctx.space, limit=1_000_000)
+    result = score.score(key, book, score.second_looks(events))
     print(json.dumps(result.to_dict(), indent=2) if args.json else
           "\n".join(score.lines(result)))
 

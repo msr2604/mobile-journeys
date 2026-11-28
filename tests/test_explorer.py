@@ -9,10 +9,10 @@ from typing import Any
 import pytest
 
 from fakes import FakeClock, FakeLLM, FakePhone, FakeScreen, el, failing
-from journey.book import Book, BookStore, JourneyOp, Origin, Status
+from journey.book import Book, BookStore, Journey, JourneyOp, Origin, Status
 from journey.catalog import Platform, find_app
 from journey.errors import PlanLimitError
-from journey.explore import Explorer, Recorder, RunRecord, Verifier, read_steps
+from journey.explore import Explorer, Recorder, RunRecord, Verifier, prompts, read_steps
 from journey.explore.executor import Executor
 from journey.explore.prompts import SYSTEM
 from journey.explore.turn import Action, ActionType
@@ -557,3 +557,15 @@ def test_the_second_look_runs_beside_the_walk_and_the_run_waits_for_it(tmp_path:
     late = (meta.get("extra") or {}).get("late_cost_usd", 0)
     total = sum(s["cost_usd"] for s in steps) + late
     assert total == pytest.approx(0.01 * len(llm.requests))  # no check's cost is lost
+
+
+def test_the_second_look_judges_the_main_result_as_the_user_would() -> None:
+    """Three walks a person judged complete were rejected for not showing every word of a
+    compound goal; the check is told what counts."""
+    text = " ".join(prompts.VERIFY_SYSTEM.split())
+    assert '"or" means any one of the parts is enough' in text
+    assert "An action the app visibly accepted counts as done" in text
+    assert "earlier step" in text                              # stopping early still fails
+    journey = Journey(id="g", name="Gallery", goal="See and save pictures", steps=(),
+                      importance=0.5, origin=Origin.RESEARCH)
+    assert "not written" in prompts.verify_prompt(journey, ["full-screen image"])

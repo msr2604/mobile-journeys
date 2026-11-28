@@ -98,9 +98,23 @@ def read_key(path: Path) -> dict[str, Any] | None:
     return data
 
 
-def score(key: dict[str, Any], book: dict[str, Any]) -> Score:
-    """Count `book` against `key`."""
+def second_looks(events: list[dict[str, Any]]) -> dict[str, bool]:
+    """What the second look itself last decided for each journey (True: confirmed), from
+    the change log. A person may have overruled it since; the score judges the check."""
+    decided: dict[str, bool] = {}
+    for e in events:
+        data = e.get("data") or {}
+        if e.get("actor") == "verifier" and e.get("kind") == "status" and data.get("check"):
+            decided[str(e.get("journey_id"))] = data.get("status") == "completed"
+    return decided
+
+
+def score(key: dict[str, Any], book: dict[str, Any],
+          checks: dict[str, bool] | None = None) -> Score:
+    """Count `book` against `key`. `checks`: the second look's own decisions (see
+    `second_looks`); without them the journey's status stands for the decision."""
     statuses = {j["id"]: j.get("status", "") for j in book.get("journeys", [])}
+    checks = checks or {}
     result = Score()
     for journey_id, entry in key.get("journeys", {}).items():
         status = statuses.get(journey_id, entry.get("status", ""))
@@ -120,7 +134,7 @@ def score(key: dict[str, Any], book: dict[str, Any]) -> Score:
         if shown is None:
             result.to_judge += 1
             continue
-        confirmed = status == "completed"            # what the second look decided
+        confirmed = checks.get(journey_id, status == "completed")   # the check's decision
         result.checks += 1
         if bool(shown) == confirmed:
             result.agreed += 1

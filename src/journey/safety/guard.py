@@ -15,6 +15,9 @@ What it enforces (the words are in journey.safety.rules):
   out side by side (a carousel, a pager) only scrolls them and is allowed
 - "Submit" only where it sends nothing: never on a screen with a text field or with words
   of a form that reaches people or the company (report, feedback, review, message...)
+- the words a screen is judged by (its question, whether it is a form) are its plain text:
+  headings, questions, messages. The text of things one can pick (a topic chip, a quiz
+  card, a list row) is content: a topic called "Publishing" does not make "Next" publish
 - a tap is judged by the control under the point *and* the control that receives the click,
   so tapping a button's icon or a row's switch is the same as tapping the button or row
 - when the screen's elements cannot be read at all, nothing is tapped: the guard fails
@@ -36,6 +39,7 @@ from journey.screen import Element, Observation
 TOP_EDGE_SHARE = 0.035       # of the screen height: where the system's status bar lives
 SHORT_SWIPE_PX = 30
 TIGHT_WRAP = 4               # a wrapper up to this many times the control's area is part of it
+OPTION_SHARE = 0.5           # a pickable thing smaller than this share of the screen is an option
 QUESTION_ABOVE = 0.40        # a yes-button's question is read from this share of the screen
 QUESTION_BELOW = 0.05        # above it, and a little below
 QUESTION_MAX = 800
@@ -217,12 +221,30 @@ def _words_of_id(resource_id: str) -> str:
 
 
 def is_form(obs: Observation) -> bool:
-    """The screen collects something to send: a text field, or the words of a form that
-    reaches people or the company."""
+    """The screen collects something to send: a text field, or the plain words of a form
+    that reaches people or the company (not the content of the things on it)."""
     if any(e.editable for e in obs.elements):
         return True
-    return any(rules.FORM_WORDS_RX.search(text) for e in obs.elements
+    return any(rules.FORM_WORDS_RX.search(text) for e in plain_text(obs)
                for text in (e.text, e.desc) if text)
+
+
+def plain_text(obs: Observation, elements: list[Element] | None = None,
+               nested: bool = True) -> list[Element]:
+    """The elements that are plain text: not something one can pick, and (with `nested`)
+    not inside one.
+
+    A question, a heading or a dialog's message is plain text. The label of a topic chip,
+    a quiz card or a row in a list is content: what it says is not what the screen asks.
+    In a dialog, text is never skipped for sitting inside something tappable (a dialog's
+    own frame may be), so a warning in it is always read."""
+    screen = max(1, obs.size[0] * obs.size[1])
+    options = [e for e in obs.elements
+               if (e.clickable or e.long_clickable or e.checkable or e.in_list)
+               and e.area < OPTION_SHARE * screen]
+    return [e for e in (obs.elements if elements is None else elements)
+            if not (e.clickable or e.long_clickable or e.checkable or e.in_list)
+            and not (nested and any(o is not e and o.contains(*e.center) for o in options))]
 
 
 def side_by_side(obs: Observation, item: Element) -> bool:
@@ -257,6 +279,7 @@ def question_near(obs: Observation, button: Element) -> str:
     mine = [e for e in obs.elements if e.package == button.package and e.area > 0]
     is_dialog = any(e.resource_id.rsplit(":id/", maxsplit=1)[-1] in rules.DIALOG_IDS
                     for e in mine)
-    parts = [t for e in mine if is_dialog or top <= e.center[1] <= bottom
+    parts = [t for e in plain_text(obs, mine, nested=not is_dialog)
+             if is_dialog or top <= e.center[1] <= bottom
              for t in (e.text, e.desc) if t]
     return " ".join(parts)[:QUESTION_MAX]

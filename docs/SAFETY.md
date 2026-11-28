@@ -30,6 +30,7 @@ that keep it harmless, and where each one is enforced.
 | The user's data | "delete", "clear", "reset" only in a run started from an emulator snapshot, where the next run gets the data back. Deleting the account: never |
 | Typing | 1 to 80 plain characters; no addresses, links or long numbers; never a password field; Enter only in a search field |
 | Gestures | never a swipe from the top edge (the system's notification panel, on Android and iOS); near the top, taps only on the app's own controls, never the status bar; never a sideways swipe on a list row (swipe-to-delete); a sideways swipe on items side by side (a carousel) only scrolls them and is allowed |
+| What a screen asks | read from its plain text (headings, questions, dialog messages), never from the content of things one picks: a topic called "Publishing" or a quiz card about a treaty "signed" does not make "Next" or "Submit" risky; a dialog's text is always read |
 | Coordinates | a tap by x,y is checked against the control under the point and its wrappers, so it cannot get around a label rule |
 | A changed screen | the screen is read again right before every tap and every typed text; if what is under the finger is not what the model saw (a permission dialog or an offer appeared meanwhile), nothing is pressed |
 | An unreadable screen | when the screen's elements cannot be read at all, nothing is tapped: the guard fails closed |

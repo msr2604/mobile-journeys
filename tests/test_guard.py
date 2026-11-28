@@ -294,3 +294,58 @@ def test_buttons_inside_a_row_do_not_turn_the_row_into_a_carousel() -> None:
                   row(1, "Save", (800, 420, 900, 540)), row(2, "Share", (920, 420, 1040, 540)),
                   row(3, "Mars", (0, 560, 1080, 720)))
     assert not Guard(APP).check_swipe(rows, 850, 480, 100, 480).ok
+
+
+def test_a_topic_called_publishing_does_not_make_next_publish() -> None:
+    """Choosing interests: the chips are options one picks, not the question asked."""
+    chips = [el(i, label, cls="android.widget.CheckBox", checkable=True,
+                bounds=(60 + 330 * (i % 3), 900 + 140 * (i // 3), 360 + 330 * (i % 3),
+                        1020 + 140 * (i // 3)))
+             for i, label in enumerate(["Architecture", "Art", "Books and publishing",
+                                        "Comics and anime", "Music", "Science"])]
+    picker = screen(FULL_PAGE,
+                    el(6, "What are you interested in?", clickable=False,
+                       bounds=(60, 700, 1020, 800)),
+                    *chips, el(7, "Next", bounds=(820, 2100, 1020, 2220)))
+    assert tap(Guard(APP), picker, len(picker.elements) - 1)[0]
+
+
+def test_the_words_on_a_quiz_card_do_not_make_its_screen_a_form() -> None:
+    """The card's text sits in its own text element inside the card one picks."""
+    card = el(0, "", bounds=(60, 600, 1020, 1000), selected=True)
+    words = el(1, "The Treaty of Hopewell is signed", clickable=False,
+               bounds=(100, 700, 980, 800))
+    other = el(2, "", bounds=(60, 1050, 1020, 1450))
+    other_words = el(3, "The Times prints on a steam press", clickable=False,
+                     bounds=(100, 1150, 980, 1250))
+    quiz = screen(FULL_PAGE, el(4, "Which came first?", clickable=False,
+                                bounds=(60, 400, 1020, 500)),
+                  card, words, other, other_words, el(5, "Submit", bounds=(400, 2100, 680, 2220)))
+    assert tap(Guard(APP), quiz, len(quiz.elements) - 1)[0]
+
+
+def test_a_risky_question_in_plain_text_still_allows_only_no() -> None:
+    dialog = screen(FULL_PAGE,
+                    el(0, "Publish your changes to Wikipedia?", clickable=False,
+                       bounds=(140, 900, 940, 1000)),
+                    el(1, "Next", bounds=(700, 1100, 900, 1200)))
+    assert not tap(Guard(APP), dialog, 2)[0]
+
+
+def test_a_report_heading_still_makes_submit_a_form() -> None:
+    form = screen(FULL_PAGE, el(0, "Why are you reporting this?", clickable=False,
+                                bounds=(60, 300, 1020, 400)),
+                  el(1, "Spam", cls="android.widget.RadioButton", checkable=True,
+                     bounds=(60, 500, 1020, 600)),
+                  el(2, "Submit", bounds=(400, 2100, 680, 2220)))
+    assert not tap(Guard(APP), form, 3)[0]
+
+
+def test_a_warning_inside_a_tappable_dialog_frame_is_still_read() -> None:
+    frame = el(0, "", bounds=(80, 800, 1000, 1300),
+               resource_id="com.example:id/parentPanel")       # a dialog, and tappable
+    dialog = screen(FULL_PAGE, frame,
+                    el(1, "Log out of your account?", clickable=False,
+                       bounds=(140, 850, 940, 950)),
+                    el(2, "OK", bounds=(700, 1150, 900, 1250)))
+    assert not tap(Guard(APP), dialog, 3)[0]
