@@ -2,9 +2,12 @@
 
 A page that is still loading, or a tip that slides in a moment after the page opened, makes
 the model decide about a screen that is already gone: the move is then held back by the
-executor's re-check and the whole decision is wasted. So a look is confirmed by a quick
-glance a moment later, and taken again while the two differ. A screen that never comes to
-rest (a video, a spinner) is used as it is once the time or the number of tries runs out.
+executor's re-check and the whole decision is wasted. So the screen is watched with quick
+glances (the elements only, a few hundredths of a second each) until two in a row agree,
+and only then is the full look with its screenshot taken, once. Taking a screenshot on
+every try made a changing screen cost seconds; glances make it cost a fraction of that. A
+screen that never comes to rest (a video, a spinner) is used as it is once the time or the
+number of tries runs out.
 """
 
 import time
@@ -28,21 +31,25 @@ def settled_look(device: Device, sleep: Callable[[float], None], limit: float,
                  now: Callable[[], float] = time.monotonic) -> Look:
     """One full look at a screen that holds still, waiting at most `limit` seconds.
     `limit` 0 turns the waiting off."""
-    obs = device.observe()
     if limit <= 0:
-        return Look(obs)
+        return Look(device.observe())
     deadline = now() + limit
     tries = max(1, round(limit / interval))          # a bound that needs no clock
     relooks = 0
+    before = _layout(device.observe(screenshot=False))
     for _ in range(tries):
         sleep(interval)
-        if _layout(device.observe(screenshot=False)) == _layout(obs):
-            return Look(obs, relooks)
+        glance = _layout(device.observe(screenshot=False))
+        if glance == before:
+            obs = device.observe()                   # at rest: now the picture, once
+            if _layout(obs) == glance:
+                return Look(obs, relooks)
+            glance = _layout(obs)                    # it moved again as the picture was taken
+        before = glance
+        relooks += 1
         if now() >= deadline:
             break
-        obs = device.observe()
-        relooks += 1
-    return Look(obs, relooks, settled=False)
+    return Look(device.observe(), relooks, settled=False)
 
 
 def _layout(obs: Observation) -> tuple[object, ...]:

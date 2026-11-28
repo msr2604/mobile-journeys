@@ -1,0 +1,153 @@
+"""How right journey was, against an answer key a person wrote.
+
+Everything else journey reports is measured against itself. This is the outside check: a
+person goes through what journey found for one app and writes down the truth, in
+`answer_key.json` next to the app's journey list:
+
+- for each journey found: is it a real thing people do in this app (`real`)?
+- for each journey the agent called completed: do its last screenshots really show the
+  result (`shown`)? That is what the second look decided; the person decides it again.
+- the real journeys journey did not find at all (`missed`)
+
+`journey score APP --init` writes the key with every journey listed and nothing decided,
+and adds journeys found later without touching what the person already wrote. Then
+`journey score APP` counts:
+
+- precision: of the journeys judged, how many are real
+- recall: of the real journeys (found and missed), how many were found
+- the second look: how often it agreed with the person, and how it went wrong when it did
+  not (a result called shown that is not, or the other way round)
+
+Only what the person decided is counted. Anything still `null` is reported as left to
+judge, never guessed. Journeys that need sign-in or were removed are listed for the
+record but left out of the counts, as they are out of scope for a signed-out walk.
+"""
+
+import json
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Any
+
+from journey.book import write_json
+
+SCHEMA = 1
+HOW_TO = ("Fill in every null. real: true if this is something people really do in the "
+          "app, signed out. shown: for journeys the agent called completed, true if the "
+          "last screenshots in the report show the result. missed: names of real "
+          "journeys journey did not find. Journeys marked out_of_scope or removed are "
+          "not counted.")
+NOT_COUNTED = ("out_of_scope", "removed")
+CLAIMED = ("completed", "unverified")
+
+
+@dataclass(slots=True)
+class Score:
+    judged: int = 0                  # journeys found whose `real` is decided
+    real: int = 0
+    missed: int = 0
+    to_judge: int = 0                # `real` or `shown` still null
+    checks: int = 0                  # second looks the person also judged
+    agreed: int = 0
+    shown_but_rejected: int = 0      # the result was shown; the second look said no
+    not_shown_but_confirmed: int = 0  # the result was not shown; the second look said yes
+    not_real: list[str] = field(default_factory=list)
+    missed_names: list[str] = field(default_factory=list)
+
+    @property
+    def precision(self) -> float | None:
+        return self.real / self.judged if self.judged else None
+
+    @property
+    def recall(self) -> float | None:
+        found_and_missed = self.real + self.missed
+        return self.real / found_and_missed if found_and_missed else None
+
+    @property
+    def check_accuracy(self) -> float | None:
+        return self.agreed / self.checks if self.checks else None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {**asdict(self), "precision": self.precision, "recall": self.recall,
+                "check_accuracy": self.check_accuracy}
+
+
+def init_key(path: Path, book: dict[str, Any]) -> tuple[int, int]:
+    """Write or extend the answer key from `book`. Returns (journeys listed, newly added).
+    What a person already decided is never changed."""
+    key = read_key(path) or {"schema": SCHEMA, "how_to": HOW_TO, "journeys": {}, "missed": []}
+    entries: dict[str, Any] = key.setdefault("journeys", {})
+    added = 0
+    for j in book.get("journeys", []):
+        if j.get("status") == "removed" and j["id"] not in entries:
+            continue                         # nothing to judge: not counted
+        entry = entries.get(j["id"])
+        if entry is None:
+            entry = entries[j["id"]] = {"name": j["name"], "real": None}
+            added += 1
+        entry["status"] = j.get("status", "")              # kept current, for the person
+        if j.get("status") in CLAIMED:
+            entry.setdefault("shown", None)
+    write_json(path, key)
+    return len(entries), added
+
+
+def read_key(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    data: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+    return data
+
+
+def score(key: dict[str, Any], book: dict[str, Any]) -> Score:
+    """Count `book` against `key`."""
+    statuses = {j["id"]: j.get("status", "") for j in book.get("journeys", [])}
+    result = Score()
+    for journey_id, entry in key.get("journeys", {}).items():
+        status = statuses.get(journey_id, entry.get("status", ""))
+        if status in NOT_COUNTED:
+            continue
+        real = entry.get("real")
+        if real is None:
+            result.to_judge += 1
+        else:
+            result.judged += 1
+            result.real += bool(real)
+            if not real:
+                result.not_real.append(entry.get("name", journey_id))
+        if status not in CLAIMED or "shown" not in entry:
+            continue
+        shown = entry["shown"]
+        if shown is None:
+            result.to_judge += 1
+            continue
+        confirmed = status == "completed"            # what the second look decided
+        result.checks += 1
+        if bool(shown) == confirmed:
+            result.agreed += 1
+        elif shown:
+            result.shown_but_rejected += 1
+        else:
+            result.not_shown_but_confirmed += 1
+    result.missed_names = [str(m) for m in key.get("missed", []) if str(m).strip()]
+    result.missed = len(result.missed_names)
+    return result
+
+
+def lines(s: Score) -> list[str]:
+    """The score in plain words, for the terminal."""
+    def pct(x: float | None) -> str:
+        return "not enough judged yet" if x is None else f"{x:.0%}"
+
+    out = [f"precision: {pct(s.precision)} ({s.real} of {s.judged} journeys found are real)",
+           f"recall:    {pct(s.recall)} ({s.real} found of {s.real + s.missed} real; "
+           f"{s.missed} missed)",
+           f"second look: {pct(s.check_accuracy)} agreed with the person ({s.agreed} of "
+           f"{s.checks}; {s.shown_but_rejected} shown but rejected, "
+           f"{s.not_shown_but_confirmed} not shown but confirmed)"]
+    if s.not_real:
+        out.append("  not real: " + "; ".join(s.not_real[:10]))
+    if s.missed_names:
+        out.append("  missed:   " + "; ".join(s.missed_names[:10]))
+    if s.to_judge:
+        out.append(f"{s.to_judge} answers still to fill in (null) in the answer key")
+    return out

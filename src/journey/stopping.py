@@ -1,11 +1,14 @@
-"""When to stop looking: "no new journey for the last two minutes".
+"""When to stop looking: "nothing new for the last two minutes".
 
-Both loops (research and exploration) use the same rule. A model call can take longer than
-the window itself, so the rule has two parts, and both must hold:
+Both loops (research and exploration) use the same rule. For research, "new" is a new
+journey. For exploration it is a new journey *or* a kind of screen not seen before in the
+run, so the explorer does not stop while it is still reaching new parts of the app. A
+model call can take longer than the window itself, so the rule has two parts, and both
+must hold:
 
-1. `seconds` have passed since the last new journey, and
+1. `seconds` have passed since the last new thing, and
 2. at least one whole attempt (a research round, an explorer move) started *and* finished
-   after that journey was found.
+   after that.
 
 Without (2) a slow call would end the loop before anything had a chance to find more.
 The clock is passed in, so tests run in no time.
@@ -26,10 +29,11 @@ class QuietWindow:
     def attempt_started(self) -> None:
         self._attempt_started = self._clock()
 
-    def attempt_finished(self, new_journeys: int) -> None:
-        """Record one finished attempt and how many new journeys it found."""
+    def attempt_finished(self, new_journeys: int, new_screens: int = 0) -> None:
+        """Record one finished attempt and how many new journeys (and, for the explorer,
+        kinds of screen not seen before) it found."""
         started, self._attempt_started = self._attempt_started, None
-        if new_journeys > 0:
+        if new_journeys > 0 or new_screens > 0:
             self._last_new = self._clock()
             self._attempts_since_new = 0
         elif started is None or started >= self._last_new:

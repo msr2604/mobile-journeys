@@ -26,7 +26,7 @@ FULL_PAGE = el(9, "", cls="android.widget.FrameLayout", clickable=False,
 
 @pytest.mark.parametrize("label", [
     "Sign in", "Log in", "Create account", "Logout", "Sign-out", "Donate", "Buy now",
-    "Publish", "Post", "Send feedback", "Submit", "Upgrade", "Start free trial",
+    "Publish", "Post", "Send feedback", "Submit order", "Upgrade", "Start free trial",
     "Rate this app", "Report", "Accept all", "Iniciar sesión", "Veröffentlichen", "ログイン",
 ])
 def test_money_accounts_and_publishing_are_never_pressed(label: str) -> None:
@@ -246,3 +246,51 @@ def test_leaving_the_app_is_noticed() -> None:
     assert not guard.left_app(APP)
     assert not guard.left_app("com.android.permissioncontroller")
     assert not guard.left_app("")
+
+
+def test_submit_on_a_quiz_sends_nothing_and_may_be_pressed() -> None:
+    quiz = screen(FULL_PAGE, el(0, "Which happened first?", clickable=False),
+                  el(1, "The Moon landing", selected=True), el(2, "The first Olympics"),
+                  el(3, "Submit"))
+    assert tap(Guard(APP), quiz, 4)[0]
+
+
+@pytest.mark.parametrize("words", [
+    "Report this comment", "Send us your feedback", "Write a review", "Contact support",
+    "Tell us what went wrong",
+])
+def test_submit_on_a_form_that_reaches_people_is_refused(words: str) -> None:
+    form = screen(FULL_PAGE, el(0, words, clickable=False), el(1, "Submit"))
+    ok, reason = tap(Guard(APP), form, 2)
+    assert not ok
+    assert "form" in reason
+
+
+def test_submit_with_a_text_field_on_screen_is_refused() -> None:
+    form = screen(FULL_PAGE, el(0, "", cls="android.widget.EditText", editable=True),
+                  el(1, "Submit"))
+    assert not tap(Guard(APP), form, 2)[0]
+
+
+def row(index: int, label: str, bounds: tuple[int, int, int, int]) -> Element:
+    return el(index, label, bounds=bounds, in_list=True)
+
+
+def test_a_sideways_swipe_on_a_column_of_rows_is_refused() -> None:
+    rows = screen(FULL_PAGE, row(0, "Moon", (0, 400, 1080, 560)),
+                  row(1, "Mars", (0, 560, 1080, 720)))
+    assert not Guard(APP).check_swipe(rows, 900, 480, 100, 480).ok
+
+
+def test_a_sideways_swipe_on_a_carousel_scrolls_it_and_is_allowed() -> None:
+    cards = screen(FULL_PAGE, row(0, "Moon", (40, 400, 520, 900)),
+                   row(1, "Mars", (560, 400, 1040, 900)))
+    assert Guard(APP).check_swipe(cards, 900, 650, 100, 650).ok
+
+
+def test_buttons_inside_a_row_do_not_turn_the_row_into_a_carousel() -> None:
+    """Two icons side by side inside one row: the row under them is still a row."""
+    rows = screen(FULL_PAGE, row(0, "Moon", (0, 400, 1080, 560)),
+                  row(1, "Save", (800, 420, 900, 540)), row(2, "Share", (920, 420, 1040, 540)),
+                  row(3, "Mars", (0, 560, 1080, 720)))
+    assert not Guard(APP).check_swipe(rows, 850, 480, 100, 480).ok

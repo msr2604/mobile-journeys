@@ -2,6 +2,7 @@
 
 import io
 import json
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -68,7 +69,8 @@ def setup(tmp_path: Path, llm: FakeLLM, clock: FakeClock, device: FakePhone,
     explorer = Explorer(llm=llm, device=device, guard=Guard(PACKAGE), book=book,
                         recorder=Recorder(space.run("run-1")), quiet=QuietWindow(120, clock),
                         app=APP, platform=Platform.ANDROID, record=record, clock=clock.now,
-                        sleep=lambda seconds: None, **{"setup_moves": 0, **more})
+                        sleep=lambda seconds: None,
+                        **{"setup_moves": 0, "background_checks": False, **more})
     return explorer, book, space
 
 
@@ -160,7 +162,7 @@ def test_it_looks_around_for_two_quiet_minutes_after_the_list_is_walked(tmp_path
     explorer, _, _ = setup(tmp_path, llm, clock, device, ["Search and read"])
     result = explorer.run()
     assert len(free_moves) == 3                       # 50 s each: stops once 120 s have passed
-    assert result.stopped.startswith("no new journey for 150 s")
+    assert result.stopped.startswith("no new journey or screen for 150 s")
 
 
 def test_a_journey_that_runs_out_of_moves_is_marked_not_finished(tmp_path: Path) -> None:
@@ -303,8 +305,8 @@ def test_removed_journeys_are_named_so_they_are_not_added_again(tmp_path: Path) 
     assert gone is not None
     book.apply(gone, "research", Origin.RESEARCH)
     explorer.run()
-    assert "Removed earlier (do not add these again)" in llm.requests[0].prompt
-    assert "- Play a game" in llm.requests[0].prompt
+    assert "Removed earlier (do not add these again)" in llm.requests[0].prefix
+    assert "- Play a game" in llm.requests[0].prefix
 
 
 def test_the_re_check_before_a_tap_is_a_glance_and_each_step_is_timed(tmp_path: Path) -> None:
@@ -505,3 +507,53 @@ def test_each_step_records_what_its_model_calls_cost(tmp_path: Path) -> None:
     steps = read_steps(space.run("run-1"))
     assert steps[0]["cost_usd"] == 0.05
     assert steps[1]["cost_usd"] == 0.1
+
+
+def test_while_looking_around_the_agent_is_shown_where_it_has_been(tmp_path: Path) -> None:
+    clock, device = FakeClock(), phone()
+    free: list[Request] = []
+
+    def answer(request: Request) -> dict[str, Any]:
+        if "Free exploration" in request.prompt:
+            free.append(request)
+            return turn(tap(3), screen="Settings")
+        return turn(state="completed", screen="Article")
+
+    llm = FakeLLM(answer, clock, seconds=50)
+    explorer, _, _ = setup(tmp_path, llm, clock, device, ["Search and read"])
+    explorer.run()
+    assert "Where you have been" in free[-1].prompt
+    listed = free[-1].prompt.split("Where you have been", 1)[1]
+    assert listed.index("- Settings") < listed.index("- Article")   # most visited first
+    assert "Where you have been" not in llm.requests[0].prompt        # not while walking
+
+
+def test_the_second_look_runs_beside_the_walk_and_the_run_waits_for_it(tmp_path: Path) -> None:
+    """The next journey starts before the check of the last one has come back."""
+    clock, device = FakeClock(), phone()
+    release = threading.Event()
+    order: list[str] = []
+
+    def answer(request: Request) -> dict[str, Any]:
+        if "check another agent's claim" in request.system:
+            release.wait(5)                     # held until the second walk has begun
+            order.append("check")
+            return judged("confirmed", "seen")
+        order.append("move")
+        if len(order) >= 2:
+            release.set()
+        return turn(state="completed")
+
+    llm = FakeLLM(answer, clock, seconds=10, cost_usd=0.01)
+    explorer, book, space = setup(tmp_path, llm, clock, device,
+                                  ["Search and read", "Save an article"],
+                                  verifier=Verifier(llm), background_checks=True)
+    explorer.run()
+    assert order.index("move", 1) < order.index("check")    # walking went on meanwhile
+    assert {j.status for j in book.journeys} == {Status.COMPLETED}
+    assert all(j.check == "seen" for j in book.journeys)     # every check came back
+    steps = read_steps(space.run("run-1"))
+    meta = json.loads(space.run("run-1").meta.read_text())
+    late = (meta.get("extra") or {}).get("late_cost_usd", 0)
+    total = sum(s["cost_usd"] for s in steps) + late
+    assert total == pytest.approx(0.01 * len(llm.requests))  # no check's cost is lost

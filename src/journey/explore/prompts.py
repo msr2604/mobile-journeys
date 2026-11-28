@@ -6,7 +6,7 @@ from journey.book import Journey, Shot
 from journey.catalog import App, Platform
 from journey.device.port import Element, Observation
 
-VERSION = "explore-6"
+VERSION = "explore-7"
 MAX_ELEMENTS = 90
 MAX_LABEL = 70
 
@@ -130,8 +130,29 @@ def verify_prompt(journey: Journey, captions: list[str]) -> str:
 def turn_prompt(app: App, platform: Platform, obs: Observation, journeys: list[Journey],
                 focus: Journey | None, moves_used: int, moves_max: int,
                 history: list[str], notices: list[str],
-                removed: list[Journey] | None = None, setup: bool = False) -> str:
-    parts = [f"App: {app.name} on {platform.label}. Signed out."]
+                removed: list[Journey] | None = None, setup: bool = False,
+                visited: list[str] | None = None) -> str:
+    """The whole prompt of one move as one text (see `turn_parts`)."""
+    return "\n\n".join(turn_parts(app, platform, obs, journeys, focus, moves_used,
+                                   moves_max, history, notices, removed, setup, visited))
+
+
+def turn_parts(app: App, platform: Platform, obs: Observation, journeys: list[Journey],
+               focus: Journey | None, moves_used: int, moves_max: int,
+               history: list[str], notices: list[str],
+               removed: list[Journey] | None = None, setup: bool = False,
+               visited: list[str] | None = None) -> tuple[str, str]:
+    """One move's prompt in two parts: what rarely changes between moves (the app, the
+    journey list), sent first so it is read from the cache, then what changes every move.
+    `visited`: the agent's own names for the screens it has been to, most visited first,
+    shown while it looks around so it goes somewhere new."""
+    stable = [f"App: {app.name} on {platform.label}. Signed out.",
+              "== All journeys ==\n" + "\n".join(
+                  f"- [{j.id}] {j.name} ({j.status.value})" for j in journeys)]
+    if removed:
+        stable.append("== Removed earlier (do not add these again) ==\n" + "\n".join(
+            f"- {j.name}" for j in removed))
+    parts: list[str] = []
     if setup:
         parts.append(f"== Getting ready ==\n{SETUP_GOAL}\nMoves used: {moves_used} of "
                      f"{moves_max}.")
@@ -140,17 +161,16 @@ def turn_prompt(app: App, platform: Platform, obs: Observation, journeys: list[J
     else:
         parts.append(f"== Free exploration ==\n{FREE_GOAL}\nMoves used: {moves_used} of "
                      f"{moves_max}.")
-    parts.append("== All journeys ==\n" + "\n".join(
-        f"- [{j.id}] {j.name} ({j.status.value})" for j in journeys))
-    if removed:
-        parts.append("== Removed earlier (do not add these again) ==\n" + "\n".join(
-            f"- {j.name}" for j in removed))
+        if visited:
+            parts.append("== Where you have been ==\nYour own names for screens you have "
+                         "already opened, most visited first. Go somewhere that is not on "
+                         "this list:\n" + "\n".join(f"- {name}" for name in visited))
     if history:
         parts.append("== Your last moves ==\n" + "\n".join(f"- {h}" for h in history))
     if notices:
         parts.append("== Notices ==\n" + "\n".join(f"- {n}" for n in notices))
     parts.append(_screen_block(obs))
-    return "\n\n".join(parts)
+    return "\n\n".join(stable), "\n\n".join(parts)
 
 
 def _focus_block(focus: Journey, moves_used: int, moves_max: int) -> str:

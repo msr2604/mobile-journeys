@@ -75,7 +75,7 @@ def public_names(module: str) -> set[str]:
 def test_only_the_composition_root_picks_real_tools() -> None:
     """A real tool is reached by its module or by its name re-exported from the package."""
     adapters = {"device.android": "device", "device.reader": "device",
-                "llm.claude_code": "llm", "source.checkout": "source"}
+                "llm.claude_code": "llm", "llm.api": "llm", "source.checkout": "source"}
     may = {"pipeline", "doctor"}
     seen: set[str] = set()
     for adapter, home in adapters.items():

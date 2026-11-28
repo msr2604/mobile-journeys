@@ -1,0 +1,26 @@
+cff-version: 1.2.0
+message: "If you use journey, please cite it as below."
+title: "journey: finding and walking the user journeys of mobile apps with an AI agent"
+type: software
+authors:
+  - family-names: Raut
+    given-names: Mayuresh
+    orcid: "https://orcid.org/0009-0009-4209-4029"
+    website: "https://github.com/msr2604"
+version: 0.1.0
+date-released: 2026-11-28
+license: Apache-2.0
+repository-code: "https://github.com/msr2604/journey"
+abstract: >-
+  journey finds a mobile app's user journeys from public information, counts the app's
+  screens and paths from its source code, and has an AI agent walk each journey in the
+  real app behind a safety guard, recording a screenshot of every screen and how much of
+  the app the walk covered.
+keywords:
+  - mobile apps
+  - user journeys
+  - GUI testing
+  - AI agents
+  - Android
+  - iOS
+  - test coverage

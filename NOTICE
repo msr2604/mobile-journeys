@@ -1,0 +1,14 @@
+journey (Python package: appjourney)
+Copyright 2026 Mayuresh Raut
+
+journey was created by Mayuresh Raut.
+Original source: https://github.com/msr2604/journey
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Under section 4(d) of that license, any redistribution of this work or of a work derived
+from it must carry a readable copy of the attribution notices in this NOTICE file. Please
+keep this file, and the credit above, in copies, forks and derived products.
+
+If you use journey in research or in a product, please cite it as described in
+CITATION.cff ("Cite this repository" on GitHub).

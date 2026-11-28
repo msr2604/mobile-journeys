@@ -28,7 +28,7 @@ The stage logic depends on two small interfaces and nothing else from the outsid
 
 | Interface | What it promises | Adapter today |
 |---|---|---|
-| `journey.llm.LLM` | one structured answer for a request (optionally with web tools or screenshots) | `ClaudeCodeLLM`: headless Claude Code on a Claude plan |
+| `journey.llm.LLM` | one structured answer for a request (optionally with web tools or screenshots) | `ClaudeCodeLLM`: headless Claude Code on a Claude plan (default); `AnthropicAPILLM`: the Anthropic API, opt-in with `JOURNEY_BACKEND=api` |
 | `journey.device.Device` | look at the screen; perform raw input | `AndroidDevice`: adb, nothing installed on the device |
 
 `pipeline.py` is the composition root: the only module that constructs real adapters. The
@@ -123,11 +123,16 @@ walking.
 Each turn (`Mover`, `explore/mover.py`):
 
 1. look (`Device.observe`: screenshot + accessibility elements), once the screen has stopped
-   changing: the look is confirmed by a quick glance a moment later and taken again while
-   the two differ, for at most three seconds (`explore/settle.py`). A page still loading,
-   or a tip sliding in, would otherwise make the model decide about a screen already gone
+   changing: quick glances (elements only) watch it until two in a row agree, for at most
+   three seconds, and only then is the screenshot taken, once (`explore/settle.py`). A page
+   still loading, or a tip sliding in, would otherwise make the model decide about a screen
+   already gone
 2. the referee notes which code screens are showing (for coverage; never shown to the model)
-3. ask the model for one `Turn`: what this screen is, journey state, list changes, one action
+3. ask the model for one `Turn`: what this screen is, journey state, list changes, one
+   action. The prompt comes in two parts: what rarely changes (the app, the journey list)
+   first, so repeated moves read it from the cache, then the screen and recent moves. While
+   looking around freely, the agent is also shown its own names for the screens it has
+   already been to, so it goes somewhere new
 4. apply list changes to the book (live)
 5. hand the action to the `Executor`, which asks the `Guard`, reads the screen once more
    (the model's answer is seconds old), asks the guard again, and only then touches the device
@@ -143,7 +148,9 @@ Three habits keep the walk honest:
   row earn it a nudge to change course.
 - **"Completed" is a claim** (`explore/verifier.py`). A separate call sees only the journey
   and the last screenshots, not the agent's reasoning, and decides whether the result is
-  really shown. Unconfirmed, the journey is "unverified".
+  really shown. Unconfirmed, the journey is "unverified". The check runs beside the walk
+  (`explore/second_look.py`): the explorer starts the next journey at once, and the run
+  ends only when every check has come back.
 - **Every stop has a reason.** A walk that does not finish records what stopped it: sign-in,
   payment, publishing, the guard, missing data, not offered, the move budget, an
   interruption.
@@ -160,8 +167,11 @@ the first one learned.
 
 ## The stop rule
 
-Both loops stop by `journey.stopping.QuietWindow`: two minutes since the last new journey
-**and** at least one whole attempt started and finished since. The second half matters
+Both loops stop by `journey.stopping.QuietWindow`: two minutes since the last new thing
+**and** at least one whole attempt started and finished since. For research the new thing
+is a journey; for exploration, a journey or a kind of screen not seen before in the run
+(`uitree.structure`: which controls and ids are on screen, ignoring texts, so two articles
+are one kind and the settings another; no model and no source map are involved). The second half matters
 because one model call can take longer than the window; without it, a slow call would end
 the loop before anything had a chance to find more. The clock is injected, so the rule is
 tested without waiting.

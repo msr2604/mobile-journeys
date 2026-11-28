@@ -4,7 +4,7 @@ from typing import Any
 
 import pytest
 
-from fakes import PNG
+from fakes import PNG, el
 from journey.device import AndroidDevice, uitree
 from journey.device.android import Adb, escape_input, pick_serial
 from journey.device.reader import DumpReader, HelperReader
@@ -249,3 +249,11 @@ def test_only_the_window_in_front_is_kept_and_renumbered() -> None:
     assert [e.index for e in elements] == list(range(len(elements)))
     assert len(uitree.in_front(uitree.parse(everything), "")) == len(elements) + 2
     assert len(uitree.in_front(uitree.parse(everything), "org.other")) == len(elements) + 2
+
+
+def test_the_kind_of_screen_ignores_its_texts() -> None:
+    article = [el(0, "Moon", resource_id="org.app:id/title"), el(1, "Save")]
+    other_article = [el(0, "Mars", resource_id="org.app:id/title"), el(1, "Save")]
+    settings = [el(0, "Theme", resource_id="org.app:id/pref"), el(1, "Save")]
+    assert uitree.structure(article) == uitree.structure(other_article)
+    assert uitree.structure(article) != uitree.structure(settings)

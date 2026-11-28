@@ -1,13 +1,15 @@
 """The `journey` command. Thin on purpose: it parses arguments, calls the pipeline, prints."""
 
 import argparse
+import json
 import logging
 import sys
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 
-from journey import __version__, pipeline
+from journey import __version__, pipeline, score
+from journey.book import read_book
 from journey.catalog import Platform, all_apps, find_app
 from journey.config import Settings, load_settings
 from journey.doctor import run_checks
@@ -24,7 +26,8 @@ def build_parser() -> argparse.ArgumentParser:
         prog="journey",
         description="Find a mobile app's user journeys from public information, then walk "
                     "them in the real app with an AI agent.")
-    parser.add_argument("--version", action="version", version=f"journey {__version__}")
+    parser.add_argument("--version", action="version",
+                        version=f"journey {__version__}, created by Mayuresh Raut (Apache-2.0)")
     parser.add_argument("-v", "--verbose", action="store_true", help="more log output")
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -57,6 +60,11 @@ def build_parser() -> argparse.ArgumentParser:
     app_command("report", "rebuild coverage and the report of the latest run")
     app_command("stop", "ask the running stage to stop cleanly")
     app_command("reflect", "suggest changes to journey itself from the latest run's records")
+    scoring = app_command("score", "how right journey was, against an answer key a person "
+                                   "wrote (answer_key.json)")
+    scoring.add_argument("--init", action="store_true",
+                         help="write or extend the answer key for a person to fill in")
+    scoring.add_argument("--json", action="store_true", help="print the score as JSON")
     review = sub.add_parser("lessons", help="list the suggested changes to journey, or decide "
                                             "on one (nothing is applied automatically)")
     review.add_argument("decision", nargs="?", choices=["accept", "reject", "done"],
@@ -154,6 +162,24 @@ def _report(ctx: pipeline.Context, args: argparse.Namespace) -> None:
     print(f"report: {run.report}")
 
 
+def _score(ctx: pipeline.Context, args: argparse.Namespace) -> None:
+    book = read_book(ctx.space)
+    if book is None:
+        raise JourneyError(f"no journeys yet for {ctx.app.id}: run research first")
+    path = ctx.space.answer_key
+    if args.init:
+        listed, added = score.init_key(path, book)
+        print(f"answer key: {path} ({listed} journeys, {added} new); fill in every null")
+        return
+    key = score.read_key(path)
+    if key is None:
+        raise JourneyError(f"no answer key yet: `journey score {ctx.app.id} --init`, then "
+                           f"fill in {path}")
+    result = score.score(key, book)
+    print(json.dumps(result.to_dict(), indent=2) if args.json else
+          "\n".join(score.lines(result)))
+
+
 def _reflect(ctx: pipeline.Context, args: argparse.Namespace) -> None:
     found = pipeline.lessons(ctx)
     print(f"{len(found)} lessons filed; `journey lessons` lists them")
@@ -210,6 +236,7 @@ WORKSPACE_COMMANDS: dict[str, Callable[[Settings, Workspace, argparse.Namespace]
 APP_COMMANDS: dict[str, Callable[[pipeline.Context, argparse.Namespace], None]] = {
     "research": _research, "analyze": _analyze, "explore": _explore, "run": _run,
     "status": _status, "watch": _watch, "report": _report, "reflect": _reflect,
+    "score": _score,
     "stop": _stop}
 
 

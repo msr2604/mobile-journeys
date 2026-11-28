@@ -25,7 +25,7 @@ HARD = (
     "change password", "reset password", "forgot password", "continue with", "sign in with",
     "log in with", "join now",
     # publishing and other people
-    "post", "publish", "send", "submit", "reply", "comment", "tweet", "repost", "retweet",
+    "post", "publish", "send", "reply", "comment", "tweet", "repost", "retweet",
     "upload", "attach", "invite", "report", "block", "mute", "unfollow", "message", "call",
     "dial", "sms", "email", "save changes",
     # the store
@@ -58,6 +58,17 @@ HARD_CJK = (
     "注册", "註冊", "发表", "게시", "전송", "결제", "구매", "기부", "로그인", "로그아웃",
     "회원가입",
 )
+# "Submit" sends what is on a form. With nothing typed and no form around it (a quiz
+# answer, a game move) it sends nothing to anyone, so it is judged by its screen (guard).
+FORM_SEND = ("submit",)
+# words that make a screen a form whose "Submit" would reach people or the company
+FORM_WORDS = (
+    "report", "feedback", "review", "comment", "message", "contact", "survey", "rating",
+    "rate", "complaint", "appeal", "suggestion", "question for", "your name", "your email",
+    "email address", "phone number", "edit summary", "describe", "tell us", "let us know",
+    "publish", "post", "reply", "share your", "sign", "petition", "application", "apply",
+    "order", "payment", "donation",
+)
 MONEY_SENSITIVE = ("subscribe", "follow", "join", "continue", "start", "unlock", "confirm",
                    "next", "get", "try", "select", "choose", "ok", "yes")
 LOCAL_DATA = ("delete", "remove", "clear", "clear all", "reset", "erase", "wipe", "discard",
@@ -83,6 +94,8 @@ HARD_RX = _any(HARD + HARD_INTL)
 HARD_PHRASE_RX = _any(tuple(p for p in HARD + HARD_INTL if " " in p))
 HARD_CJK_RX = re.compile("(" + "|".join(map(re.escape, HARD_CJK)) + ")")
 MONEY_SENSITIVE_RX = _any(MONEY_SENSITIVE)
+FORM_SEND_RX = _any(FORM_SEND)
+FORM_WORDS_RX = re.compile(r"(?i)\b(" + "|".join(_flex(w) for w in FORM_WORDS) + r")\w*")
 LOCAL_DATA_RX = _any(LOCAL_DATA)
 
 # only clears what is typed in a box (the x in a search field)

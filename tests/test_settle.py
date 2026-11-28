@@ -39,14 +39,14 @@ class Waits:
         self.clock.advance(seconds)
 
 
-def test_a_still_screen_costs_one_look_and_one_glance() -> None:
+def test_a_still_screen_costs_two_glances_and_one_look() -> None:
     article = (el(0, "Save"),)
     phone = ChangingPhone(article)
     waits = Waits()
 
     look = settled_look(phone, waits.sleep, limit=3.0, now=waits.clock)
 
-    assert (phone.looks, phone.glances, look.relooks, look.settled) == (1, 1, 0, True)
+    assert (phone.looks, phone.glances, look.relooks, look.settled) == (1, 2, 0, True)
     assert waits.slept == [0.3]
 
 
@@ -94,7 +94,7 @@ def test_it_stops_even_if_the_clock_never_moves() -> None:
     look = settled_look(phone, lambda seconds: None, limit=1.0, now=lambda: 0.0)
 
     assert look.settled is False
-    assert phone.glances == 3                        # bounded by tries, not only by time
+    assert phone.glances == 4                        # bounded by tries, not only by time
 
 
 def test_waiting_can_be_turned_off() -> None:
@@ -104,3 +104,16 @@ def test_waiting_can_be_turned_off() -> None:
     look = settled_look(phone, waits.sleep, limit=0, now=waits.clock)
 
     assert (phone.looks, phone.glances, waits.slept, look.relooks) == (1, 0, [], 0)
+
+
+def test_a_changing_screen_is_watched_with_glances_and_photographed_once() -> None:
+    """The screenshot is the slow part of a look: a loading page must not cost one per try."""
+    loading = [(el(0, f"loading {n}"),) for n in range(3)]
+    phone = ChangingPhone(*loading, (el(0, "Moon"),))
+    waits = Waits()
+
+    look = settled_look(phone, waits.sleep, limit=3.0, now=waits.clock)
+
+    assert phone.looks == 1                          # one screenshot, at rest
+    assert look.obs.elements[0].label == "Moon"
+    assert look.relooks == 3

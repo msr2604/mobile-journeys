@@ -65,7 +65,8 @@ class Explorer:
                  should_stop: Callable[[], bool] = lambda: False,
                  clock: Clock = utc_now, sleep: Callable[[float], None] = time.sleep,
                  verifier: Verifier | None = None, setup_moves: int = SETUP_MOVES,
-                 settle_seconds: float = SETTLE_SECONDS) -> None:
+                 settle_seconds: float = SETTLE_SECONDS,
+                 background_checks: bool = True) -> None:
         self._book = book
         self._recorder = recorder
         self._quiet = quiet
@@ -78,7 +79,8 @@ class Explorer:
         self._mover = Mover(llm=llm, device=device, guard=guard, book=book, recorder=recorder,
                             quiet=quiet, app=app, platform=platform, record=record,
                             clock=clock, sleep=sleep, verifier=verifier,
-                            settle_seconds=settle_seconds)
+                            settle_seconds=settle_seconds,
+                            background_checks=background_checks)
 
     # ---- the loop ------------------------------------------------------------------
     def run(self) -> ExploreResult:
@@ -93,6 +95,11 @@ class Explorer:
                 stopped = self._walk(journey) if journey else self._look_around()
         except PlanLimitError as err:
             stopped = f"paused: {err}"
+        finally:
+            self._mover.finish()             # the second looks still running
+        late = self._mover.late_cost()
+        if late:
+            self._record.extra["late_cost_usd"] = round(late, 4)
         self._record.finished_at, self._record.stopped = self._stamp(), stopped
         self._record.moves = self._mover.moves
         self._recorder.save_run(self._record)
@@ -157,7 +164,7 @@ class Explorer:
             if result.added or self._book.next_to_walk() is not None:
                 return ""                # the loop walks the new (or reopened) journey next
             if self._quiet.should_stop():
-                return (f"no new journey for {self._quiet.quiet_for:.0f} s "
+                return (f"no new journey or screen for {self._quiet.quiet_for:.0f} s "
                         f"(rule: {self._quiet.seconds:.0f} s)")
         return f"looked around for {self._max_free} moves and found nothing new"
 

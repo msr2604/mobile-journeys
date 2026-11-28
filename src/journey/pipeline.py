@@ -24,7 +24,7 @@ from journey.explore import Explorer, ExploreResult, Recorder, RunRecord, Verifi
 from journey.explore import prompts as explore_prompts
 from journey.lessons import Lesson, LessonBook, collect, reflect
 from journey.live import app_state
-from journey.llm import LLM, ClaudeCodeLLM
+from journey.llm import LLM, AnthropicAPILLM, ClaudeCodeLLM
 from journey.report import write_report
 from journey.research import Researcher, ResearchResult
 from journey.research.sources import SourceChecker
@@ -48,8 +48,11 @@ class Context:
         return self.workspace.app(self.app, self.platform)
 
     def llm(self, effort: str = "") -> LLM:
-        return ClaudeCodeLLM(self.settings.model, effort or self.settings.effort,
-                             image_max_side=self.settings.model_image_side)
+        s = self.settings
+        if s.backend == "api":
+            return AnthropicAPILLM(s.model, effort or s.effort,
+                                   image_max_side=s.model_image_side)
+        return ClaudeCodeLLM(s.model, effort or s.effort, image_max_side=s.model_image_side)
 
     def stop_requested(self) -> bool:
         return (self.space.root / "stop").exists()

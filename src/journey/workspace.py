@@ -4,6 +4,7 @@
     <home>/apps/<app>/<platform>/events.jsonl     every change to it, in order
     <home>/apps/<app>/<platform>/research/        raw research replies, for audit
     <home>/apps/<app>/<platform>/source.json      screens and paths counted from source
+    <home>/apps/<app>/<platform>/answer_key.json  the truth, written by a person (score)
     <home>/apps/<app>/<platform>/runs/<run>/      one exploration: steps, shots, coverage
     <home>/sources/<owner>_<repo>/                source checkouts
     <home>/lessons.json                           suggested changes to journey itself
@@ -36,6 +37,10 @@ class AppSpace:
     @property
     def source(self) -> Path:
         return self.root / "source.json"
+
+    @property
+    def answer_key(self) -> Path:
+        return self.root / "answer_key.json"
 
     @property
     def runs(self) -> Path:

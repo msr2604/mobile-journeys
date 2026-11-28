@@ -77,7 +77,8 @@ class ClaudeCodeLLM:
         with tempfile.TemporaryDirectory(prefix="journey_call_") as tmp:
             box = Path(tmp)
             (box / "system.txt").write_text(request.system, encoding="utf-8")
-            prompt = self.message(request) if request.images else request.prompt
+            prompt = self.message(request) if request.images else "\n\n".join(
+                p for p in (request.prefix, request.prompt) if p)
             timeout = WEB_TIMEOUT_S if request.web else TIMEOUT_S
             try:
                 done = self._run(self.command(request, box), input=prompt, capture_output=True,
@@ -97,6 +98,8 @@ class ClaudeCodeLLM:
     def message(self, request: Request) -> str:
         """The user message as one stream-json line: the screenshots, then the prompt."""
         content: list[dict[str, Any]] = []
+        if request.prefix:                       # stable text first: it is cached
+            content.append({"type": "text", "text": request.prefix})
         for png in request.images:
             data, media_type = for_model(png, self.image_max_side)
             content.append({"type": "image", "source": {

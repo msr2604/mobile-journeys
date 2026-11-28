@@ -187,3 +187,8 @@ details summary { cursor: pointer; }
   width: min(880px, 96vw); max-height: 86vh; overflow: auto; }
 .sheet .cols { display: grid; gap: 18px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
 .sheet ul { margin: 6px 0 0; padding-left: 18px; font-size: var(--t-meta); }
+
+/* who made the tool: quiet, at the very end of the page and the report */
+.credit { max-width: 1240px; margin: 0 auto; padding: 0 20px 28px; color: var(--muted);
+  font-size: var(--t-meta); }
+.credit a { color: inherit; }

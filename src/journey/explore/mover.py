@@ -16,8 +16,9 @@ anything, how many moves in a row missed, whether the guard just refused.
 
 import logging
 import time
+from collections import Counter
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 
 from journey.book import Book, Origin, Status, Stopped
 from journey.book.book import Clock
@@ -29,6 +30,7 @@ from journey.errors import DeviceError, LLMError, PlanLimitError
 from journey.explore import prompts
 from journey.explore.executor import Executor, Outcome
 from journey.explore.recorder import Recorder, RunRecord, Step
+from journey.explore.second_look import SecondLooks
 from journey.explore.settle import settled_look
 from journey.explore.turn import TURN_SCHEMA, ActionType, JourneyState, Turn, Worked
 from journey.explore.verifier import Verifier
@@ -42,6 +44,7 @@ ACTOR = "explorer"
 HISTORY = 8                      # recent moves the model is reminded of
 MISSES_BEFORE_NUDGE = 2          # moves in a row that did not work before the agent is told
 SETTLE_SECONDS = 3.0             # the longest it waits for a screen to stop changing
+VISITED_SHOWN = 30               # screen names listed while looking around
 END_STATUS = {JourneyState.COMPLETED: Status.COMPLETED, JourneyState.BLOCKED: Status.BLOCKED,
               JourneyState.NOT_AVAILABLE: Status.NOT_FOUND}
 
@@ -69,7 +72,8 @@ class Mover:
                  recorder: Recorder, quiet: QuietWindow, app: App, platform: Platform,
                  record: RunRecord, clock: Clock, sleep: Callable[[float], None],
                  verifier: Verifier | None = None,
-                 settle_seconds: float = SETTLE_SECONDS) -> None:
+                 settle_seconds: float = SETTLE_SECONDS,
+                 background_checks: bool = True) -> None:
         self._llm = llm
         self._device = device
         self._guard = guard
@@ -81,8 +85,10 @@ class Mover:
         self._record = record
         self._clock = clock
         self._sleep = sleep
-        self._verifier = verifier
+        self._checks = SecondLooks(verifier, book, background_checks) if verifier else None
         self._settle_seconds = settle_seconds
+        self._visited: Counter[str] = Counter()     # the agent's names for screens seen
+        self._structures: set[str] = set()          # kinds of screen seen (no model)
         self._executor = Executor(device, guard, sleep)
         self._seq = 0
         self._failures = 0
@@ -104,6 +110,15 @@ class Mover:
         """Model or phone failures in a row."""
         return self._failures
 
+    def finish(self) -> None:
+        """Wait for the second looks still running (the run's end)."""
+        if self._checks is not None:
+            self._checks.finish()
+
+    def late_cost(self) -> float:
+        """What second looks that finished after the last step cost."""
+        return self._checks.take_cost() if self._checks is not None else 0.0
+
     def restart_app(self, notices: list[str]) -> None:
         """Reopen the app at its start (each walk begins from there)."""
         try:
@@ -118,10 +133,13 @@ class Mover:
              notices: list[str], setup: bool = False) -> Moved:
         """One move. `focus_id` is the journey being walked ("" when looking around
         or, with `setup`, when getting the app ready)."""
+        if self._checks is not None:
+            self._checks.raise_if_failed()
         self._quiet.attempt_started()
         started = time.monotonic()
         try:
             obs = self._observe(notices)
+            new_screen = self._new_structure(obs)
             showing = self._showing()        # read with the screenshot, before any action
             looked = time.monotonic()
             fresh_start, self._fresh_start = self._fresh_start, False
@@ -143,7 +161,7 @@ class Mover:
         if focus is not None and focus.status in (Status.REMOVED, Status.OUT_OF_SCOPE):
             # the agent just removed the journey it was walking, or learned that it needs
             # an account: nothing left to walk
-            self._quiet.attempt_finished(added)
+            self._quiet.attempt_finished(added, new_screen)
             return Moved(JourneyState.NOT_AVAILABLE, added)
         ending = turn.state is not JourneyState.WORKING and (focus is not None or setup)
         decided = time.monotonic()
@@ -158,7 +176,7 @@ class Mover:
                           spent, ending)
         history.append(f"{turn.screen}: {action} -> {outcome.detail}")
         del history[:-HISTORY]
-        self._quiet.attempt_finished(added)
+        self._quiet.attempt_finished(added, new_screen)
         counts = focus is not None or setup    # looking around has no state to end
         return Moved(turn.state if counts else JourneyState.WORKING, added)
 
@@ -192,11 +210,14 @@ class Mover:
                 history: list[str], notices: list[str],
                 setup: bool) -> tuple[Turn, Spent]:
         focus = self._book.get(focus_id) if focus_id else None
-        prompt = prompts.turn_prompt(self._app, self._platform, obs, self._book.journeys,
-                                     focus, move, moves_max, history, notices,
-                                     self._book.removed, setup=setup)
+        visited = [name for name, _ in self._visited.most_common(VISITED_SHOWN)]
+        stable, prompt = prompts.turn_parts(self._app, self._platform, obs,
+                                            self._book.journeys, focus, move, moves_max,
+                                            history, notices, self._book.removed,
+                                            setup=setup, visited=visited)
         reply = ask_with_retry(self._llm, Request(
-            system=prompts.SYSTEM, prompt=prompt, schema=TURN_SCHEMA, images=(obs.png,)))
+            system=prompts.SYSTEM, prefix=stable, prompt=prompt, schema=TURN_SCHEMA,
+            images=(obs.png,)))
         return Turn.parse(reply.data), Spent(reply.seconds, reply.tokens_in,
                                              reply.tokens_out, reply.cost_usd)
 
@@ -241,7 +262,9 @@ class Mover:
             self._book.add_shot(focus_id, shot_file, turn.screen, action, turn.note, ACTOR,
                                 thumb)
             if ending:
-                spent = replace(spent, cost_usd=spent.cost_usd + self._end_walk(focus_id, turn))
+                self._end_walk(focus_id, turn)
+        if turn.screen.strip():
+            self._visited[turn.screen.strip()] += 1
         signature = uitree.signature(obs.elements)
         self._recorder.log_step(Step(
             seq=self._seq, at=self._stamp(), journey_id=focus_id, screen=turn.screen,
@@ -251,7 +274,7 @@ class Mover:
             fresh_start=fresh_start, look_s=timing[0], act_s=timing[1], total_s=timing[2],
             relooks=self._relooks,
             seconds=spent.seconds, tokens_in=spent.tokens_in, tokens_out=spent.tokens_out,
-            cost_usd=round(spent.cost_usd, 4)))
+            cost_usd=round(spent.cost_usd + self.late_cost(), 4)))
         self._last_signature = signature
         self._last_png = obs.png
         self._last_refused = "refused by the guard" in outcome.detail
@@ -260,9 +283,17 @@ class Mover:
         if outcome.done and turn.action.type is ActionType.RESTART:
             self._fresh_start = True
 
-    def _end_walk(self, journey_id: str, turn: Turn) -> float:
-        """Record how a walk ended: why it stopped short, or (for "completed") what the
-        second look says. Returns what the second look cost."""
+    def _new_structure(self, obs: Observation) -> int:
+        """1 when this kind of screen was not seen before in the run, else 0."""
+        kind = uitree.structure(obs.elements)
+        if not obs.elements or kind in self._structures:
+            return 0
+        self._structures.add(kind)
+        return 1
+
+    def _end_walk(self, journey_id: str, turn: Turn) -> None:
+        """Record how a walk ended: why it stopped short, or, for "completed", start the
+        second look (which finishes in the background)."""
         status = END_STATUS[turn.state]
         run_id = self._record.run_id
         if status is not Status.COMPLETED:
@@ -270,26 +301,15 @@ class Mover:
                 Stopped.GUARD if self._last_refused else Stopped.OTHER)
             self._book.set_status(journey_id, status, turn.note, ACTOR, run_id,
                                   turn.stopped_by or default)
-            return 0.0
+            return
         self._book.set_status(journey_id, Status.COMPLETED, turn.note, ACTOR, run_id)
-        if self._verifier is None:
-            return 0.0
         journey = self._book.get(journey_id)
-        if journey is None:
-            return 0.0
-        try:
-            shots = [(f"{s.screen} (then: {s.action})", self._recorder.read_shot(s.file))
-                     for s in journey.shots[-self._verifier.max_shots:]]
-            verdict = self._verifier.check(journey, shots)
-            self._book.set_verdict(journey_id, verdict.confirmed, verdict.reason, "verifier")
-            return verdict.cost_usd
-        except PlanLimitError:
-            self._book.set_verdict(journey_id, False, "not checked: plan limit", "verifier")
-            raise
-        except (LLMError, OSError) as err:
-            self._book.set_verdict(journey_id, False,
-                                   f"not checked: {str(err)[:120]}", "verifier")
-        return 0.0
+        if self._checks is None or journey is None:
+            return
+        last = journey.shots[-self._checks.max_shots:]
+        read = self._recorder.read_shot
+        self._checks.check(journey, lambda: [(f"{s.screen} (then: {s.action})", read(s.file))
+                                             for s in last])
 
     def _showing(self) -> tuple[str, ...]:
         """The code screens in front, for coverage. Never given to the model."""

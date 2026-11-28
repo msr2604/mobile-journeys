@@ -7,11 +7,15 @@ from pathlib import Path
 from journey.errors import ConfigError
 
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
+# Where model calls go: "plan" runs them through Claude Code on a signed-in Claude plan;
+# "api" sends them to the Anthropic API, billed per call to the key's account (opt-in).
+BACKENDS = ("plan", "api")
 
 
 @dataclass(frozen=True, slots=True)
 class Settings:
     home: Path = field(default_factory=lambda: Path("workspace"))
+    backend: str = "plan"
     model: str = "claude-opus-5-5"
     effort: str = "high"             # research and list tidy-up: few calls, most judgement
     # The explorer's moves: hundreds of calls, most of them simple ("tap Search").
@@ -34,6 +38,9 @@ class Settings:
         for effort in (self.effort, self.explore_effort):
             if effort not in EFFORTS:
                 raise ConfigError(f"effort must be one of {EFFORTS}, not {effort!r}")
+        if self.backend not in BACKENDS:
+            raise ConfigError(f"JOURNEY_BACKEND must be one of {BACKENDS}, not "
+                              f"{self.backend!r}")
         if self.quiet_seconds <= 0 or self.research_parallel < 1:
             raise ConfigError("quiet_seconds must be positive and research_parallel at least 1")
 
@@ -45,6 +52,7 @@ def load_settings(env: dict[str, str] | None = None) -> Settings:
     try:
         return Settings(
             home=Path(e.get("JOURNEY_HOME", str(base.home))).expanduser(),
+            backend=e.get("JOURNEY_BACKEND", base.backend),
             model=e.get("JOURNEY_MODEL", base.model),
             effort=e.get("JOURNEY_EFFORT", base.effort),
             explore_effort=e.get("JOURNEY_EXPLORE_EFFORT", base.explore_effort),

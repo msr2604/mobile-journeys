@@ -60,3 +60,18 @@ def test_an_attempt_that_got_no_answer_is_not_evidence_of_quiet() -> None:
     clock.advance(300)                      # the network was down the whole time
     quiet.attempt_failed()
     assert not quiet.should_stop()
+
+
+def test_a_new_kind_of_screen_counts_as_something_new() -> None:
+    """The explorer keeps looking while it still reaches parts of the app it had not seen."""
+    clock = FakeClock()
+    quiet = QuietWindow(120, clock)
+    for _ in range(4):
+        quiet.attempt_started()
+        clock.advance(100)
+        quiet.attempt_finished(new_journeys=0, new_screens=1)
+        assert not quiet.should_stop()
+    quiet.attempt_started()
+    clock.advance(130)
+    quiet.attempt_finished(new_journeys=0, new_screens=0)
+    assert quiet.should_stop()

@@ -63,3 +63,10 @@ why. Rules are never moved from code into a prompt.
 
 Add a block to `src/journey/catalog.toml`. If some of its screens need an account and the
 generic rules miss them, add a `scope_rule` with a pattern and the reason.
+
+## Licensing of contributions
+
+journey was created by Mayuresh Raut and is licensed under the Apache License 2.0. By
+opening a pull request you agree that your contribution is licensed the same way. Keep the
+[NOTICE](NOTICE) file and the credit in it intact; add yourself to the pull request
+description, and notable contributions are named in the [changelog](CHANGELOG.md).

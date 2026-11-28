@@ -225,3 +225,16 @@ def test_the_cost_the_tool_reports_is_kept() -> None:
         Request("system", "prompt", SCHEMA))
     assert reply.cost_usd == 0.0123
     assert llm(Runner(result({"answer": "5"}))).ask(Request("s", "p", SCHEMA)).cost_usd == 0
+
+
+def test_the_stable_part_of_the_prompt_goes_first_so_it_is_cached() -> None:
+    runner = Runner(stream({"answer": "ok"}))
+    llm(runner).ask(Request("system", "this screen", SCHEMA, images=(PNG,),
+                            prefix="the journey list"))
+    first, image, last = sent(runner.calls[1][1])
+    assert first == {"type": "text", "text": "the journey list"}
+    assert image["type"] == "image"
+    assert last["text"] == "this screen"
+    runner = Runner(result({"answer": "ok"}))
+    llm(runner).ask(Request("system", "question", SCHEMA, prefix="background"))
+    assert runner.calls[1][1]["input"] == "background\n\nquestion"

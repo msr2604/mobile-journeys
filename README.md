@@ -1,5 +1,7 @@
 # journey
 
+*Created by Mayuresh Raut · [Apache-2.0](LICENSE) · [how to cite](#citing-journey)*
+
 Give journey a mobile app. It works out what people use the app for, walks each of those
 user journeys in the real app with an AI agent, and hands back a screenshot strip per
 journey plus an honest number for how much of the app that covered.
@@ -28,8 +30,10 @@ app source code ──▶ 2. source ──▶ "N of M screens, K of L paths cove
    differ, and removes ones the app does not offer. What it saw in the app outranks what
    a web page says: later research cannot undo its corrections.
 
-Research and exploration both stop by the same rule: **no new journey for the last two
-minutes.** There is no other time limit.
+Research and exploration both stop by the same rule: **nothing new for the last two
+minutes.** For research, new means a new journey; for exploration, a new journey or a kind
+of screen not seen before in the run, so the explorer does not stop while it is still
+reaching new parts of the app. There is no other time limit.
 
 Three things make the result checkable rather than merely plausible:
 
@@ -63,18 +67,33 @@ with a test, like any other change.
 
 ## Quick start
 
-Needs Python 3.12+, the [Claude Code](https://claude.com/claude-code) CLI signed in to a
-Claude plan, `adb` with one running Android emulator, and `git`. No Python packages are
-required at run time. Installing the optional `fast` extra (`pip install -e ".[dev,fast]"`)
-makes the explorer read the screen several times faster and sends the model a smaller copy
-of each screenshot.
+Needs Python 3.12+, `adb` with one running Android emulator, `git`, and one way to reach
+Claude (below). No Python packages are required at run time.
 
 ```bash
-python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
-.venv/bin/journey doctor                 # is this machine ready?
-.venv/bin/journey serve                  # the live dashboard: http://127.0.0.1:8787
-.venv/bin/journey run wikipedia          # research, source, explore, report
+pipx install "git+https://github.com/msr2604/journey"      # or: make setup, from a clone
+journey doctor                           # is this machine ready? says what to fix
+journey serve                            # the live dashboard: http://127.0.0.1:8787
+journey run wikipedia                    # research, source, explore, report
 ```
+
+### Reaching Claude: two ways
+
+| | Claude plan (default) | Anthropic API (opt-in) |
+|---|---|---|
+| Who it is for | anyone with a Claude Pro or Max plan | anyone with an API key, e.g. in CI or a lab |
+| Set up | install [Claude Code](https://claude.com/claude-code), run `claude auth login` | `pipx install "appjourney[api] @ git+https://github.com/msr2604/journey"`, set `ANTHROPIC_API_KEY` |
+| Turn on | nothing to do | `export JOURNEY_BACKEND=api` |
+| Billing | your plan's usage | per call, to the key's account |
+
+Both send the same prompts, get the same structured answers and show the same "Model
+cost" on the dashboard. journey never switches to the API by itself: on the default
+backend, an API key in the environment is removed before Claude Code starts, so nothing
+is billed by surprise. The dashboard shows what each run's model calls cost at list
+prices, so you can judge a full walk before running many.
+
+The optional `fast` extra (`pip install "appjourney[fast]"`) makes the explorer read the
+screen several times faster and sends the model a smaller copy of each screenshot.
 
 Or one stage at a time:
 
@@ -90,6 +109,22 @@ journey stop     wikipedia               # end the running stage after its curre
 
 Everything journey writes goes under `workspace/` (set `JOURNEY_HOME` to move it).
 
+## How right was it?
+
+Everything else journey reports is measured against itself. For the outside check, a
+person writes an answer key:
+
+```bash
+journey score wikipedia --init     # answer_key.json: every journey found, nothing decided
+#   fill in: real (is this something people do?), shown (for journeys called done: do the
+#   last screenshots show the result?), and the real journeys that were missed
+journey score wikipedia            # precision, recall, and how often the second look agreed
+journey score wikipedia --json     # the same, for scripts
+```
+
+Only what the person decided is counted; anything left empty is reported as still to
+judge. Running `--init` again after a new run adds the new journeys and keeps every answer.
+
 ## Watching it live
 
 The journey list is one file, `book.json`, rewritten atomically after every change. Three
@@ -104,7 +139,8 @@ views read it, so what you see is always what the agents just did:
 
 ## The model
 
-Every model call is Claude Opus 5.5 through the Claude Code CLI on your Claude plan:
+Every model call is Claude Opus 5.5, through the Claude Code CLI on your Claude plan or,
+opt-in, the Anthropic API (see Quick start):
 high effort for research (few calls, the most judgement) and medium for the explorer's
 moves (hundreds of calls, most of them simple). Change these with `JOURNEY_MODEL`,
 `JOURNEY_EFFORT` and `JOURNEY_EXPLORE_EFFORT`. Each call is boxed in: no
@@ -164,6 +200,7 @@ src/journey/
   live/       dashboard server, terminal view, and the page (live/web: HTML, CSS, JS modules)
   lessons/    what a run says about journey itself: counted signals, filed suggestions
   stopping.py the shared "quiet for two minutes" rule
+  score.py    precision, recall and the second look, against a person's answer key
   pipeline.py the composition root: builds real adapters, runs the stages
   cli.py      the command line
 ```
@@ -182,3 +219,27 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 ## License
 
 Apache-2.0. See [LICENSE](LICENSE).
+
+## Citing journey
+
+journey was created by Mayuresh Raut. If you use it in research or build on it, please
+cite it; GitHub's "Cite this repository" button gives the entry from
+[CITATION.cff](CITATION.cff):
+
+```bibtex
+@software{raut_journey_2026,
+  author  = {Raut, Mayuresh},
+  title   = {journey: finding and walking the user journeys of mobile apps with an AI agent},
+  year    = {2026},
+  version = {0.1.0},
+  url     = {https://github.com/msr2604/journey},
+  license = {Apache-2.0}
+}
+```
+
+## License
+
+Copyright 2026 Mayuresh Raut. Licensed under the [Apache License 2.0](LICENSE). Copies and
+derived works must keep the [NOTICE](NOTICE) file, which carries the credit. Contributions
+are welcome ([CONTRIBUTING.md](CONTRIBUTING.md), [code of conduct](CODE_OF_CONDUCT.md),
+[security reports](SECURITY.md)).

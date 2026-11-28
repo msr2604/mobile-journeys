@@ -11,7 +11,10 @@ What it enforces (the words are in journey.safety.rules):
 - never a swipe from the top edge (it pulls down the system's notification or control
   panel, on Android and iOS alike); a tap near the top only on a control of the app under
   test (a full-screen app puts its toolbar there), never on the system's status bar
-- never a sideways swipe on a list row (swipe-to-delete)
+- never a sideways swipe on a list row (swipe-to-delete); a sideways swipe on items laid
+  out side by side (a carousel, a pager) only scrolls them and is allowed
+- "Submit" only where it sends nothing: never on a screen with a text field or with words
+  of a form that reaches people or the company (report, feedback, review, message...)
 - a tap is judged by the control under the point *and* the control that receives the click,
   so tapping a button's icon or a row's switch is the same as tapping the button or row
 - when the screen's elements cannot be read at all, nothing is tapped: the guard fails
@@ -79,7 +82,8 @@ class Guard:
             return self.check_tap(obs, x1, y1)
         if abs(dx) > abs(dy):
             for el in obs.elements:
-                if el.in_list and (el.clickable or el.long_clickable) and el.contains(x1, y1):
+                if (el.in_list and (el.clickable or el.long_clickable)
+                        and el.contains(x1, y1) and not side_by_side(obs, el)):
                     return _refuse("a sideways swipe on a list row may delete or archive it")
         return ALLOW
 
@@ -124,6 +128,8 @@ class Guard:
                 return _refuse(f"{hit!r} is never pressed ({shown!r})")
             if rules.ACCOUNT_DELETE_RX.search(label):
                 return _refuse(f"deleting an account is never pressed ({shown!r})")
+            if is_button(label) and rules.FORM_SEND_RX.search(label) and is_form(obs):
+                return _refuse(f"{shown!r} would send what is on this form")
         for label in labels:
             if rules.MONEY_HINT_RX.search(label) and (el.clickable or is_button(label)):
                 return _refuse(f"{shown!r} shows a price or a paid plan")
@@ -208,6 +214,32 @@ def _words_of_id(resource_id: str) -> str:
     """An icon-only button says what it does in its id: "btnPublish" -> "btn publish"."""
     rid = resource_id.rsplit(":id/", maxsplit=1)[-1]
     return normalise(re.sub(r"([a-z])([A-Z])", r"\1 \2", rid).replace("_", " "))
+
+
+def is_form(obs: Observation) -> bool:
+    """The screen collects something to send: a text field, or the words of a form that
+    reaches people or the company."""
+    if any(e.editable for e in obs.elements):
+        return True
+    return any(rules.FORM_WORDS_RX.search(text) for e in obs.elements
+               for text in (e.text, e.desc) if text)
+
+
+def side_by_side(obs: Observation, item: Element) -> bool:
+    """`item` sits in a row of items next to each other (a carousel, a pager, a grid), not
+    in a column of rows: another list item beside it shares most of its height. In a
+    column of rows a sideways swipe may delete a row; beside each other it scrolls."""
+    _, top, _, bottom = item.bounds
+    height = max(1, bottom - top)
+    for other in obs.elements:
+        if other is item or not other.in_list or not (other.clickable or other.long_clickable):
+            continue
+        ox1, oy1, ox2, oy2 = other.bounds
+        beside = ox2 <= item.bounds[0] or ox1 >= item.bounds[2]
+        shared = min(bottom, oy2) - max(top, oy1)
+        if beside and shared >= 0.5 * min(height, max(1, oy2 - oy1)):
+            return True
+    return False
 
 
 def shows_price(obs: Observation) -> bool:

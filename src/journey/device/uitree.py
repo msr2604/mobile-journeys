@@ -103,6 +103,15 @@ def in_front(elements: list[Element], package: str) -> list[Element]:
     return mine
 
 
+def structure(elements: list[Element] | tuple[Element, ...]) -> str:
+    """A fingerprint of what *kind* of screen this is: which kinds of controls, with which
+    ids, ignoring every text. Two articles share one; an article and the settings do not.
+    Used to notice a screen not seen before, on any platform, without the model."""
+    parts = sorted({f"{e.cls.rsplit('.', 1)[-1]}|{e.resource_id}" for e in elements
+                    if e.area > 0 and (e.resource_id or e.clickable or e.editable)})
+    return hashlib.sha1("\n".join(parts).encode(), usedforsecurity=False).hexdigest()[:12]
+
+
 def signature(elements: list[Element] | tuple[Element, ...]) -> str:
     """A short fingerprint of what is on screen, to notice "that changed nothing"."""
     parts = sorted(f"{e.cls.rsplit('.', 1)[-1]}|{e.resource_id}|{e.label[:24]}|{e.checked}"

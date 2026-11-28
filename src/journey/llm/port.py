@@ -18,6 +18,9 @@ class Request:
     images: tuple[bytes, ...] = ()          # PNG screenshots to look at
     web: bool = False                       # may search and read the public web
     blocked_domains: tuple[str, ...] = ()   # never fetched (with web=True)
+    # The part of the prompt that rarely changes between calls (the journey list). It is
+    # sent first, before the screenshots, so repeated calls read it from the cache.
+    prefix: str = ""
 
 
 @dataclass(frozen=True, slots=True)

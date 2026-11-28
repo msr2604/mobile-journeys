@@ -8,7 +8,21 @@ dynamic = ["version"]
 description = "Finds the user journeys of a mobile app from public information, then walks them in the real app with an AI agent and records what it saw."
 readme = "README.md"
 license = { file = "LICENSE" }
+authors = [{ name = "Mayuresh Raut" }]
+maintainers = [{ name = "Mayuresh Raut" }]
 requires-python = ">=3.12"
+keywords = ["mobile", "android", "ios", "user journeys", "gui testing", "ai agent",
+            "test coverage", "claude"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: Apache Software License",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Software Development :: Testing",
+]
 dependencies = []          # standard library only; `pip install appjourney[fast]` adds speed
 
 [project.optional-dependencies]
@@ -16,9 +30,21 @@ dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.11"]
 # Optional speed: a helper that reads the screen several times faster than plain adb, and
 # Pillow (which it brings) to shrink the model's copy of each screenshot.
 fast = ["uiautomator2>=3"]
+# Optional: model calls through the Anthropic API instead of a Claude plan
+# (JOURNEY_BACKEND=api; billed per call to the key's account).
+api = ["anthropic>=1.1"]
+
+[project.urls]
+Homepage = "https://github.com/msr2604/journey"
+Source = "https://github.com/msr2604/journey"
+Issues = "https://github.com/msr2604/journey/issues"
+Changelog = "https://github.com/msr2604/journey/blob/main/CHANGELOG.md"
 
 [project.scripts]
 journey = "journey.cli:main"
+
+[tool.setuptools]
+license-files = ["LICENSE", "NOTICE"]     # the credit travels with every copy
 
 [tool.setuptools.packages.find]
 where = ["src"]
