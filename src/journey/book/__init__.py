@@ -1,4 +1,7 @@
-"""The journey list ("book"): its data, its rules and how it is saved."""
+"""The journey list ("book"): its data, its rules and how it is saved.
+
+Depends on: journey.workspace (where the list is saved) and journey.errors.
+"""
 
 from journey.book.book import Book
 from journey.book.model import (

@@ -11,7 +11,7 @@ import hashlib
 import re
 import xml.etree.ElementTree as ET
 
-from journey.device.port import Element
+from journey.screen import Element
 
 _EDITABLE = re.compile(r"EditText|TextField|SearchView|AutoComplete", re.I)
 _ADAPTER_VIEWS = ("ListView", "GridView", "DropDownListView", "ExpandableListView")

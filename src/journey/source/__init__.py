@@ -1,4 +1,7 @@
-"""Stage 2: screens and paths counted from the app's source code (measurement only)."""
+"""Stage 2: screens and paths counted from the app's source code (measurement only).
+
+Depends on: journey.catalog, journey.errors. Needs no phone and no model.
+"""
 
 from journey.source.analyzer import analyze
 from journey.source.checkout import commit_of, ensure_checkout

@@ -193,10 +193,12 @@ src/journey/
   research/   stage 1: lenses, prompts, the research loop
   source/     stage 2: Android and iOS readers, scope rules, checkout
   explore/    stage 3: the loop over journeys, one move, the executor, prompts, the recorder
-  safety/     the guard and the words it goes by
-  device/     the phone interface, the adb adapter, and the screen readers (plain and fast)
-  llm/        the model interface and the Claude Code adapter
-  coverage/   the referee (what is showing) and the measure
+  screen.py   what is on a phone screen, as plain data (depends on nothing)
+  safety/     the guard and the words it goes by (needs only screen.py)
+  device/     the phone interface, the adb adapter, the screen readers (plain and fast),
+              and the referee that reads which code screen is showing
+  llm/        the model interface: Claude Code on a plan, or the Anthropic API
+  coverage/   the measure: screens reached and paths taken, against the source map
   live/       dashboard server, terminal view, and the page (live/web: HTML, CSS, JS modules)
   lessons/    what a run says about journey itself: counted signals, filed suggestions
   stopping.py the shared "quiet for two minutes" rule

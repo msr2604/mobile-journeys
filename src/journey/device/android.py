@@ -17,9 +17,9 @@ from collections.abc import Callable
 from pathlib import Path
 
 from journey.device import uitree
-from journey.device.port import Observation
 from journey.device.reader import TreeReader, best_reader
 from journey.errors import ConfigError, DeviceError
+from journey.screen import Observation
 
 MIN_GAP_S = 1.0             # between inputs: a careful reader's pace, never a flood
 KEYBOARD_HIDE_S = 0.5

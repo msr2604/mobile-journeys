@@ -213,6 +213,45 @@ browser, and `pytest` runs those tests too when Node is installed.
 There is deliberately no path from a lesson to a prompt or a guard rule at run time. A
 model that could loosen its own guard by "learning" would undo the reason the guard is code.
 
+## Parts and how to split them
+
+journey is one repository, but it is built from parts that each have one job and a short,
+written list of what they may use. `tests/test_architecture.py` holds that list (`ALLOWED`)
+and fails when a part imports anything else, or when two parts would depend on each other.
+So any part can be lifted into a repository of its own with exactly the parts it lists.
+
+| Part | Folder | Its job | Uses | Stands alone? |
+|---|---|---|---|---|
+| Screen types | `screen.py` | what is on a phone screen, as plain data | nothing | shared |
+| Journey list | `book/`, `workspace.py`, `catalog.py`, `errors.py` | the list, its rules, where it is saved, the known apps | itself | the shared kernel |
+| Safety guard | `safety/` | may this action touch the phone? | `screen` | **yes**, with `screen.py` |
+| Research | `research/` | journeys from public information, quotes checked, "found N of about M" | kernel, `llm`, `stopping` | **yes**, with the kernel and `llm` |
+| Source | `source/` | screens and paths from Android and iOS source code, with scope | `catalog`, `errors` | **yes** |
+| Coverage | `coverage/` | screens reached and paths taken, against the source map | `source` | with `source` |
+| Explorer | `explore/` | an agent walks each journey; the second look checks "done" | kernel, `device`, `llm`, `safety`, `screen`, `stopping` | the core of journey |
+| Scoring | `score.py` | precision, recall and second-look agreement against an answer key | `book` | **yes**, with the kernel |
+| Lessons | `lessons/` | counted facts from a run, suggested changes for a person | `book`, `llm` | with the kernel and `llm` |
+| Phone | `device/` | reading the screen and touching it (adb today) | `screen`, `errors` | **yes** |
+| Models | `llm/` | one structured answer per request (Claude plan or API) | `errors`, `imaging` | **yes** |
+| Views | `live/`, `report.py` | dashboard, terminal view, the run report (read only) | the other parts' records | no |
+| Program | `pipeline.py`, `cli.py`, `doctor.py`, `config.py` | builds the real tools and runs the stages | everything | no |
+
+To split a part out:
+
+1. Copy its folder and every part its `ALLOWED` entry lists (and what those list). The
+   guard, for example, is `safety/` plus `screen.py`.
+2. Rename the imports (`journey.safety` to the new package's name); nothing else in the
+   code refers to journey.
+3. Take its tests (`tests/test_<part>.py`) and the fakes they use from `tests/fakes.py`;
+   tests use fakes, never the network, a model or a phone.
+4. Keep the Apache-2.0 `LICENSE` and the `NOTICE` file with the credit, and a citation file
+   pointing back to journey.
+5. In journey, depend on the new package instead and delete the copy; the rule in
+   `ALLOWED` stays, now pointing at the package.
+
+Adding an import between parts is a design decision: change `ALLOWED` in the same commit,
+on purpose, so the map above stays true.
+
 ## Decisions worth knowing
 
 - **The model's output is data to validate, not text to trust.** Every answer is held to a

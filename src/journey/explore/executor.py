@@ -14,11 +14,12 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from journey.device.port import Device, Element, Observation
+from journey.device.port import Device
 from journey.errors import DeviceError
 from journey.explore.turn import COORD_MAX, Action, ActionType
 from journey.safety import Guard
 from journey.safety.guard import pressed
+from journey.screen import Element, Observation
 
 SCROLL_SHARE = 0.55          # of the scrolled area: new content with some overlap
 WAIT_S = 2.0

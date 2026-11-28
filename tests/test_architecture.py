@@ -110,3 +110,77 @@ def test_nothing_reaches_back_into_the_pipeline_or_the_command_line() -> None:
     for module in IMPORTS:
         if module not in ("cli", "__main__", "pipeline"):
             assert uses(module, "pipeline", "cli") == set(), module
+
+
+# Every part of journey and what it may import from the rest. A part can be lifted into a
+# repository of its own together with what it lists here (and what those list), and
+# nothing else; docs/ARCHITECTURE.md, "Parts and how to split them", says which parts are
+# meant to stand alone. A new import between parts must be added here on purpose.
+KERNEL = {"errors", "catalog", "workspace", "book"}      # the journey list and where it lives
+STAGES_AND_BELOW = KERNEL | {"config", "coverage", "device", "explore", "imaging", "lessons",
+                             "live", "llm", "report", "research", "safety", "score", "screen",
+                             "source", "stopping"}
+ALLOWED: dict[str, set[str]] = {
+    # shared, depending on (almost) nothing
+    "errors": set(), "screen": set(), "imaging": set(), "stopping": set(),
+    "catalog": {"errors"}, "workspace": {"catalog"}, "book": {"errors", "workspace"},
+    "config": {"errors"},
+    # ports and their adapters
+    "llm": {"errors", "imaging"},
+    "device": {"errors", "screen"},
+    # the stages and checks, each standing on the shared parts only
+    "safety": {"screen"},
+    "source": {"catalog", "errors"},
+    "coverage": {"source"},
+    "research": KERNEL | {"journey", "llm", "stopping"},
+    "explore": KERNEL | {"device", "imaging", "llm", "safety", "screen", "stopping"},
+    "lessons": {"book", "llm"},
+    "score": {"book"},
+    # the views and the program around them
+    "live": KERNEL | {"coverage", "explore", "imaging", "lessons", "research", "source"},
+    "report": {"book", "live"},
+    "doctor": {"config", "device", "errors", "llm"},
+    "pipeline": STAGES_AND_BELOW,
+    "cli": STAGES_AND_BELOW | {"doctor", "journey", "pipeline"},
+    "__main__": {"cli"},
+    "__init__": set(),                     # the package itself: its version and nothing else
+}
+
+
+def parts_used(module: str) -> set[str]:
+    """The parts of journey (top-level packages or modules) that `module` imports."""
+    used = set()
+    for name in IMPORTS[module]:
+        if name == "journey" or name.startswith("journey."):
+            rest = name.split(".")
+            used.add(rest[1] if len(rest) > 1 and rest[1] != "__version__" else "journey")
+    return used - {package(module)}
+
+
+def test_every_part_imports_only_what_it_is_allowed() -> None:
+    for module in IMPORTS:
+        part = package(module)
+        assert part in ALLOWED, f"{part} is a new part: add it to ALLOWED"
+        extra = parts_used(module) - ALLOWED[part]
+        assert not extra, f"{module} imports {sorted(extra)}, which {part} may not use"
+
+
+def test_no_two_parts_depend_on_each_other() -> None:
+    """The parts form layers: following the allowed imports never comes back round."""
+    def reach(part: str, seen: frozenset[str]) -> None:
+        for other in ALLOWED.get(part, set()):
+            assert other not in seen, f"import loop: {' -> '.join([*seen, other])}"
+            reach(other, seen | {other})
+
+    for part in ALLOWED:
+        reach(part, frozenset({part}))
+
+
+def test_the_guard_stands_alone_with_the_screen_types() -> None:
+    """The safety guard is the part most likely to be used on its own."""
+    assert all(parts_used(m) <= {"screen"} for m in IMPORTS if package(m) == "safety")
+    assert parts_used("screen") == set()
+
+
+def test_the_explorer_never_sees_the_measuring_stick() -> None:
+    assert offenders("explore", "coverage") == {}

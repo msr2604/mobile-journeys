@@ -1,8 +1,8 @@
 """The explorer looks at a screen only once it has stopped changing."""
 
 from fakes import FakeClock, el
-from journey.device.port import Element, Observation
 from journey.explore.settle import settled_look
+from journey.screen import Element, Observation
 
 PNG = b"png"
 

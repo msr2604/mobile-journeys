@@ -4,7 +4,7 @@ from typing import Any
 
 from journey.book import Journey, Shot
 from journey.catalog import App, Platform
-from journey.device.port import Element, Observation
+from journey.screen import Element, Observation
 
 VERSION = "explore-7"
 MAX_ELEMENTS = 90

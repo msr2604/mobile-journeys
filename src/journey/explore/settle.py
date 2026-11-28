@@ -14,7 +14,8 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from journey.device.port import Device, Observation
+from journey.device.port import Device
+from journey.screen import Observation
 
 INTERVAL = 0.3               # seconds between a look and the glance that confirms it
 

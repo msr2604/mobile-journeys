@@ -7,9 +7,9 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from journey.device.port import Element, Observation
 from journey.errors import LLMError
 from journey.llm import Reply, Request
+from journey.screen import Element, Observation
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\0" * 16
 

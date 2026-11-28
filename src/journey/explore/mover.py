@@ -23,9 +23,9 @@ from dataclasses import dataclass
 from journey.book import Book, Origin, Status, Stopped
 from journey.book.book import Clock
 from journey.catalog import App, Platform
-from journey.coverage import parse_showing
 from journey.device import uitree
-from journey.device.port import Device, Observation
+from journey.device.port import Device
+from journey.device.showing import parse_showing
 from journey.errors import DeviceError, LLMError, PlanLimitError
 from journey.explore import prompts
 from journey.explore.executor import Executor, Outcome
@@ -36,6 +36,7 @@ from journey.explore.turn import TURN_SCHEMA, ActionType, JourneyState, Turn, Wo
 from journey.explore.verifier import Verifier
 from journey.llm import LLM, Request, ask_with_retry
 from journey.safety import Guard
+from journey.screen import Observation
 from journey.stopping import QuietWindow
 
 log = logging.getLogger(__name__)

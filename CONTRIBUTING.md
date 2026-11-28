@@ -19,7 +19,9 @@ Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) first. The short version:
 - Only `pipeline.py` builds real adapters.
 - These boundaries are tests, not only words: `tests/test_architecture.py` reads every
   import and fails when, say, research imports the source reader or the dashboard imports
-  a model. If a change trips one, move the code rather than loosen the rule.
+  a model. It also lists every part and what it may use (`ALLOWED`), so any part can be
+  split into its own repository ([docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), "Parts and
+  how to split them"). If a change trips one, move the code rather than loosen the rule.
 - The journey list (`book/`) is the only shared state, and every change to it goes through
   `Book`.
 

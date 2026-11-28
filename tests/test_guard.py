@@ -3,9 +3,9 @@
 import pytest
 
 from fakes import PNG, el
-from journey.device.port import Element, Observation
 from journey.safety import Guard
 from journey.safety.guard import hard_stop
+from journey.screen import Element, Observation
 
 APP = "com.example"
 

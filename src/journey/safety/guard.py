@@ -30,8 +30,8 @@ A refusal is an ordinary answer: the agent is told why and picks something else.
 import re
 from dataclasses import dataclass
 
-from journey.device.port import Element, Observation
 from journey.safety import rules
+from journey.screen import Element, Observation
 
 TOP_EDGE_SHARE = 0.035       # of the screen height: where the system's status bar lives
 SHORT_SWIPE_PX = 30

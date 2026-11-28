@@ -1,6 +1,7 @@
 """Coverage: which code screens were showing, and what share of the map was reached."""
 
-from journey.coverage import Seen, measure, parse_showing, seen_from_steps
+from journey.coverage import Seen, measure, seen_from_steps
+from journey.device.showing import parse_showing
 from journey.source.model import Scope, SourceMap, SourcePath, SourceScreen
 
 DUMP = """TASK 12:
