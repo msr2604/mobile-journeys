@@ -8,7 +8,7 @@ from journey.catalog import App, Platform, ScopeRule
 from journey.source import Scope, analyze
 from journey.source.checkout import match_tag
 from journey.source.scan import strip_comments
-from journey.source.scope import sign_in_gate
+from journey.source.scope import SAFETY_WORDS, name_words, sign_in_gate
 
 MANIFEST = """<manifest><application>
   <activity android:name=".MainActivity"><intent-filter>
@@ -19,6 +19,11 @@ MANIFEST = """<manifest><application>
   <activity android:name=".DeveloperSettingsActivity" />
   <activity android:name=".OrphanActivity" />
   <activity android:name=".FeedbackActivity" />
+  <activity android:name=".DonateActivity" />
+  <activity android:name=".GooglePayActivity" />
+  <activity android:name=".CardActivity" />
+  <activity android:name=".EditSuccessActivity" />
+  <activity android:name=".DisplaySettingsActivity" />
 </application></manifest>"""
 
 KOTLIN = {
@@ -40,7 +45,19 @@ KOTLIN = {
     "ArticleActivity.kt": """
         class ArticleActivity : BaseActivity() {
             fun share() { ShareDialog().show(supportFragmentManager, "share") }
+            fun donate() { startActivity(DonateActivity.newIntent(this)) }
+            fun saved() { startActivity(EditSuccessActivity.newIntent(this)) }
+            fun display() { startActivity(DisplaySettingsActivity.newIntent(this)) }
         }""",
+    "DonateActivity.kt": """
+        class DonateActivity : BaseActivity() {
+            fun pay() { startActivity(CardActivity.newIntent(this)) }
+            fun wallet() { startActivity(GooglePayActivity.newIntent(this)) }
+        }""",
+    "CardActivity.kt": "class CardActivity : BaseActivity()",
+    "GooglePayActivity.kt": "class GooglePayActivity : BaseActivity()",
+    "EditSuccessActivity.kt": "class EditSuccessActivity : BaseActivity()",
+    "DisplaySettingsActivity.kt": "class DisplaySettingsActivity : BaseActivity()",
     "ShareDialog.kt": "class ShareDialog : BottomSheetDialogFragment()",
     "TabAdapter.kt": """
         class TabAdapter(a: Any) {
@@ -113,9 +130,10 @@ def test_a_screen_reached_through_a_helper_class_is_linked(android_root: Path) -
     assert by_name["OrphanActivity"].scope is Scope.UNLINKED       # nothing leads to it
     assert by_name["FeedbackActivity"].scope is Scope.UNLINKED
     summary = source.summary()
-    assert summary["screens"] == 9
-    assert summary["screens_in_scope"] == 4
+    assert summary["screens"] == 14
+    assert summary["screens_in_scope"] == 5
     assert summary["screens_unlinked"] == 2
+    assert summary["screens_safety"] == 4
 
 
 def test_an_apps_own_reviewed_rules_are_applied(android_root: Path) -> None:
@@ -208,3 +226,42 @@ def test_the_tag_matching_the_installed_version_is_chosen() -> None:
     assert match_tag(tags, "2.7") == "v2.7"
     assert match_tag(tags, "9.9") is None
     assert match_tag(tags, "") is None
+
+
+def test_screens_only_reached_past_a_safety_limit_are_out_of_scope(android_root: Path) -> None:
+    """No walk pays, donates or publishes, so those screens cannot count against coverage."""
+    source = analyze(demo_app(), Platform.ANDROID, android_root)
+    by_name = {s.name: s for s in source.screens}
+    for name in ("DonateActivity", "GooglePayActivity", "EditSuccessActivity"):
+        assert by_name[name].scope is Scope.SAFETY, name
+    assert by_name["CardActivity"].scope is Scope.SAFETY             # only way in: Donate
+    assert "every way in" in by_name["CardActivity"].why
+    assert by_name["DisplaySettingsActivity"].scope is Scope.IN      # "Display" is not "pay"
+    into_donate = next(p for p in source.paths if p.dst == "DonateActivity")
+    assert into_donate.scope is Scope.SAFETY
+
+
+@pytest.mark.parametrize(("name", "words"), [
+    ("DescriptionEditSuccessActivity", "description edit success activity"),
+    ("URLPayView", "url pay view"),
+    ("checkout_screen", "checkout screen"),
+    ("ThankYouViewController", "thank you view controller"),
+])
+def test_class_names_are_read_word_by_word(name: str, words: str) -> None:
+    assert name_words(name) == words
+
+
+@pytest.mark.parametrize("name", [
+    "PaymentViewController", "CheckoutView", "PurchaseFlowFragment", "BillingActivity",
+    "OrderConfirmationScreen", "ReceiptViewController", "ThankYouView",
+])
+def test_paying_and_finished_transaction_screens_on_any_platform(name: str) -> None:
+    assert SAFETY_WORDS.search(name_words(name))
+
+
+@pytest.mark.parametrize("name", [
+    "DisplayActivity", "PayloadInspector", "RepaymentHistory", "SettingsView",
+    "DonationReminderActivity", "SubscriptionsView", "PremiumView",
+])
+def test_screens_one_can_look_at_without_paying_stay_in_scope(name: str) -> None:
+    assert not SAFETY_WORDS.search(name_words(name))

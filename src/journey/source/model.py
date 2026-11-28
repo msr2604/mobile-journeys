@@ -10,6 +10,8 @@ class Scope(StrEnum):
     SIGN_IN = "sign_in"        # only with an account: out of scope
     INTERNAL = "internal"      # developer or debug screen: users never see it
     UNLINKED = "unlinked"      # the code shows no way in from the app's start
+    SAFETY = "safety"          # opens only after a step the guard never takes (paying,
+                               # donating, publishing): no walk can reach it
 
 
 @dataclass(slots=True)
@@ -57,7 +59,7 @@ class SourceMap:
         return {"screens": len(self.screens), "paths": len(self.paths),
                 "screens_in_scope": by_scope["in"], "paths_in_scope": len(self.in_scope_paths()),
                 "screens_sign_in": by_scope["sign_in"], "screens_internal": by_scope["internal"],
-                "screens_unlinked": by_scope["unlinked"]}
+                "screens_unlinked": by_scope["unlinked"], "screens_safety": by_scope["safety"]}
 
     def to_dict(self) -> dict[str, Any]:
         return {"schema": 1, "summary": self.summary(), **asdict(self)}

@@ -67,9 +67,9 @@ stops at the step that would publish, pay or reach another person.
 ## The model call
 
 Each call to the model is isolated (`journey/llm/claude_code.py`): no settings, hooks,
-plugins, MCP servers, CLAUDE.md or memory; tools limited to what the call needs; file
-reads limited to a private temp folder that holds only the screenshot; the environment
-scrubbed of API keys. Research calls get web search and fetch and nothing else, and are
+plugins, MCP servers, CLAUDE.md or memory; tools limited to what the call needs. A call
+that looks at the phone has no tools at all: the screenshot travels inside the message.
+The environment is scrubbed of API keys. Research calls get web search and fetch and nothing else, and are
 blocked from source-code hosts and app-binary sites.
 
 ## The source check

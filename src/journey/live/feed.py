@@ -9,6 +9,7 @@ progress line); a person watching wants to know what changed in the journey list
   ("Research: 12 added, 5 updated") and the names underneath
 - kept one by one: what the explorer changed and why, how each walked journey ended (and
   what stopped it), and what the second look said about each "done" claim
+- merged: a "done" claim and its second look are one row ("Done, confirmed")
 """
 
 from collections.abc import Iterable, Mapping
@@ -16,7 +17,7 @@ from typing import Any
 
 FINAL = {"completed": "Says it is done", "blocked": "Stopped at a safety limit",
          "not_found": "Not in the app", "partial": "Not finished"}
-CHECKED = {"completed": "Confirmed", "unverified": "Not confirmed"}
+CHECKED = {"completed": "Done, confirmed", "unverified": "Said done, not confirmed"}
 STOPPED = {"sign_in": "needs sign-in", "payment": "costs money", "publishing": "would publish",
            "guard": "the guard refused", "missing_data": "the phone lacks something",
            "not_offered": "the app does not offer it", "out_of_moves": "ran out of moves",
@@ -33,6 +34,9 @@ def digest(events: Iterable[Mapping[str, Any]], limit: int = 30) -> list[dict[st
         row = _row(event)
         if row is None:
             continue
+        claim = row.pop("settles", "")
+        if claim:                                  # the second look replaces the claim's row
+            rows = [r for r in rows if r["title"] != claim]
         last = rows[-1] if rows else None
         if last is not None and row["group"] and last["group"] == row["group"]:
             last["items"].extend(row["items"])
@@ -62,7 +66,8 @@ def _row(event: Mapping[str, Any]) -> dict[str, Any] | None:
     if kind == "status" and data.get("check") and data.get("status") in CHECKED:
         name = summary.rsplit(":", 1)[0]          # the second look at a "completed" claim
         return {**base, "tone": str(data["status"]), "detail": str(data.get("outcome", "")),
-                "title": f"{CHECKED[data['status']]}: {name}"}
+                "title": f"{CHECKED[data['status']]}: {name}",
+                "settles": f"{FINAL['completed']}: {name}"}
     if kind == "status" and data.get("status") in FINAL:
         name = summary.rsplit(":", 1)[0]
         why = STOPPED.get(str(data.get("stopped_by", "")), "")

@@ -217,4 +217,5 @@ def _source_line(s: dict[str, int]) -> str:
     return (f"source: {s['screens']} screens, {s['paths']} paths; in scope "
             f"{s['screens_in_scope']} screens, {s['paths_in_scope']} paths "
             f"({s['screens_sign_in']} screens need sign-in, {s['screens_internal']} internal, "
-            f"{s['screens_unlinked']} unlinked)")
+            f"{s['screens_unlinked']} unlinked, {s.get('screens_safety', 0)} behind a "
+            "safety limit)")

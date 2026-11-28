@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { coverageSheet, feed, filterBar, freshnessText, headline, journeyList, journeyRow, metrics, statusPill } from "../../src/journey/live/web/render.js";
+import { costRow, coverageSheet, feed, filterBar, freshnessText, headline, journeyList, journeyRow, metrics, statusPill } from "../../src/journey/live/web/render.js";
 import { journey, state } from "./fixtures.mjs";
 
 const HOSTILE = `</script><img src=x onerror=alert(1)>`;
@@ -117,4 +117,37 @@ test("the freshness note says what is going on in plain words", () => {
   assert.match(freshnessText({kind: "live", changed: 0, since: 2000, quiet: 240_000}),
     /^live · checked 2 s ago · no change for 4 min$/);
   assert.match(freshnessText({kind: "down", since: 30_000}), /not reachable \(last answer 30 s ago\)/);
+});
+
+test("the run's model cost is shown, or says it was not recorded", () => {
+  const run = {moves: 260, spent: {tokens_in: 4_100_000, tokens_out: 120_000, cost_usd: 31.2, costed_moves: 260}};
+  const html = costRow(run);
+  for (const text of ["<b>$31.20</b>", "at API list prices", "$0.120 per move", "4.1M tokens in", "120k out"])
+    assert.ok(html.includes(text), `missing: ${text}`);
+  assert.doesNotMatch(html, /from \d+ of/);
+  assert.match(costRow({...run, moves: 300}), /from 260 of 300 moves/);
+  assert.match(costRow({moves: 3, spent: {tokens_in: 900, tokens_out: 10, cost_usd: null, costed_moves: 0}}),
+               /not recorded for this run · 900 tokens in/);
+  assert.equal(costRow({moves: 0, spent: null}), "");
+  assert.match(metrics(state([], {run: {...run, refused: 0, missed: 0}}), 0), /Model cost/);
+});
+
+test("each count in the headline has a key in its bar colour", () => {
+  const html = headline(state([journey("a", "completed"), journey("b", "unverified"),
+                               journey("c", "blocked"), journey("d", "proposed")]));
+  for (const k of ["completed", "look", "stopped", "absent", "todo"])
+    assert.match(html, new RegExp(`<i class="key ${k}"`));
+  assert.match(html, /<b>1<\/b> worth a look/);
+  assert.match(html, /<b>1<\/b> stopped at a safety limit/);
+  assert.match(html, /<i class="stopped" style="width:25.0%">/);
+});
+
+test("the run time names the time per move, and the split on its own line", () => {
+  const base = state([]);
+  const s = {...base, run: {...base.run, stopped: "no new journey",
+                            timing: {look_s: 3.4, model_s: 7.4, act_s: 1.2, total_s: 12}}};
+  const html = metrics(s, 0);
+  assert.match(html, /Run time/);
+  assert.match(html, /class="sub">each move: look 3.4 s · model 7.4 s · act 1.2 s/);
+  assert.doesNotMatch(html, /no new journey/);           // already said in the header
 });

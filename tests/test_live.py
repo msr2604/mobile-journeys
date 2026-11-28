@@ -330,11 +330,14 @@ def test_the_feed_tells_a_claim_from_a_confirmation_and_says_what_stopped_a_walk
         event("sources", "Save an article", "source-check", found=2, cited=3),
     ])
     assert [(r["title"], r["tone"]) for r in rows] == [
-        ("Says it is done: Save an article", "claimed"),
-        ("Confirmed: Save an article", "completed"),
-        ("Not confirmed: Open a tab", "unverified"),
+        ("Done, confirmed: Save an article", "completed"),     # the claim's row is merged in
+        ("Said done, not confirmed: Open a tab", "unverified"),
         ("Stopped at a safety limit: Sync lists", "blocked")]
-    assert rows[3]["detail"] == "needs sign-in: a sign-in screen"
+    assert rows[0]["detail"] == "the Saved list shows the article"
+    assert rows[2]["detail"] == "needs sign-in: a sign-in screen"
+    claim_only = digest([event("status", "Save an article: completed", "explorer",
+                               status="completed", outcome="the list shows it")])
+    assert claim_only[0]["title"] == "Says it is done: Save an article"   # check pending"
 
 
 def test_the_state_carries_the_estimate_and_the_makers_sites(ws: Workspace) -> None:
@@ -349,3 +352,16 @@ def test_the_state_carries_the_estimate_and_the_makers_sites(ws: Workspace) -> N
                                  "share": 1.0} or state["estimate"]["found"] == 2
     assert "wikipedia.org" in state["app"]["first_party"]
     assert "play.google.com" in state["app"]["first_party"]
+
+
+def test_a_runs_cost_is_added_up_only_from_steps_that_recorded_it(ws: Workspace) -> None:
+    run = ws.app(APP, Platform.ANDROID).run("run-1")
+    info = app_state(ws, APP, Platform.ANDROID)["run"]
+    assert info["spent"]["cost_usd"] is None             # an older run: tokens only
+    run.steps.write_text("\n".join(json.dumps(s) for s in [
+        {"seq": 1, "showing": [], "tokens_in": 15000, "tokens_out": 400, "cost_usd": 0.051},
+        {"seq": 2, "showing": [], "tokens_in": 16000, "tokens_out": 500, "cost_usd": 0.06}])
+        + "\n")
+    spent = app_state(ws, APP, Platform.ANDROID)["run"]["spent"]
+    assert spent == {"tokens_in": 31000, "tokens_out": 900, "cost_usd": 0.11,
+                     "costed_moves": 2}

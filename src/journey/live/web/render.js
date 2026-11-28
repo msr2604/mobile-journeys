@@ -12,6 +12,10 @@ export function statusPill(status) {
   return `<span class="status tone-${s.tone}"><span aria-hidden="true">${s.icon}</span>${esc(s.label)}</span>`;
 }
 
+// The bar's parts in order, each with the words its key uses. "todo" is the bar's empty rest.
+const BAR = [["completed", "completed"], ["look", "worth a look"], ["stopped", "stopped at a safety limit"],
+             ["absent", "not in the app"], ["todo", "to walk"]];
+
 // The headline: how far the walk is, in one number, with the split underneath.
 export function headline(state) {
   const js = journeysOf(state);
@@ -19,12 +23,27 @@ export function headline(state) {
   const c = counts(js);
   const share = n => (c.inScope ? (100 * n / c.inScope).toFixed(1) : 0);
   return `<div class="n">${c.walked} <small>of ${c.inScope} journeys walked</small></div>` +
-    `<div class="bar" role="img" aria-label="${c.completed} completed, ${c.look} worth a look, ${c.absent} not in the app, ${c.todo} to walk">` +
-    `<i class="done" style="width:${share(c.completed)}%"></i><i class="look" style="width:${share(c.look)}%"></i>` +
-    `<i class="absent" style="width:${share(c.absent)}%"></i></div>` +
-    `<div class="legend"><span><b>${c.completed}</b> completed</span><span><b>${c.look}</b> worth a look</span>` +
-    `<span><b>${c.absent}</b> not in the app</span><span><b>${c.todo}</b> to walk</span>` +
-    `<span><b>${c.locked}</b> need sign-in</span><span><b>${c.found}</b> found in the app</span></div>`;
+    `<div class="bar" role="img" aria-label="${BAR.map(([k, words]) => `${c[k]} ${words}`).join(", ")}">` +
+    BAR.filter(([k]) => k !== "todo").map(([k]) => `<i class="${k}" style="width:${share(c[k])}%"></i>`).join("") + `</div>` +
+    `<div class="legend">${BAR.map(([k, words]) => `<span><i class="key ${k}" aria-hidden="true"></i><b>${c[k]}</b> ${words}</span>`).join("")}</div>` +
+    `<div class="legend aside"><span><b>${c.locked}</b> need sign-in, not counted</span><span><b>${c.found}</b> found in the app</span></div>`;
+}
+
+// What the run's model calls cost, at API list prices. Older runs recorded only tokens.
+export function costRow(run) {
+  const sp = run && run.spent;
+  if (!sp) return "";
+  const tokens = `${millions(sp.tokens_in)} tokens in · ${millions(sp.tokens_out)} out`;
+  if (sp.cost_usd === null || sp.cost_usd === undefined) {
+    return `<small>not recorded for this run · ${tokens}</small>`;
+  }
+  const per = sp.costed_moves ? ` · $${(sp.cost_usd / sp.costed_moves).toFixed(3)} per move` : "";
+  const part = sp.costed_moves < run.moves ? ` · from ${sp.costed_moves} of ${run.moves} moves` : "";
+  return `<b>$${sp.cost_usd.toFixed(2)}</b> <small>at API list prices${per}${part} · ${tokens}</small>`;
+}
+
+function millions(n) {
+  return n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n);
 }
 
 // The supporting numbers, as a quiet list beside the headline.
@@ -46,11 +65,12 @@ export function metrics(state, now) {
     if (t) {
       const bits = [];
       if (t.perMoveMs) bits.push(`${Math.round(t.perMoveMs / 1000)} s per move`);
-      if (t.split) bits.push(`look ${t.split.look_s} · model ${t.split.model_s} · act ${t.split.act_s}`);
       if (t.leftMs) bits.push(`about ${span(t.leftMs)} left`);
-      else if (run.stopped) bits.push(esc(run.stopped));
-      rows.push([t.finished ? "Run time" : "Running for", `<b id="elapsed">${span(t.elapsedMs)}</b> <small>${bits.join(" · ")}</small>`]);
+      const split = t.split ? `<small class="sub">each move: look ${t.split.look_s} s · model ${t.split.model_s} s · act ${t.split.act_s} s</small>` : "";
+      rows.push([t.finished ? "Run time" : "Running for", `<b id="elapsed">${span(t.elapsedMs)}</b> <small>${bits.join(" · ")}</small>${split}`]);
     }
+    const cost = costRow(run);
+    if (cost) rows.push(["Model cost", cost]);
   }
   const lessons = state.lessons;
   if (lessons && lessons.to_review) {

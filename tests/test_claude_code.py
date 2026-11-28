@@ -1,5 +1,6 @@
 """The Claude Code adapter: how a call is boxed in, and how its answers are read."""
 
+import base64
 import io
 import json
 import subprocess
@@ -12,7 +13,7 @@ from fakes import PNG
 from journey.errors import ConfigError, LLMError, PlanLimitError
 from journey.llm import ClaudeCodeLLM, Request, ask_with_retry
 from journey.llm.claude_code import clean_env
-from journey.llm.images import write_for_model
+from journey.llm.images import for_model
 
 SCHEMA = {"type": "object", "properties": {"answer": {"type": "string"}}}
 SIGNED_IN = json.dumps({"loggedIn": True, "authMethod": "claude.ai", "subscriptionType": "max"})
@@ -32,8 +33,8 @@ class Runner:
         if cmd[1:3] == ["auth", "status"]:
             return subprocess.CompletedProcess(cmd, 0, self.auth, "")
         box = Path(kwargs["cwd"])
-        self.files_seen.append((box / "system.txt").is_file() and
-                               all(p.read_bytes() == PNG for p in box.glob("screen_*.png")))
+        self.files_seen.append((box / "system.txt").is_file()
+                               and not list(box.glob("screen_*")))
         result = self.results.pop(0)
         if isinstance(result, Exception):
             raise result
@@ -67,16 +68,42 @@ def test_a_plain_call_gets_no_tools_and_no_settings() -> None:
     assert runner.files_seen == [True]
 
 
-def test_screenshots_are_readable_only_inside_the_calls_own_folder() -> None:
-    runner = Runner(result({"answer": "ok"}))
-    llm(runner).ask(Request("system", "what is on screen?", SCHEMA, images=(PNG,)))
+def sent(kwargs: dict[str, Any]) -> list[dict[str, Any]]:
+    """The content blocks of the stream-json user message a call sent."""
+    message = json.loads(kwargs["input"])
+    assert message["type"] == "user"
+    return list(message["message"]["content"])
+
+
+def stream(data: Any) -> str:
+    """What a stream-json run prints: a few event lines, then the result line."""
+    return "\n".join([json.dumps({"type": "system", "subtype": "init"}),
+                      json.dumps({"type": "assistant", "message": {}}), result(data)])
+
+
+def test_screenshots_travel_inside_the_message_and_the_call_has_no_tools() -> None:
+    """No file to open means no Read tool and no extra model turn."""
+    runner = Runner(stream({"answer": "ok"}))
+    reply = llm(runner).ask(Request("system", "what is on screen?", SCHEMA, images=(PNG,)))
     cmd, kwargs = runner.calls[1]
-    box = kwargs["cwd"]
-    assert cmd[cmd.index("--tools") + 1] == "Read"
-    assert cmd[cmd.index("--allowed-tools") + 1] == f"Read(/{box}/**)"
-    assert cmd[cmd.index("--add-dir") + 1] == box
-    assert "screen_0.png" in kwargs["input"]
-    assert not Path(box).exists()                     # the folder is gone after the call
+    assert reply.data == {"answer": "ok"}
+    assert cmd[cmd.index("--tools") + 1] == ""
+    assert "Read" not in " ".join(cmd)
+    assert cmd[cmd.index("--input-format") + 1] == "stream-json"
+    assert cmd[cmd.index("--output-format") + 1] == "stream-json"
+    image, text = sent(kwargs)
+    assert image["type"] == "image"
+    assert base64.b64decode(image["source"]["data"]) == PNG
+    assert image["source"]["media_type"] == "image/png"
+    assert text == {"type": "text", "text": "what is on screen?"}
+    assert runner.files_seen == [True]                # nothing but the system prompt on disk
+    assert not Path(kwargs["cwd"]).exists()           # the folder is gone after the call
+
+
+def test_a_stream_without_a_result_line_is_an_error() -> None:
+    no_result = json.dumps({"type": "system", "subtype": "init"})
+    with pytest.raises(LLMError, match="no JSON result"):
+        llm(Runner(no_result)).ask(Request("s", "p", SCHEMA, images=(PNG,)))
 
 
 def test_research_gets_web_tools_and_the_blocked_sites() -> None:
@@ -170,27 +197,31 @@ def big_png(width: int = 1080, height: int = 2400) -> bytes:
     return out.getvalue()
 
 
-def test_the_models_copy_of_a_screenshot_is_shrunk(tmp_path: Path) -> None:
+def test_the_models_copy_of_a_screenshot_is_shrunk() -> None:
     image = pytest.importorskip("PIL.Image")
-    written = write_for_model(big_png(), tmp_path, "screen_0", max_side=1200)
-    assert written.name == "screen_0.jpg"
-    assert image.open(written).size == (540, 1200)
-    assert list(tmp_path.iterdir()) == [written]            # no full-size copy left behind
+    data, media_type = for_model(big_png(), max_side=1200)
+    assert media_type == "image/jpeg"
+    assert image.open(io.BytesIO(data)).size == (540, 1200)
 
 
-def test_a_small_or_unshrinkable_screenshot_goes_out_as_it_is(tmp_path: Path) -> None:
+def test_a_small_or_unshrinkable_screenshot_goes_out_as_it_is() -> None:
     pytest.importorskip("PIL.Image")
-    small = write_for_model(big_png(300, 600), tmp_path, "a", max_side=1200)
-    assert small.suffix == ".png"                           # already small enough
-    untouched = write_for_model(PNG, tmp_path, "b", max_side=0)
-    assert untouched.read_bytes() == PNG                    # shrinking switched off
-    broken = write_for_model(b"not an image", tmp_path, "c", max_side=1200)
-    assert broken.read_bytes() == b"not an image"           # never fails the call
+    assert for_model(big_png(300, 600), max_side=1200)[1] == "image/png"   # small enough
+    assert for_model(PNG, max_side=0) == (PNG, "image/png")                # shrinking off
+    assert for_model(b"not an image", max_side=1200) == (b"not an image", "image/png")
 
 
-def test_the_call_points_the_model_at_the_shrunk_file() -> None:
+def test_the_call_sends_the_shrunk_copy() -> None:
     runner = Runner(result({"answer": "ok"}))
     model = ClaudeCodeLLM("claude-opus-5-5", "high", exe="/bin/claude", runner=runner,
                           image_max_side=1200)
     model.ask(Request("system", "what is on screen?", SCHEMA, images=(big_png(),)))
-    assert "screen_0.jpg" in runner.calls[1][1]["input"]
+    image, _ = sent(runner.calls[1][1])
+    assert image["source"]["media_type"] == "image/jpeg"
+
+
+def test_the_cost_the_tool_reports_is_kept() -> None:
+    reply = llm(Runner(result({"answer": "5"}, total_cost_usd=0.0123))).ask(
+        Request("system", "prompt", SCHEMA))
+    assert reply.cost_usd == 0.0123
+    assert llm(Runner(result({"answer": "5"}))).ask(Request("s", "p", SCHEMA)).cost_usd == 0

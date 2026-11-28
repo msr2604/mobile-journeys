@@ -13,7 +13,7 @@ const $ = id => document.getElementById(id);
 let state = null;            // the picture being shown
 let etag = "";               // its fingerprint, sent back so unchanged answers are empty
 let checkedAt = 0, reachable = true, everyEvent = false, timer = 0;
-const ui = {filter: "all", query: "", open: new Set(), closed: new Set(["locked"])};
+const ui = {filter: "all", query: "", open: new Set(), closed: new Set(["stopped", "locked"])};
 const openGroups = new Set();
 const view = {journey: "", index: 0};
 
@@ -68,7 +68,8 @@ function render() {
   put("metrics", metrics(state, Date.now()));
   put("filters", filterBar(journeysOf(state), ui.filter));
   $("note").textContent = (src
-    ? `Source: ${src.screens} screens and ${src.paths} paths in the code; ${src.screens_sign_in} screens need sign-in and are out of scope. `
+    ? `Source: ${src.screens} screens and ${src.paths} paths in the code. Out of scope: ${src.screens_sign_in} need sign-in` +
+      (src.screens_safety ? `, ${src.screens_safety} open only past a safety limit (paying, donating, publishing)` : "") + `. `
     : "") + (run && !run.is_latest ? "Showing an earlier run: journeys it did not walk are greyed out." : "");
   renderList();
   put("events", feed(state, everyEvent, openGroups));

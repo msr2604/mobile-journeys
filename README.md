@@ -108,9 +108,10 @@ Every model call is Claude Opus 5.5 through the Claude Code CLI on your Claude p
 high effort for research (few calls, the most judgement) and medium for the explorer's
 moves (hundreds of calls, most of them simple). Change these with `JOURNEY_MODEL`,
 `JOURNEY_EFFORT` and `JOURNEY_EXPLORE_EFFORT`. Each call is boxed in: no
-settings, hooks, plugins or memory are loaded; the only tools are the ones that call needs
-(web search for research, reading the screenshot for exploration, never both); file access
-is limited to a private temp folder.
+settings, hooks, plugins or memory are loaded; research gets web search and fetch, and an
+exploration move gets no tools at all (the screenshot is sent inside the message, which
+also saves a model turn per move). Each walk's model cost, at API list prices, is shown on
+the dashboard.
 
 ## Safety
 

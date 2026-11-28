@@ -100,7 +100,7 @@ large repository):
 
 - `scan.py`: files, comments, class declarations, references
 - `android.py` / `ios.py`: what a screen is on each platform, and Compose navigation
-- `scope.py`: which screens and paths count (sign-in, internal, unlinked), each with a
+- `scope.py`: which screens and paths count (sign-in, internal, unlinked, behind a safety limit), each with a
   written reason
 - `checkout.py`: a folder you point at, or a shallow clone at the tag matching the
   installed version

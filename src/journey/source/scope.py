@@ -1,13 +1,18 @@
 """Which screens and paths count. journey never signs in, so anything that needs an account
-is out of scope, and so is anything a user cannot get to at all.
+is out of scope, and so is anything a user cannot get to at all, or can get to only by
+taking a step the guard never takes (paying, donating, publishing).
 
 Three rules, applied in this order. Each one writes down *why*, so a person can check it.
 
 1. Names. A screen whose class name says sign-in or account (LoginActivity, SignUp...) is
-   sign-in; one that says developer or debug is internal.
+   sign-in; one that says developer or debug is internal; one that says paying or donating
+   (GooglePayActivity, CheckoutView, DonateDialog), or that is the page shown after a
+   transaction went through (EditSuccessActivity, ReceiptViewController), is behind a
+   safety limit. Names are read word by word, so "Display" is not "pay".
 2. Signed-in checks in the code. A path whose call site sits under a "signed in?" condition
    (`if (isLoggedIn) { ... }`, or the `else` of a "not signed in" check) is a sign-in path.
-   A screen whose every way in is a sign-in path is a sign-in screen.
+   A screen whose every way in is a sign-in path is a sign-in screen; one whose every way in
+   is out of scope, some of it behind a safety limit, is behind a safety limit.
 3. Links. A screen with no in-scope way in from the app's start is unlinked ("when in
    doubt, leave it out"). A way in is a path, or a chain through helper classes that are
    not screens (adapters, routers). Skipped, and said so, when the code graph is too thin
@@ -27,6 +32,12 @@ SIGN_IN_NAME = re.compile(
     r"ForgotPassword|ChangePassword|TwoFactor|Captcha|AccountMenu|AccountPreferences|"
     r"AccountSettings|EditProfile|AppPasswords|Authenticat")
 INTERNAL_NAME = re.compile(r"(?i)Developer|Debug|Tester|HttpLog|LogViewer|AppLog|^Log$|Playground")
+# matched against a name split into words ("GooglePayActivity" -> "google pay activity"):
+# a screen for paying or donating, which only opens by pressing a button the guard refuses,
+# and the page an app shows once a payment, an order or a published change went through
+SAFETY_WORDS = re.compile(
+    r"\b(?:pay|payment|payments|purchase|checkout|billing|donate|"
+    r"success|receipt|thank ?you|thanks|order confirmation)\b")
 # a "signed in?" test, and its opposite
 SIGNED_IN = re.compile(
     r"(?i)\b(?:is|was|has)?_?(?:logged_?in|signed_?in|authenticated|authorized)\b|"
@@ -51,6 +62,9 @@ def classify(source: SourceMap, root: Path,
             _out(s, Scope.SIGN_IN, "its name says sign-in or account")
         elif INTERNAL_NAME.search(s.name):
             _out(s, Scope.INTERNAL, "its name says developer or debug")
+        elif SAFETY_WORDS.search(name_words(s.name)):
+            _out(s, Scope.SAFETY, "its name says paying, donating or a finished transaction, "
+                                  "which only opens past a safety limit")
         else:
             for pattern, scope, why in app_rules:
                 if re.search(pattern, s.name):
@@ -64,6 +78,13 @@ def classify(source: SourceMap, root: Path,
     _spread(source, screens)
     _unlinked(source, screens, helper_links)
     return source
+
+
+def name_words(name: str) -> str:
+    """A class name as lower-case words: "DescriptionEditSuccessActivity" ->
+    "description edit success activity", "URLPayView" -> "url pay view"."""
+    spaced = re.sub(r"([a-z0-9])([A-Z])|([A-Z])([A-Z][a-z])", r"\1\3 \2\4", name)
+    return re.sub(r"[_\W]+", " ", spaced).strip().lower()
 
 
 def sign_in_gate(root: Path, site: str, cache: dict[str, list[str]] | None = None) -> str:
@@ -128,7 +149,7 @@ def _spread(source: SourceMap, screens: dict[str, SourceScreen]) -> None:
                 continue
             for end in (p.src, p.dst):
                 s = screens.get(end)
-                if s is not None and s.scope in (Scope.SIGN_IN, Scope.INTERNAL):
+                if s is not None and s.scope in (Scope.SIGN_IN, Scope.INTERNAL, Scope.SAFETY):
                     _out(p, s.scope, f"{end} is out of scope")
                     changed = True
                     break
@@ -137,8 +158,13 @@ def _spread(source: SourceMap, screens: dict[str, SourceScreen]) -> None:
             ways_in.setdefault(p.dst, []).append(p)
         for s in source.screens:
             ways = ways_in.get(s.name, [])
-            if s.scope is Scope.IN and ways and all(w.scope is Scope.SIGN_IN for w in ways):
+            if s.scope is not Scope.IN or not ways:
+                continue
+            if all(w.scope is Scope.SIGN_IN for w in ways):
                 _out(s, Scope.SIGN_IN, "every way in needs a signed-in account")
+                changed = True
+            elif all(w.scope in (Scope.SIGN_IN, Scope.SAFETY) for w in ways):
+                _out(s, Scope.SAFETY, "every way in is past a safety limit or needs sign-in")
                 changed = True
         if not changed:
             return

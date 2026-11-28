@@ -486,3 +486,22 @@ def test_the_agent_is_told_to_act_on_short_lived_messages_at_once() -> None:
     assert "lasting route" in text
     assert "Android" not in text                # the same words for any app
     assert "iOS" not in text
+
+
+def test_each_step_records_what_its_model_calls_cost(tmp_path: Path) -> None:
+    """The step that ends a walk also carries the second look's cost."""
+    clock, device = FakeClock(), phone()
+    script = iter([turn(tap(1), screen="Home"), turn(state="completed", screen="Article")])
+
+    def answer(request: Request) -> dict[str, Any]:
+        if "check another agent's claim" in request.system:
+            return judged("confirmed")
+        return next(script, turn())
+
+    llm = FakeLLM(answer, clock, seconds=70, cost_usd=0.05)
+    explorer, _, space = setup(tmp_path, llm, clock, device, ["Search and read"],
+                               verifier=Verifier(llm))
+    explorer.run()
+    steps = read_steps(space.run("run-1"))
+    assert steps[0]["cost_usd"] == 0.05
+    assert steps[1]["cost_usd"] == 0.1

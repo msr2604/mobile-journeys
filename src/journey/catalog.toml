@@ -6,7 +6,7 @@
 #
 # `scope_rule` adds a reviewed, app-specific rule on top of the generic ones in
 # journey/source/scope.py: screens whose class name matches `pattern` get `scope`
-# ("sign_in" or "internal"). Every rule states why, so it can be checked.
+# ("sign_in", "internal" or "safety"). Every rule states why, so it can be checked.
 #
 # `sites` lists the maker's own web sites. A source on one of them (or on a store listing)
 # is first-party; a journey backed only by other pages is flagged as weaker evidence.

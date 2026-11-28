@@ -35,6 +35,8 @@ class Step:
     relooks: int = 0                 # times the screen was still changing and was read again
     tokens_in: int = 0
     tokens_out: int = 0
+    cost_usd: float = 0.0            # model calls of this step (and the second look it ended
+                                     # with), at API list prices
 
 
 @dataclass(slots=True)

@@ -176,12 +176,27 @@ def _run(run_space: RunSpace | None, steps: list[dict[str, Any]],
         "model_seconds": round(sum(float(s.get("seconds") or 0) for s in steps), 1),
         "refused": sum(1 for s in steps if "refused by the guard" in s.get("outcome", "")),
         "missed": sum(1 for s in steps if s.get("prev_worked") == "no"),
+        "spent": _spent(steps),
         # where a move's time goes, for runs that recorded it
         "timing": {"look_s": round(sum(s.get("look_s", 0) for s in timed) / n, 1),
                    "model_s": round(sum(s.get("seconds", 0) for s in timed) / n, 1),
                    "act_s": round(sum(s.get("act_s", 0) for s in timed) / n, 1),
                    "total_s": round(sum(s.get("total_s", 0) for s in timed) / n, 1)}
         if timed else None,
+    }
+
+
+def _spent(steps: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """What the run's model calls took: tokens always, cost (at API list prices) only from
+    steps that recorded it; older runs did not."""
+    if not steps:
+        return None
+    costed = [s for s in steps if "cost_usd" in s]
+    return {
+        "tokens_in": sum(int(s.get("tokens_in") or 0) for s in steps),
+        "tokens_out": sum(int(s.get("tokens_out") or 0) for s in steps),
+        "cost_usd": round(sum(float(s["cost_usd"] or 0) for s in costed), 2) if costed else None,
+        "costed_moves": len(costed),
     }
 
 

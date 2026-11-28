@@ -17,7 +17,7 @@ anything, how many moves in a row missed, whether the guard just refused.
 import logging
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from journey.book import Book, Origin, Status, Stopped
 from journey.book.book import Clock
@@ -44,6 +44,16 @@ MISSES_BEFORE_NUDGE = 2          # moves in a row that did not work before the a
 SETTLE_SECONDS = 3.0             # the longest it waits for a screen to stop changing
 END_STATUS = {JourneyState.COMPLETED: Status.COMPLETED, JourneyState.BLOCKED: Status.BLOCKED,
               JourneyState.NOT_AVAILABLE: Status.NOT_FOUND}
+
+
+@dataclass(frozen=True, slots=True)
+class Spent:
+    """What one move's model calls took."""
+
+    seconds: float = 0.0
+    tokens_in: int = 0
+    tokens_out: int = 0
+    cost_usd: float = 0.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -115,7 +125,7 @@ class Mover:
             showing = self._showing()        # read with the screenshot, before any action
             looked = time.monotonic()
             fresh_start, self._fresh_start = self._fresh_start, False
-            turn, reply_meta = self._decide(obs, focus_id, move, moves_max, history, notices,
+            turn, spent = self._decide(obs, focus_id, move, moves_max, history, notices,
                                              setup)
         except (LLMError, DeviceError, ValueError) as err:
             if isinstance(err, PlanLimitError):
@@ -145,7 +155,7 @@ class Mover:
         timing = (round(looked - started, 1), round(time.monotonic() - decided, 1),
                   round(time.monotonic() - started, 1))
         self._record_step(focus_id, turn, obs, action, outcome, showing, fresh_start, timing,
-                          reply_meta, ending)
+                          spent, ending)
         history.append(f"{turn.screen}: {action} -> {outcome.detail}")
         del history[:-HISTORY]
         self._quiet.attempt_finished(added)
@@ -180,14 +190,15 @@ class Mover:
 
     def _decide(self, obs: Observation, focus_id: str, move: int, moves_max: int,
                 history: list[str], notices: list[str],
-                setup: bool) -> tuple[Turn, tuple[float, int, int]]:
+                setup: bool) -> tuple[Turn, Spent]:
         focus = self._book.get(focus_id) if focus_id else None
         prompt = prompts.turn_prompt(self._app, self._platform, obs, self._book.journeys,
                                      focus, move, moves_max, history, notices,
                                      self._book.removed, setup=setup)
         reply = ask_with_retry(self._llm, Request(
             system=prompts.SYSTEM, prompt=prompt, schema=TURN_SCHEMA, images=(obs.png,)))
-        return Turn.parse(reply.data), (reply.seconds, reply.tokens_in, reply.tokens_out)
+        return Turn.parse(reply.data), Spent(reply.seconds, reply.tokens_in,
+                                             reply.tokens_out, reply.cost_usd)
 
     def _apply_ops(self, turn: Turn) -> int:
         added = 0
@@ -220,7 +231,7 @@ class Mover:
 
     def _record_step(self, focus_id: str, turn: Turn, obs: Observation, action: str,
                      outcome: Outcome, showing: tuple[str, ...], fresh_start: bool,
-                     timing: tuple[float, float, float], reply_meta: tuple[float, int, int],
+                     timing: tuple[float, float, float], spent: Spent,
                      ending: bool) -> None:
         """Save the screenshot, attach it to the journey, log the step, and remember what
         the next turn needs to know about this one."""
@@ -230,7 +241,7 @@ class Mover:
             self._book.add_shot(focus_id, shot_file, turn.screen, action, turn.note, ACTOR,
                                 thumb)
             if ending:
-                self._end_walk(focus_id, turn)
+                spent = replace(spent, cost_usd=spent.cost_usd + self._end_walk(focus_id, turn))
         signature = uitree.signature(obs.elements)
         self._recorder.log_step(Step(
             seq=self._seq, at=self._stamp(), journey_id=focus_id, screen=turn.screen,
@@ -239,7 +250,8 @@ class Mover:
             thumb=thumb, prev_worked=turn.worked.value, prev_note=turn.result_note,
             fresh_start=fresh_start, look_s=timing[0], act_s=timing[1], total_s=timing[2],
             relooks=self._relooks,
-            seconds=reply_meta[0], tokens_in=reply_meta[1], tokens_out=reply_meta[2]))
+            seconds=spent.seconds, tokens_in=spent.tokens_in, tokens_out=spent.tokens_out,
+            cost_usd=round(spent.cost_usd, 4)))
         self._last_signature = signature
         self._last_png = obs.png
         self._last_refused = "refused by the guard" in outcome.detail
@@ -248,9 +260,9 @@ class Mover:
         if outcome.done and turn.action.type is ActionType.RESTART:
             self._fresh_start = True
 
-    def _end_walk(self, journey_id: str, turn: Turn) -> None:
+    def _end_walk(self, journey_id: str, turn: Turn) -> float:
         """Record how a walk ended: why it stopped short, or (for "completed") what the
-        second look says."""
+        second look says. Returns what the second look cost."""
         status = END_STATUS[turn.state]
         run_id = self._record.run_id
         if status is not Status.COMPLETED:
@@ -258,24 +270,26 @@ class Mover:
                 Stopped.GUARD if self._last_refused else Stopped.OTHER)
             self._book.set_status(journey_id, status, turn.note, ACTOR, run_id,
                                   turn.stopped_by or default)
-            return
+            return 0.0
         self._book.set_status(journey_id, Status.COMPLETED, turn.note, ACTOR, run_id)
         if self._verifier is None:
-            return
+            return 0.0
         journey = self._book.get(journey_id)
         if journey is None:
-            return
+            return 0.0
         try:
             shots = [(f"{s.screen} (then: {s.action})", self._recorder.read_shot(s.file))
                      for s in journey.shots[-self._verifier.max_shots:]]
             verdict = self._verifier.check(journey, shots)
             self._book.set_verdict(journey_id, verdict.confirmed, verdict.reason, "verifier")
+            return verdict.cost_usd
         except PlanLimitError:
             self._book.set_verdict(journey_id, False, "not checked: plan limit", "verifier")
             raise
         except (LLMError, OSError) as err:
             self._book.set_verdict(journey_id, False,
                                    f"not checked: {str(err)[:120]}", "verifier")
+        return 0.0
 
     def _showing(self) -> tuple[str, ...]:
         """The code screens in front, for coverage. Never given to the model."""

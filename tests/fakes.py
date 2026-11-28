@@ -34,10 +34,12 @@ class FakeLLM:
     """Answers from a function of the request, and remembers every request."""
 
     def __init__(self, answer: Callable[[Request], dict[str, Any] | Exception],
-                 clock: FakeClock | None = None, seconds: float = 0.0) -> None:
+                 clock: FakeClock | None = None, seconds: float = 0.0,
+                 cost_usd: float = 0.0) -> None:
         self._answer = answer
         self._clock = clock
         self._seconds = seconds
+        self._cost = cost_usd
         self.requests: list[Request] = []
 
     def ask(self, request: Request) -> Reply:
@@ -47,7 +49,7 @@ class FakeLLM:
         answer = self._answer(request)
         if isinstance(answer, Exception):
             raise answer
-        return Reply(data=answer, model="fake", seconds=self._seconds)
+        return Reply(data=answer, model="fake", seconds=self._seconds, cost_usd=self._cost)
 
 
 def failing(message: str = "boom") -> LLMError:

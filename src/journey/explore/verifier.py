@@ -22,6 +22,7 @@ MAX_SHOTS = 4                    # the last screens of the walk are the ones tha
 class Verdict:
     confirmed: bool
     reason: str
+    cost_usd: float = 0.0
 
 
 class Verifier:
@@ -40,4 +41,5 @@ class Verifier:
             schema=prompts.VERIFY_SCHEMA, images=tuple(png for _, png in last)))
         verdict = str(reply.data.get("verdict", ""))
         reason = " ".join(str(reply.data.get("reason", "")).split())[:300]
-        return Verdict(verdict == "confirmed", reason or verdict or "no answer")
+        return Verdict(verdict == "confirmed", reason or verdict or "no answer",
+                       reply.cost_usd)

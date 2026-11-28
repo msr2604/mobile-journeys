@@ -24,8 +24,9 @@ export const STOPPED = {
 // Journeys are grouped by what a reader should do about them, in this order.
 export const SECTIONS = [
   {key: "now",    title: "Walking now",       statuses: ["walking"]},
-  {key: "look",   title: "Worth a look",      statuses: ["unverified", "partial", "blocked"]},
+  {key: "look",   title: "Worth a look",      statuses: ["unverified", "partial"]},
   {key: "done",   title: "Completed",         statuses: ["completed"]},
+  {key: "stopped", title: "Stopped at a safety limit", statuses: ["blocked"]},
   {key: "todo",   title: "To walk",           statuses: ["proposed"]},
   {key: "absent", title: "Not in the app",    statuses: ["not_found"]},
   {key: "locked", title: "Needs sign-in",     statuses: ["out_of_scope"]},
@@ -59,7 +60,7 @@ export function counts(journeys) {
     total: journeys.length, inScope: journeys.length - locked, locked,
     walked: journeys.filter(j => WALKED.includes(j.status)).length,
     completed: of("completed"), unverified: of("unverified"),
-    look: of("unverified") + of("partial") + of("blocked"),
+    look: of("unverified") + of("partial"), stopped: of("blocked"),
     absent: of("not_found"), todo: of("proposed"), walking: of("walking"),
     found: journeys.filter(j => j.origin === "explorer").length,
   };

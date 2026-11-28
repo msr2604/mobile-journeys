@@ -23,14 +23,20 @@ the `file:line` of each place it was seen.
 ## What is in scope
 
 journey never signs in, so anything behind an account is out of scope, and so is anything a
-user cannot reach. Three rules, each writing its reason next to the screen or path
+user cannot reach, or can reach only by a step the guard never takes. Three rules, each writing its reason next to the screen or path
 (`source.json`), so a person can check any decision:
 
 1. **Names.** A class name that says sign-in or account (`LoginActivity`) is *sign-in*; one
-   that says developer or debug is *internal*.
+   that says developer or debug is *internal*; one that says paying or donating
+   (`GooglePayActivity`, `CheckoutView`, `DonateDialog`) or names the page shown after a
+   transaction went through (`EditSuccessActivity`, `ReceiptViewController`) is *behind a
+   safety limit*: the guard never pays, donates or publishes, so no walk can open it.
+   Names are read word by word on any platform, so `DisplayActivity` is not "pay", and a
+   paywall or plans screen, which one can look at without paying, stays in scope.
 2. **Signed-in checks in the code.** A path whose call site sits under a "signed in?"
    condition (or in the `else` of a "not signed in" check) is a sign-in path. A screen
-   whose every way in is a sign-in path is a sign-in screen. Out-of-scope spreads: a path
+   whose every way in is a sign-in path is a sign-in screen, and one whose every way in is
+   past a safety limit (or needs sign-in) is behind a safety limit. Out-of-scope spreads: a path
    from or to an out-of-scope screen is out too.
 3. **Links.** A screen with no in-scope way in from the app's start is *unlinked* and left
    out ("when in doubt, leave it out"). A way in is a path, or a chain through helper

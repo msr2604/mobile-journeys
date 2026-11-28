@@ -33,7 +33,8 @@ def render(state: dict[str, Any], width: int = 100) -> str:
     if source:
         lines.append(f"  source: {source['screens_in_scope']} screens and "
                      f"{source['paths_in_scope']} paths in scope "
-                     f"({source['screens_sign_in']} screens need sign-in)")
+                     f"({source['screens_sign_in']} screens need sign-in, "
+                     f"{source.get('screens_safety', 0)} are behind a safety limit)")
     if coverage:
         lines.append(f"  covered: {coverage['screens_reached']}/{coverage['screens_in_scope']} "
                      f"screens ({coverage['screen_share']:.0%}), "

@@ -5,13 +5,14 @@ call is boxed in on purpose, because part of what the model reads (web pages, ap
 is written by strangers:
 
 - no settings, hooks, plugins, MCP servers, CLAUDE.md or memory are loaded
-- the only tools are the ones the request needs: none; Read on a private temp folder that
-  holds the screenshots; or web search/fetch (never both files and web)
-- file tools are restricted to that temp folder, so a screen cannot ask for other files
+- the only tools are the ones the request needs: none, or web search/fetch. Screenshots
+  travel inside the message itself, so a call that looks at the phone has no tools at all
+  (and needs no extra turn to open a file)
 - the environment is scrubbed of API keys and Claude settings, so the plan is used and
   nothing leaks in from a parent session
 """
 
+import base64
 import json
 import os
 import shutil
@@ -24,7 +25,7 @@ from threading import Lock
 from typing import Any
 
 from journey.errors import ConfigError, LLMError, PlanLimitError
-from journey.llm.images import write_for_model
+from journey.llm.images import for_model
 from journey.llm.port import Reply, Request
 
 Runner = Callable[..., "subprocess.CompletedProcess[str]"]
@@ -76,12 +77,7 @@ class ClaudeCodeLLM:
         with tempfile.TemporaryDirectory(prefix="journey_call_") as tmp:
             box = Path(tmp)
             (box / "system.txt").write_text(request.system, encoding="utf-8")
-            files = [str(write_for_model(png, box, f"screen_{i}", self.image_max_side))
-                     for i, png in enumerate(request.images)]
-            prompt = request.prompt
-            if files:
-                prompt = ("Screenshots of the phone screen; read them first with the Read "
-                          f"tool: {', '.join(files)}\n\n{request.prompt}")
+            prompt = self.message(request) if request.images else request.prompt
             timeout = WEB_TIMEOUT_S if request.web else TIMEOUT_S
             try:
                 done = self._run(self.command(request, box), input=prompt, capture_output=True,
@@ -95,10 +91,24 @@ class ClaudeCodeLLM:
                          "cache_creation_input_tokens"))
         return Reply(data=data, model=self.model, tokens_in=tokens_in,
                      tokens_out=int(usage.get("output_tokens") or 0),
-                     seconds=round(time.monotonic() - started, 1))
+                     seconds=round(time.monotonic() - started, 1),
+                     cost_usd=float(record.get("total_cost_usd") or 0))
+
+    def message(self, request: Request) -> str:
+        """The user message as one stream-json line: the screenshots, then the prompt."""
+        content: list[dict[str, Any]] = []
+        for png in request.images:
+            data, media_type = for_model(png, self.image_max_side)
+            content.append({"type": "image", "source": {
+                "type": "base64", "media_type": media_type,
+                "data": base64.b64encode(data).decode("ascii")}})
+        content.append({"type": "text", "text": request.prompt})
+        return json.dumps({"type": "user",
+                           "message": {"role": "user", "content": content}}) + "\n"
 
     def command(self, request: Request, box: Path) -> list[str]:
-        cmd = [self._claude(), "-p", "--output-format", "json", "--model", self.model,
+        output = "stream-json" if request.images else "json"
+        cmd = [self._claude(), "-p", "--output-format", output, "--model", self.model,
                "--effort", self.effort, "--json-schema", json.dumps(request.schema),
                "--system-prompt-file", str(box / "system.txt"),
                "--setting-sources", "", "--strict-mcp-config", "--no-session-persistence",
@@ -108,12 +118,10 @@ class ClaudeCodeLLM:
             if request.blocked_domains:
                 cmd += ["--disallowed-tools",
                         " ".join(f"WebFetch(domain:{d})" for d in request.blocked_domains)]
-        elif request.images:
-            # "//" makes the permission rule an absolute path
-            cmd += ["--tools", "Read", "--allowed-tools", f"Read(/{box}/**)",
-                    "--add-dir", str(box)]
         else:
             cmd += ["--tools", ""]
+        if request.images:
+            cmd += ["--input-format", "stream-json", "--verbose"]
         return cmd
 
     def plan_status(self) -> tuple[bool, str]:
@@ -159,7 +167,12 @@ def parse_result(done: "subprocess.CompletedProcess[str]") -> tuple[dict[str, An
     try:
         record = json.loads(out)
     except json.JSONDecodeError:
-        raise LLMError(f"claude gave no JSON result: {out[:200]!r}") from None
+        record = None
+    if not isinstance(record, list) and (
+            not isinstance(record, dict) or record.get("type", "result") != "result"):
+        record = _stream_result(out)             # stream-json: one event per line
+        if record is None:
+            raise LLMError(f"claude gave no JSON result: {out[:200]!r}")
     if isinstance(record, list):         # some versions print the whole message list
         record = next((r for r in reversed(record)
                        if isinstance(r, dict) and r.get("type") == "result"), {})
@@ -174,6 +187,18 @@ def parse_result(done: "subprocess.CompletedProcess[str]") -> tuple[dict[str, An
     if not isinstance(data, dict):
         raise LLMError(f"the answer is not a JSON object: {text[:200]!r}")
     return data, record
+
+
+def _stream_result(out: str) -> dict[str, Any] | None:
+    """The result record of a stream-json run: one JSON object per line, result last."""
+    for line in reversed(out.splitlines()):
+        try:
+            item = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(item, dict) and item.get("type") == "result":
+            return item
+    return None
 
 
 def _json_in(text: str) -> Any:

@@ -23,15 +23,19 @@ test("removed journeys are never shown", () => {
 test("the headline counts leave sign-in journeys out of what there is to walk", () => {
   const c = counts(journeysOf(state(list)));
   assert.deepEqual({total: c.total, inScope: c.inScope, walked: c.walked, completed: c.completed,
-                    look: c.look, todo: c.todo, locked: c.locked, found: c.found},
-                   {total: 8, inScope: 7, walked: 4, completed: 1, look: 2, todo: 2, locked: 1, found: 1});
+                    look: c.look, stopped: c.stopped, todo: c.todo, locked: c.locked, found: c.found},
+                   {total: 8, inScope: 7, walked: 4, completed: 1, look: 1, stopped: 1, todo: 2,
+                    locked: 1, found: 1});
 });
 
 test("journeys are grouped by what to do about them, most important first", () => {
   const groups = grouped(journeysOf(state(list)));
-  assert.deepEqual(groups.map(g => g.key), ["now", "look", "done", "todo", "absent", "locked"]);
-  assert.deepEqual(groups[1].items.map(j => j.id), ["save", "edit"]);
-  assert.deepEqual(groups[3].items.map(j => j.id), ["theme", "tabs"]);
+  // a claim the second look could not confirm needs a person; a safety stop is the guard
+  // doing its job, so it has a group of its own further down
+  assert.deepEqual(groups.map(g => g.key), ["now", "look", "done", "stopped", "todo", "absent", "locked"]);
+  assert.deepEqual(groups[1].items.map(j => j.id), ["save"]);
+  assert.deepEqual(groups[3].items.map(j => j.id), ["edit"]);
+  assert.deepEqual(groups[4].items.map(j => j.id), ["theme", "tabs"]);
 });
 
 test("filters and search narrow the list", () => {
