@@ -3,6 +3,11 @@
 Lessons are proposals for a person. Nothing here changes a prompt, a guard rule or any
 code: a lesson is filed, a person accepts or rejects it, and an accepted one is carried out
 by a developer, with a test, like any other change. The file only keeps the record.
+
+A lesson is about journey, so it must hold for any app on any platform: it says why
+(`beyond`), and the record shows how many different apps have raised it (`apps`). One app
+is where a lesson starts; the same lesson from a second app is the evidence that it is
+general.
 """
 
 import json
@@ -16,6 +21,7 @@ from journey.book import write_json
 
 SCHEMA = 1
 RECURRING = 2                # seen in this many runs: unlikely to be a one-off
+GENERAL = 2                  # raised by this many different apps: not about one app
 
 
 class Area(StrEnum):
@@ -52,13 +58,33 @@ class Lesson:
     decision: Decision = Decision.PROPOSED
     note: str = ""                   # the person's note with the decision
     decided_at: str = ""
+    beyond: str = ""                 # why the change helps on other apps and platforms
 
     @property
     def recurring(self) -> bool:
         return len(self.seen_in) >= RECURRING
 
+    @property
+    def apps(self) -> tuple[str, ...]:
+        """The different apps whose runs raised this lesson."""
+        return tuple(sorted({s["app"] for s in self.seen_in if s.get("app")}))
+
+    @property
+    def platforms(self) -> tuple[str, ...]:
+        return tuple(sorted({s["platform"] for s in self.seen_in if s.get("platform")}))
+
+    @property
+    def reach(self) -> str:
+        """How widely it has been seen, in words: one app is not yet evidence that a
+        lesson is general."""
+        apps = self.apps
+        if len(apps) >= GENERAL:
+            return f"seen in {len(apps)} apps ({', '.join(apps)})"
+        return f"seen in 1 app only so far ({apps[0]})" if apps else "not seen in a run"
+
     def to_dict(self) -> dict[str, Any]:
-        return {**asdict(self), "recurring": self.recurring}
+        return {**asdict(self), "recurring": self.recurring, "apps": list(self.apps),
+                "platforms": list(self.platforms)}
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> "Lesson":
@@ -67,7 +93,8 @@ class Lesson:
                    test=raw.get("test", ""), confidence=raw.get("confidence", "low"),
                    signals=tuple(raw.get("signals", ())), seen_in=tuple(raw.get("seen_in", ())),
                    decision=Decision(raw.get("decision", "proposed")),
-                   note=raw.get("note", ""), decided_at=raw.get("decided_at", ""))
+                   note=raw.get("note", ""), decided_at=raw.get("decided_at", ""),
+                   beyond=raw.get("beyond", ""))
 
 
 def lesson_id(area: Area, signal_id: str) -> str:

@@ -14,6 +14,8 @@ First public version, created by Mayuresh Raut.
   model.
 - Live dashboard, terminal view and a one-file report per run, with each run's model cost.
 - Lessons: counted facts from a run turned into suggested changes for a person to decide.
+  A lesson must hold for any app on any platform: one that only fits the tested app is
+  left out, and each lesson shows how many apps have raised it.
 - Model calls through a Claude plan (default) or, opt-in, the Anthropic API.
 - Modules: each one question about a walked journey, in a package of its own, following
   one contract (a walked journey or one screenshot in; a verdict, a summary and findings

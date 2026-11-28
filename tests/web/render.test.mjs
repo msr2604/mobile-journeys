@@ -117,6 +117,11 @@ test("the supporting numbers show coverage, the estimate, moves and time", () =>
   const waiting = metrics(state([], {lessons: {to_review: 2, titles: ["Wait for the screen <b>", "x"]}}), 0);
   assert.match(waiting, /<b>2<\/b> <small>to review: suggested changes to journey itself/);
   assert.match(waiting, /Wait for the screen &lt;b&gt;/);
+  const general = metrics(state([], {lessons: {to_review: 1, titles: ["x"], items: [
+    {title: "Dismiss tips <first>", confidence: "medium", reach: "seen in 1 app only so far (demo)", apps: 1,
+     beyond: "any app can show a one-time tip"}]}}), 0);
+  assert.match(general, /Dismiss tips &lt;first&gt; <small>\(medium confidence · seen in 1 app only so far \(demo\)\)/);
+  assert.match(general, /Beyond this app: any app can show a one-time tip/);
 });
 
 test("the freshness note says what is going on in plain words", () => {

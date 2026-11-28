@@ -84,7 +84,7 @@ export function metrics(state, now) {
   const lessons = state.lessons;
   if (lessons && lessons.to_review) {
     rows.push(["Lessons", `<b>${esc(lessons.to_review)}</b> <small>to review: suggested changes to journey itself · run <code>journey lessons</code></small>` +
-      `<details><summary>show them</summary><ul>${lessons.titles.map(t => `<li>${esc(t)}</li>`).join("")}</ul></details>`]);
+      `<details><summary>show them</summary><ul>${lessonItems(lessons).join("")}</ul></details>`]);
   }
   return rows.map(([name, value]) => `<dt>${esc(name)}</dt><dd>${value}</dd>`).join("");
 }
@@ -120,6 +120,15 @@ export function shotStrip(state, j, embedded) {
     `<button type="button" class="shot" data-journey="${esc(j.id)}" data-index="${i}" aria-label="Screenshot ${s.seq}: ${esc(s.screen)}">` +
     `<img loading="lazy" src="${esc(shotUrl(state, j, s, true, embedded))}" alt="">` +
     `<div class="cap"><b>${s.seq}. ${esc(s.screen)}</b><br>${esc(s.action)}</div></button>`).join("");
+}
+
+// Each lesson waiting for a decision: how sure, how many apps raised it, and why it should
+// hold beyond the app that showed it. A lesson from one app only is marked as such.
+function lessonItems(lessons) {
+  if (!lessons.items) return (lessons.titles || []).map(t => `<li>${esc(t)}</li>`);
+  return lessons.items.map(x =>
+    `<li>${esc(x.title)} <small>(${esc(x.confidence)} confidence · ${esc(x.reach)})` +
+    (x.beyond ? `<br>Beyond this app: ${esc(x.beyond)}` : "") + `</small></li>`);
 }
 
 // One journey. Closed, it is a single line; open, it shows the outcome and the screenshots.

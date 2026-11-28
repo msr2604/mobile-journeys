@@ -219,9 +219,16 @@ browser, and `pytest` runs those tests too when Node is installed.
 2. `reflect` gives those facts to a model and asks what journey should do differently. A
    suggestion is kept only if it cites a signal that exists and names a known area. Code
    sets the confidence from the counts, not from the model's tone.
-3. `LessonBook` files it in `lessons.json`. The same lesson raised by a later run adds a
-   sighting to the one on file rather than a second entry.
-4. A person accepts or rejects it. Accepted lessons are implemented by hand.
+3. A lesson must be general: a change that helps on any app, on Android and iOS. The
+   model is told so and must say why the change holds beyond this app (`beyond`). Code
+   does not take its word: a suggestion whose title or proposal names the tested app (its
+   name, package or bundle id), or that gives no such reason, is left out and reported,
+   never filed. The app may appear in the "problem", as the example.
+4. `LessonBook` files it in `lessons.json`. The same lesson raised by a later run adds a
+   sighting to the one on file rather than a second entry, and the record counts the
+   different apps that raised it: one app is where a lesson starts, a second app is the
+   evidence that it is general. A lesson seen in one app is shown as such, not hidden.
+5. A person accepts or rejects it. Accepted lessons are implemented by hand.
 
 There is deliberately no path from a lesson to a prompt or a guard rule at run time. A
 model that could loosen its own guard by "learning" would undo the reason the guard is code.

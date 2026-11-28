@@ -391,9 +391,14 @@ def _fill(ctx: pipeline.Context, path: Path, book: dict[str, Any],
 
 def _reflect(ctx: pipeline.Context, args: argparse.Namespace) -> None:
     found = pipeline.lessons(ctx)
-    print(f"{len(found)} lessons filed; `journey lessons` lists them")
-    for lesson in found:
-        print(f"  {lesson.id}: {lesson.title}")
+    print(f"{len(found.lessons)} lessons filed; `journey lessons` lists them")
+    for lesson in found.lessons:
+        print(f"  {lesson.id}: {lesson.title} ({lesson.reach})")
+    if found.left_out:
+        print(f"{len(found.left_out)} suggestions were left out: a lesson must help on any "
+              "app, not only this one")
+        for why in found.left_out:
+            print(f"  {why}")
 
 
 def _stop(ctx: pipeline.Context, args: argparse.Namespace) -> None:
@@ -416,11 +421,14 @@ def _lessons(settings: Settings, workspace: Workspace, args: argparse.Namespace)
     for lesson in sorted(lessons, key=lambda x: (x.decision != Decision.PROPOSED, x.id)):
         runs = len(lesson.seen_in)
         print(f"[{lesson.decision.value}] {lesson.id}  ({lesson.area.value}, "
-              f"{lesson.confidence} confidence, seen in {runs} run{'s' if runs != 1 else ''})")
+              f"{lesson.confidence} confidence, {runs} run{'s' if runs != 1 else ''}, "
+              f"{lesson.reach})")
         print(f"    {lesson.title}")
         print(f"    problem:  {lesson.problem}")
         print(f"    proposal: {lesson.proposal}")
         print(f"    test:     {lesson.test}")
+        if lesson.beyond:
+            print(f"    beyond this app: {lesson.beyond}")
         for signal in lesson.signals:
             print(f"    fact:     {signal['fact']}")
     return 0

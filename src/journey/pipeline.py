@@ -43,7 +43,7 @@ from journey.explore import (
     read_steps,
 )
 from journey.explore import prompts as explore_prompts
-from journey.lessons import Lesson, LessonBook, collect, reflect
+from journey.lessons import LessonBook, Reflection, collect, reflect
 from journey.live import app_state
 from journey.llm import LLM, AnthropicAPILLM, ClaudeCodeLLM
 from journey.module import PLAIN, Tools, Walked
@@ -350,9 +350,12 @@ def snapshots(serial: str = "", device: AndroidDevice | None = None) -> list[str
         phone.close()
 
 
-def lessons(ctx: Context, run_id: str = "", llm: LLM | None = None) -> list[Lesson]:
+def lessons(ctx: Context, run_id: str = "", llm: LLM | None = None) -> Reflection:
     """Look at a run's own records for what they say about journey itself, and file each
-    suggestion for a person to decide on. Nothing is changed in journey here."""
+    suggestion for a person to decide on. Nothing is changed in journey here.
+
+    Only suggestions that would help on any app are filed. One that names the app that
+    was tested is about that app; it comes back in `left_out` and is not filed."""
     run_space = ctx.space.run(run_id) if run_id else ctx.space.latest_run()
     if run_space is None:
         raise ConfigError(f"no run yet: `journey explore {ctx.app.id}` first")
@@ -361,9 +364,10 @@ def lessons(ctx: Context, run_id: str = "", llm: LLM | None = None) -> list[Less
     sighting = {"app": ctx.app.id, "platform": ctx.platform.value,
                 "run_id": run_space.root.name,
                 "at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")}
-    found = reflect(llm or ctx.llm(), ctx.app.name, signals, sighting)
+    found = reflect(llm or ctx.llm(), ctx.app.name, signals, sighting,
+                    own=(ctx.app.android_package, ctx.app.ios_bundle))
     book = LessonBook(ctx.workspace.lessons)
-    return [book.file(lesson) for lesson in found]
+    return Reflection([book.file(lesson) for lesson in found.lessons], found.left_out)
 
 
 def finish_run(ctx: Context, run_id: str) -> Coverage | None:

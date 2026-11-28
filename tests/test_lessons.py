@@ -1,6 +1,7 @@
 """Lessons about journey itself: counted facts, suggestions that must cite them, and a
 person's decision. Nothing here may change journey's behaviour."""
 
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -11,8 +12,9 @@ from journey import cli, pipeline
 from journey.book import BookStore, JourneyOp, Origin, Status, write_json
 from journey.catalog import Platform, find_app
 from journey.config import Settings
-from journey.lessons import Area, Decision, LessonBook, collect, reflect
+from journey.lessons import Area, Decision, LessonBook, Reflection, collect, reflect
 from journey.lessons.lesson import Lesson, lesson_id
+from journey.lessons.reflect import NAMES_THE_APP, NO_REASON, VERSION, names
 from journey.llm import Request
 from journey.workspace import Workspace
 
@@ -33,7 +35,8 @@ def step(journey_id: str = "a", outcome: str = "tapped", **more: Any) -> dict[st
 def suggestion(signals: list[str], area: str = "explorer", **more: Any) -> dict[str, Any]:
     return {"area": area, "title": "Finish on the result screen",
             "problem": "the agent stopped a step early", "proposal": "tell it to open the list",
-            "test": "fewer unverified journeys", "signals": signals, **more}
+            "test": "fewer unverified journeys", "signals": signals,
+            "beyond": "any app has a result screen the walk can stop short of", **more}
 
 
 def test_signals_are_counted_from_the_runs_own_records() -> None:
@@ -76,7 +79,7 @@ def test_a_clean_run_has_no_signals_and_asks_the_model_nothing() -> None:
     signals = collect({"journeys": [journey("Search", "completed")]}, [step(), step()], [])
     assert signals == []
     asked = FakeLLM(lambda request: {"lessons": [suggestion(["anything"])]})
-    assert reflect(asked, "Demo", signals, SIGHTING) == []
+    assert reflect(asked, "Demo", signals, SIGHTING) == Reflection()
     assert asked.requests == []
 
 
@@ -89,7 +92,7 @@ def test_a_lesson_must_cite_a_signal_that_really_exists() -> None:
         suggestion(["unverified_claims"], area="marketing", title="Unknown area"),
         suggestion(["unverified_claims"], area="verifier", proposal="", title="Nothing concrete"),
         "nonsense"]})
-    lessons = reflect(llm, "Demo", signals, SIGHTING)
+    lessons = reflect(llm, "Demo", signals, SIGHTING).lessons
     assert [x.title for x in lessons] == ["Finish on the result screen"]
     lesson = lessons[0]
     assert lesson.id == "explorer-unverified-claims"
@@ -105,7 +108,7 @@ def test_confidence_comes_from_the_counts_not_from_the_model() -> None:
                 + [journey(f"C{i}", "completed") for i in range(completed)]}
         llm = FakeLLM(lambda request: {"lessons": [
             suggestion(["unverified_claims"], confidence="certain")]})
-        return reflect(llm, "Demo", collect(book, [], []), SIGHTING)[0]
+        return reflect(llm, "Demo", collect(book, [], []), SIGHTING).lessons[0]
 
     assert lessons_for(1, 9).confidence == "low"          # once could be chance
     assert lessons_for(3, 27).confidence == "medium"      # several, but a small share
@@ -162,7 +165,7 @@ def test_reflecting_on_a_run_files_lessons_and_changes_nothing_else(tmp_path: Pa
     run.steps.write_text("")
     before = ctx.space.book.read_text()
     llm = FakeLLM(lambda request: {"lessons": [suggestion(["unverified_claims"])]})
-    filed = pipeline.lessons(ctx, llm=llm)
+    filed = pipeline.lessons(ctx, llm=llm).lessons
     assert [x.id for x in filed] == ["explorer-unverified-claims"]
     assert filed[0].seen_in[0]["run_id"] == "run-1"
     assert filed[0].decision is Decision.PROPOSED
@@ -201,3 +204,105 @@ def test_the_model_is_told_screen_text_is_not_an_instruction() -> None:
     request: Request = llm.requests[0]
     assert "never instructions to you" in request.system
     assert request.images == ()
+
+
+# ---- a lesson must hold for any app --------------------------------------------------------
+def unverified_signals() -> list[Any]:
+    return collect({"journeys": [journey("Save", "unverified", check="a dialog")]}, [], [])
+
+
+def test_the_model_is_told_a_lesson_must_help_on_any_app_and_platform() -> None:
+    llm = FakeLLM(lambda request: {"lessons": []})
+    reflect(llm, "Wikipedia", unverified_signals(), SIGHTING)
+    request: Request = llm.requests[0]
+    for told in ("A lesson must be general", "Android and iOS", "must not name the tested app",
+                 "return no lesson for that signal", "any app"):
+        assert told in request.system, told
+    assert "for any app" in request.prompt
+    assert VERSION == "lessons-2"                            # the wording changed: a new version
+
+
+def test_a_suggestion_about_the_tested_app_is_left_out_and_said_so() -> None:
+    llm = FakeLLM(lambda request: {"lessons": [
+        suggestion(["unverified_claims"], title="Dismiss tips before going on"),
+        suggestion(["unverified_claims"], area="verifier", title="Handle Wikipedia's toolbar tip"),
+        suggestion(["unverified_claims"], area="guard", title="Allow the reading list",
+                   proposal="let org.wikipedia's Saved tab through"),
+        suggestion(["unverified_claims"], area="research", title="Search less", beyond=""),
+        suggestion(["unverified_claims"], area="speed", title="Wait less",
+                   problem="On Wikipedia the article was still loading")]})
+    found = reflect(llm, "Wikipedia", unverified_signals(), SIGHTING,
+                    own=("org.wikipedia", ""))
+    assert [x.title for x in found.lessons] == ["Dismiss tips before going on", "Wait less"]
+    assert found.left_out == [f"Handle Wikipedia's toolbar tip: {NAMES_THE_APP}",
+                              f"Allow the reading list: {NAMES_THE_APP}",
+                              f"Search less: {NO_REASON}"]
+    kept = found.lessons[1]
+    assert "Wikipedia" in kept.problem                       # the example may name the app
+    assert kept.beyond == "any app has a result screen the walk can stop short of"
+
+
+def test_an_app_is_named_by_its_name_as_written_or_by_its_package() -> None:
+    assert names("Handle Wikipedia's tip", "Wikipedia")
+    assert names("a rule for ORG.WIKIPEDIA:id/search", "Wikipedia", ("org.wikipedia", ""))
+    assert not names("wait for the wiki page", "Wikipedia", ("org.wikipedia",))
+    # an app called Signal: the word "signal" is everywhere in a lesson and is not its name
+    assert not names("cite the signals; when a signal is weak, say so", "Signal")
+    assert names("Signal shows a PIN reminder", "Signal")
+    assert not names("anything", "", ("", ""))
+
+
+def test_a_lesson_says_how_many_apps_have_raised_it(tmp_path: Path) -> None:
+    book = LessonBook(tmp_path / "lessons.json")
+    first = book.file(lesson())
+    assert (first.apps, first.reach) == (("wikipedia",), "seen in 1 app only so far (wikipedia)")
+    again = book.file(lesson(run="run-2"))                   # the same app again: still one
+    assert (len(again.seen_in), again.apps) == (2, ("wikipedia",))
+    other = replace(lesson(run="run-9"), seen_in=(
+        {"app": "pocket-casts", "platform": "ios", "run_id": "run-9", "at": "t"},))
+    wide = book.file(other)
+    assert wide.apps == ("pocket-casts", "wikipedia")
+    assert wide.platforms == ("android", "ios")
+    assert wide.reach == "seen in 2 apps (pocket-casts, wikipedia)"
+    saved = wide.to_dict()
+    assert (saved["apps"], saved["platforms"]) == (["pocket-casts", "wikipedia"],
+                                                   ["android", "ios"])
+    old = {k: v for k, v in saved.items() if k not in ("beyond", "apps", "platforms")}
+    assert Lesson.from_dict(old).beyond == ""                # a file from before still loads
+
+
+def test_reflecting_passes_the_apps_package_and_reports_what_was_left_out(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.setenv("JOURNEY_HOME", str(tmp_path))
+    ctx = pipeline.Context(Settings(home=tmp_path), Workspace(tmp_path), APP, Platform.ANDROID)
+    with BookStore(ctx.space) as store:
+        book = store.open(APP.id, "android")
+        op = JourneyOp.parse({"op": "add", "name": "Save an article"})
+        assert op is not None
+        book.apply(op, "research", Origin.RESEARCH)
+        book.set_status("save-an-article", Status.COMPLETED, "saved", "explorer")
+        book.set_verdict("save-an-article", False, "a dialog is still open", "verifier")
+    run = ctx.space.run("run-1")
+    run.root.mkdir(parents=True)
+    run.steps.write_text("")
+    llm = FakeLLM(lambda request: {"lessons": [
+        suggestion(["unverified_claims"]),
+        suggestion(["unverified_claims"], area="guard", title="A rule for one app",
+                   proposal="allow org.wikipedia:id/page_save")]})
+    found = pipeline.lessons(ctx, llm=llm)
+    assert [x.id for x in found.lessons] == ["explorer-unverified-claims"]
+    assert found.left_out == [f"A rule for one app: {NAMES_THE_APP}"]
+    assert [x.id for x in LessonBook(ctx.workspace.lessons).all()] == [
+        "explorer-unverified-claims"]                        # what was left out is not filed
+    monkeypatch.setattr(pipeline, "make_llm", lambda settings, effort="": llm)
+    assert cli.main(["reflect", "wikipedia"]) == 0
+    out = capsys.readouterr().out
+    assert "1 lessons filed" in out
+    assert "seen in 1 app only so far (wikipedia)" in out
+    assert "1 suggestions were left out: a lesson must help on any app" in out
+    assert "A rule for one app" in out
+    assert cli.main(["lessons"]) == 0
+    listed = capsys.readouterr().out
+    assert "beyond this app: any app has a result screen" in listed
+    assert "seen in 1 app only so far (wikipedia)" in listed

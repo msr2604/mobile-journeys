@@ -67,6 +67,11 @@ Defaults are in `config.py`; each has a `JOURNEY_*` environment variable. For ex
 make the change with a test, bump the prompt `VERSION` if wording changed, then mark it
 `journey lessons done ID`. The lesson's own "test" line says what a later run should show.
 
+Carry a lesson out the way it is written: for every app and both platforms. Do not add a
+rule for one app's screen, label or id, even when one app is where the problem showed. A
+lesson marked "seen in 1 app only so far" deserves a harder look before it is accepted;
+its "beyond this app" line is the argument that it is general.
+
 ## Changing the safety rules
 
 The words are in `safety/rules.py`, the logic in `safety/guard.py`. Loosening a rule needs

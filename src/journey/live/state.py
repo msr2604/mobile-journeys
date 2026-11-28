@@ -114,7 +114,10 @@ def _lessons(ws: Workspace) -> dict[str, Any]:
     """Suggested changes to journey itself that are waiting for a person's decision."""
     waiting = [x for x in LessonBook(ws.lessons).all() if x.decision is Decision.PROPOSED]
     return {"to_review": len(waiting),
-            "titles": [f"{x.title} ({x.confidence} confidence)" for x in waiting]}
+            "titles": [f"{x.title} ({x.confidence} confidence)" for x in waiting],
+            # how widely each was seen, and why it should hold beyond one app
+            "items": [{"title": x.title, "confidence": x.confidence, "reach": x.reach,
+                       "apps": len(x.apps), "beyond": x.beyond} for x in waiting]}
 
 
 def _estimate(book: dict[str, Any] | None) -> dict[str, Any] | None:

@@ -592,6 +592,13 @@ have, where the time went) and asks a model what journey should change. Each sug
 must cite the counted facts behind it, and nothing is applied automatically: a person
 accepts or rejects it, and a developer carries it out with a test.
 
+A lesson is about journey, not about the app that was tested, so it has to hold for any
+app on Android or iOS. A suggestion that would only make journey better at one app (a rule
+for one of its screens, a word only it uses) is left out, and `journey reflect` says which
+ones it left out. Each lesson says why it applies beyond the app that showed it, and
+`journey lessons` shows how widely it has been seen: "seen in 1 app only so far" until a
+second app raises the same thing.
+
 ## Glossary
 
 | Word | Meaning |
