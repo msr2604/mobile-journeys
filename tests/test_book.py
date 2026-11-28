@@ -220,3 +220,18 @@ def test_an_update_that_changes_nothing_about_the_journey_leaves_no_app_note(boo
     book.apply(update("search-and-read", importance=0.8, reason="central"),
                "explorer", Origin.EXPLORER)
     assert book.journeys[0].app_note == ""
+
+
+def test_walking_everything_again_drops_old_screenshots_but_keeps_what_the_app_showed(
+        book: Book) -> None:
+    book.apply(add("Change the theme"), "research", Origin.RESEARCH)
+    book.apply(update("change-the-theme", steps=["Tap 'Theme'"], reason="it is called Theme"),
+               "explorer", Origin.EXPLORER)
+    book.start_walk("change-the-theme", "run-1", "explorer")
+    book.add_shot("change-the-theme", "shots/0001.png", "Article", "tap Aa", "", "explorer")
+    book.set_status("change-the-theme", Status.COMPLETED, "dark theme on", "explorer", "run-1")
+
+    assert book.reset_walks("journey", everything=True) == 1
+    j = book.journeys[0]
+    assert (j.status, j.shots, j.run_id, j.outcome) == (Status.PROPOSED, (), "", "")
+    assert (j.steps, j.app_note) == (("Tap 'Theme'",), "it is called Theme")

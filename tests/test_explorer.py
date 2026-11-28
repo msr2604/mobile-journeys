@@ -13,6 +13,7 @@ from journey.catalog import Platform, find_app
 from journey.errors import PlanLimitError
 from journey.explore import Explorer, Recorder, RunRecord, Verifier, read_steps
 from journey.explore.executor import Executor
+from journey.explore.prompts import SYSTEM
 from journey.explore.turn import Action, ActionType
 from journey.llm import Request
 from journey.safety import Guard
@@ -476,3 +477,12 @@ def test_first_launch_screens_stay_out_of_every_journeys_strip(tmp_path: Path) -
     assert steps[1]["action"] == "app is ready"
     assert steps[0]["showing"] == ["OnboardingActivity"]            # still counted for coverage
     assert "Do not start any journey" in llm.requests[0].prompt
+
+
+def test_the_agent_is_told_to_act_on_short_lived_messages_at_once() -> None:
+    """A snackbar's action is gone by the next look: tap it now or take the lasting route."""
+    text = " ".join(SYSTEM.split())
+    assert "tap it as your very next move" in text
+    assert "lasting route" in text
+    assert "Android" not in text                # the same words for any app
+    assert "iOS" not in text

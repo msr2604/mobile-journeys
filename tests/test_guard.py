@@ -115,8 +115,33 @@ def test_a_menu_with_a_log_in_row_does_not_block_its_other_rows() -> None:
     assert tap(guard, obs, 3)[0]                # its neighbour: fine
 
 
-def test_the_top_edge_is_never_touched() -> None:
+def test_the_status_bar_is_never_tapped() -> None:
     assert not Guard(APP).check_tap(screen(FULL_PAGE), 540, 20).ok
+
+
+def test_a_full_screen_apps_own_toolbar_at_the_top_may_be_tapped() -> None:
+    """A full-screen viewer draws its toolbar where the status bar would be."""
+    obs = screen(FULL_PAGE, el(0, "More options", bounds=(950, 0, 1080, 80)),
+                 el(1, "Share", bounds=(820, 0, 940, 80)))
+    guard = Guard(APP)
+    assert tap(guard, obs, 1)[0]
+    assert tap(guard, obs, 2)[0]
+
+
+def test_a_control_of_another_package_at_the_top_is_not_tapped() -> None:
+    obs = screen(FULL_PAGE, el(0, "Wi-Fi", bounds=(0, 0, 300, 80),
+                               package="com.android.systemui"))
+    assert not tap(Guard(APP), obs, 1)[0]
+
+
+def test_the_top_edge_rules_still_apply_to_its_controls() -> None:
+    obs = screen(FULL_PAGE, el(0, "Donate", bounds=(950, 0, 1080, 80)))
+    assert not tap(Guard(APP), obs, 1)[0]
+
+
+def test_a_swipe_from_the_top_edge_is_never_made() -> None:
+    obs = screen(FULL_PAGE, el(0, "More options", bounds=(950, 0, 1080, 80)))
+    assert not Guard(APP).check_swipe(obs, 1000, 20, 1000, 1200).ok
 
 
 def test_a_dialog_about_a_risk_may_only_be_answered_no() -> None:

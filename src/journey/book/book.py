@@ -200,7 +200,10 @@ class Book:
             stale = [j for j in self._journeys.values() if j.status in again]
             for j in stale:
                 back = Status.OUT_OF_SCOPE if j.needs_account else Status.PROPOSED
-                self._put(j.with_(status=back, stopped_by="", check="",
+                # a journey to walk again keeps what it learned (steps, app notes) but not
+                # the screenshots and verdicts of the walk it is being taken back from
+                cleared: dict[str, Any] = {"shots": (), "run_id": ""} if everything else {}
+                self._put(j.with_(status=back, stopped_by="", check="", **cleared,
                                   outcome="needs a signed-in account" if j.needs_account else ""))
                 self._emit(actor, "status", j.id, f"{j.name}: {back.value}",
                            {"status": back.value})

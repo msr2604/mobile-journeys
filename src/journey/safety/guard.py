@@ -8,8 +8,10 @@ What it enforces (the words are in journey.safety.rules):
 - permission dialogs: only "deny"
 - clearing or deleting the user's own data only in a restorable run; the account, never
 - typing: short plain text, never into a password field, Enter only in a search field
-- never the top edge (it opens the notification shade), never a sideways swipe on a list
-  row (swipe-to-delete)
+- never a swipe from the top edge (it pulls down the system's notification or control
+  panel, on Android and iOS alike); a tap near the top only on a control of the app under
+  test (a full-screen app puts its toolbar there), never on the system's status bar
+- never a sideways swipe on a list row (swipe-to-delete)
 - a tap is judged by the control under the point *and* the control that receives the click,
   so tapping a button's icon or a row's switch is the same as tapping the button or row
 - when the screen's elements cannot be read at all, nothing is tapped: the guard fails
@@ -28,7 +30,7 @@ from dataclasses import dataclass
 from journey.device.port import Element, Observation
 from journey.safety import rules
 
-TOP_EDGE_SHARE = 0.035       # of the screen height
+TOP_EDGE_SHARE = 0.035       # of the screen height: where the system's status bar lives
 SHORT_SWIPE_PX = 30
 TIGHT_WRAP = 4               # a wrapper up to this many times the control's area is part of it
 QUESTION_ABOVE = 0.40        # a yes-button's question is read from this share of the screen
@@ -59,8 +61,9 @@ class Guard:
         if not obs.elements:
             return _refuse("the screen's elements could not be read, so a tap cannot be "
                            "checked; wait, go back or reopen the app")
-        if y < obs.size[1] * TOP_EDGE_SHARE:
-            return _refuse("the top edge opens the notification shade")
+        if y < obs.size[1] * TOP_EDGE_SHARE and not self._own_control_at(obs, x, y):
+            return _refuse("near the top edge only the app's own controls are tapped, "
+                           "never the system's status bar")
         money = shows_price(obs)
         for el in pressed(obs, x, y):
             verdict = self._check_press(el, obs, money)
@@ -70,7 +73,7 @@ class Guard:
 
     def check_swipe(self, obs: Observation, x1: int, y1: int, x2: int, y2: int) -> Verdict:
         if y1 < obs.size[1] * TOP_EDGE_SHARE:
-            return _refuse("the top edge opens the notification shade")
+            return _refuse("a swipe from the top edge opens the system's notification panel")
         dx, dy = x2 - x1, y2 - y1
         if abs(dx) < SHORT_SWIPE_PX and abs(dy) < SHORT_SWIPE_PX:
             return self.check_tap(obs, x1, y1)
@@ -99,6 +102,12 @@ class Guard:
         """True when another app is in front (a browser, the share sheet, the dialer)."""
         return bool(foreground) and foreground not in (
             {self.app_package} | rules.SYSTEM_UI | rules.PERMISSION_PACKAGES)
+
+    def _own_control_at(self, obs: Observation, x: int, y: int) -> bool:
+        """The touch at (x, y) is received by a tappable control of the app under test."""
+        tappable = [e for e in pressed(obs, x, y) if e.clickable or e.long_clickable]
+        receiver = min(tappable, key=lambda e: e.area, default=None)
+        return receiver is not None and receiver.package == self.app_package
 
     # ---- the rules -------------------------------------------------------------------
     def _check_press(self, el: Element, obs: Observation, money: bool) -> Verdict:
