@@ -14,6 +14,19 @@ SKIP_DIRS = re.compile(
     r"(^|/)(build|\.git|\.gradle|Pods|Carthage|node_modules|DerivedData|test|tests|Tests|"
     r"androidTest|testShared|UITests|[^/]*Tests|[^/]*UITests|Preview Content|fastlane|"
     r"scripts|docs)(/|$)")
+# where a Java or Kotlin package starts: below it, a folder is part of the app's own
+# package names, so "docs" or "test" there is the app's code, not a folder to skip
+_PACKAGE_ROOT = re.compile(r"(^|/)(java|kotlin)/")
+
+
+def skipped(relative: str) -> bool:
+    """A file (by its path from the source root) that is not the app's own code: build
+    output, tests, tooling. Only the folders above the package count: the package
+    `com.acme.docs` is code."""
+    found = _PACKAGE_ROOT.search(relative)
+    return SKIP_DIRS.search(relative[:found.end()] if found else relative) is not None
+
+
 _DECLARATION = re.compile(r"(.*\s)?(class|struct|interface|protocol|extension|object)\s")
 
 
@@ -30,7 +43,7 @@ def source_files(root: Path, exts: Iterable[str]) -> list[Path]:
     wanted = tuple(exts)
     return sorted(p for p in root.rglob("*")
                   if p.suffix in wanted and p.is_file()
-                  and not SKIP_DIRS.search(p.relative_to(root).as_posix()))
+                  and not skipped(p.relative_to(root).as_posix()))
 
 
 def strip_comments(text: str) -> str:
@@ -193,10 +206,55 @@ def subclasses(classes: dict[str, ClassDef]) -> dict[str, set[str]]:
     return out
 
 
-def is_base_class(c: ClassDef, subs: dict[str, set[str]], screens: set[str]) -> bool:
-    """Abstract, named Base*/Abstract*, or only ever used as another screen's superclass."""
+def is_base_class(c: ClassDef, subs: dict[str, set[str]], screens: set[str],
+                  used: set[str] | frozenset[str] = frozenset()) -> bool:
+    """Abstract, named Base*/Abstract*, or only ever used as another screen's superclass.
+    `used`: the classes some code uses as a thing of their own (`used_directly`). A screen
+    that others extend and that is also opened itself is a screen."""
     return (c.abstract or re.match(r"(Base|Abstract)[A-Z]", c.name) is not None
-            or bool(subs.get(c.name, set()) & screens))
+            or (bool(subs.get(c.name, set()) & screens) and c.name not in used))
+
+
+def used_directly(root: Path, exts: Iterable[str], names: set[str]) -> set[str]:
+    """The classes among `names` that code somewhere makes itself: `Name(...)`,
+    `new Name(...)`, `Name::class`, `Name.newInstance`, `Name.self`, `[Name alloc]`. Naming
+    it as a superclass (`class B : Name()`) or declaring it (`class Name(...)`) is not
+    making it."""
+    if not names:
+        return set()
+    alt = "|".join(map(re.escape, sorted(names, key=len, reverse=True)))
+    java = re.compile(rf"\bnew\s+({alt})\s*[(<]|\b({alt})\.(?:class|newInstance)\b")
+    objc = re.compile(rf"\[\s*({alt})\s+(?:alloc|new)\b()")
+    other = re.compile(rf"\b({alt})(?:\s*\(|::class\b|\.newInstance\b|\.self\b)")
+    found: set[str] = set()
+    for path in source_files(root, exts):
+        text = read_code(path)
+        if path.suffix in (".java", ".m", ".h"):
+            rx = java if path.suffix == ".java" else objc
+            found |= {m.group(1) or m.group(2) for m in rx.finditer(text)}
+            continue
+        for m in other.finditer(text):
+            if m.group(0).endswith("(") and (_declared_at(text, m.start())
+                                             or _in_supertypes(text, m.start())):
+                continue
+            found.add(m.group(1))
+    return found
+
+
+def _declared_at(text: str, at: int) -> bool:
+    return re.search(r"\b(?:class|object|struct|fun|func|constructor)\s+$",
+                     text[max(0, at - 40):at]) is not None
+
+
+def _in_supertypes(text: str, at: int) -> bool:
+    """Is the name at `at` in a class's list of supertypes (`class A(x: Int) : B(), Name()`)?"""
+    head = text[max(0, at - 400):at]
+    head = head[max(head.rfind("{"), head.rfind("}"), head.rfind(";")) + 1:]
+    declared = re.search(r"\b(?:class|object)\s+\w+", head)
+    if declared is None:
+        return False
+    rest = head[declared.end():]
+    return ":" in rest and rest.count("(") == rest.count(")")
 
 
 _IDENT = re.compile(r"\b[A-Z]\w+\b")

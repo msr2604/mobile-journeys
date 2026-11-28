@@ -6,8 +6,9 @@
     /files/<app>/<platform>/runs/<run>/shots/<n>.png    a screenshot, full size
     /thumbs/<app>/<platform>/runs/<run>/shots/<n>.jpg   the same, small
 
-It binds to 127.0.0.1 only, serves nothing but screenshots from inside the workspace, and
-never writes.
+It binds to 127.0.0.1 only, answers only when it is asked for by a local name (so a web
+page elsewhere cannot reach it through a host name that points here), serves nothing but
+screenshots from inside the workspace, and never writes.
 
 The page asks for the state every couple of seconds. The answer carries an `ETag`, a
 fingerprint of the files behind it; when the page sends that tag back and nothing changed,
@@ -34,6 +35,7 @@ from journey.workspace import Workspace
 
 log = logging.getLogger(__name__)
 
+LOCAL_NAMES = ("127.0.0.1", "localhost", "::1")
 _SHOT = re.compile(r"^/(files|thumbs)/([\w-]+)/(android|ios)/runs/([\w-]+)/shots/"
                    r"(\d{1,6})\.(png|jpg)$")
 THUMB_SIDE = 520
@@ -53,6 +55,10 @@ class DashboardHandler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         url = urlsplit(self.path)
+        if not self._asked_locally():
+            self._send(HTTPStatus.FORBIDDEN, b"this dashboard answers on 127.0.0.1 only",
+                       "text/plain")
+            return
         try:
             if url.path == "/":
                 self._send(HTTPStatus.OK, build_page().encode(), "text/html; charset=utf-8")
@@ -66,7 +72,14 @@ class DashboardHandler(BaseHTTPRequestHandler):
             else:
                 self._send(HTTPStatus.NOT_FOUND, b"not found", "text/plain")
         except (JourneyError, ValueError) as err:
-            self._send(HTTPStatus.BAD_REQUEST, str(err).encode(), "text/plain")
+            self._send(HTTPStatus.BAD_REQUEST, str(err).encode(), "text/plain; charset=utf-8")
+
+    def _asked_locally(self) -> bool:
+        try:
+            name = urlsplit("//" + self.headers.get("Host", "")).hostname or ""
+        except ValueError:
+            return False
+        return name in LOCAL_NAMES
 
     def _state(self, query: dict[str, list[str]]) -> None:
         app = find_app(query.get("app", [""])[0], self.workspace.catalog)
@@ -76,7 +89,17 @@ class DashboardHandler(BaseHTTPRequestHandler):
         if self.headers.get("If-None-Match") == tag:
             self._send(HTTPStatus.NOT_MODIFIED, b"", "application/json", tag=tag)
             return
-        self._json(app_state(self.workspace, app, platform, run_id, self.modules), tag=tag)
+        try:
+            picture = app_state(self.workspace, app, platform, run_id, self.modules)
+        except (ValueError, KeyError, TypeError, OSError) as err:
+            # a saved file that is damaged or was edited by hand: say which app and why
+            where = self.workspace.app(app, platform).root
+            message = (f"A saved file of {app.name} could not be read "
+                       f"({type(err).__name__}: {err}). Look in {where}")
+            self._send(HTTPStatus.INTERNAL_SERVER_ERROR, message.encode(),
+                       "text/plain; charset=utf-8")
+            return
+        self._json(picture, tag=tag)
 
     def _shot(self, small: bool, app_id: str, platform: str, run_id: str,
               number: int) -> None:

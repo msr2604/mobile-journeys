@@ -18,9 +18,12 @@ replay picks up again as soon as the screen matches the recipe's current or next
 
 A replayed move is an ordinary move. It is handed to the executor like one the model
 chose, so the guard checks it before it reaches the phone, and it is recorded the same
-way. When the recipe is done and the screen is the kind the earlier walk ended on, the
-journey is called completed, which starts the second look as for any walk: replaying
-never decides that a journey worked, it only gets there.
+way. When every move of the recipe was replayed and reached the phone, and the screen is
+the kind the earlier walk ended on, the journey is called completed, which starts the
+second look as for any walk: replaying never decides that a journey worked, it only gets
+there. If the model had to make even one move, or one replayed move did not reach the
+phone, the replayer does not say how the journey ended: the model does, from what it
+sees.
 """
 
 from collections.abc import Mapping
@@ -77,7 +80,14 @@ class Replayer:
         self._at: dict[str, int] = {}            # the next move of each journey's recipe
         self._handed: set[str] = set()           # the model made the last move
         self._model_once: set[str] = set()       # a replayed move missed: the model's turn
+        self._off_recipe: set[str] = set()       # the recipe alone did not make this walk
         self.replayed = 0
+
+    def begin(self, journey_id: str) -> None:
+        """A walk of `journey_id` starts (again): its recipe starts from the top."""
+        self._at.pop(journey_id, None)
+        for held in (self._handed, self._model_once, self._off_recipe):
+            held.discard(journey_id)
 
     def next(self, journey_id: str, obs: Observation) -> Turn | None:
         """The next move for `journey_id` on the screen `obs`, or None when the model
@@ -87,7 +97,7 @@ class Replayer:
             return None
         if journey_id in self._model_once:
             self._model_once.discard(journey_id)
-            self._handed.add(journey_id)
+            self._model(journey_id)
             return None
         at = self._at.get(journey_id, 0)
         kind = kind_of(obs.elements)
@@ -97,13 +107,13 @@ class Replayer:
             ahead = script.moves[at + 1] if at + 1 < len(script.moves) else None
             caught_up = _on(ahead, kind) if ahead else _ends_on(script, kind)
             if journey_id not in self._handed or not caught_up:
-                self._handed.add(journey_id)
+                self._model(journey_id)
                 return None
             at += 1
         if at >= len(script.moves):
             self._at[journey_id] = at
-            if not _ends_on(script, kind):
-                self._handed.add(journey_id)
+            if journey_id in self._off_recipe or not _ends_on(script, kind):
+                self._model(journey_id)       # how it ended is the model's to say
                 return None
             return Turn(screen=script.end_name, thinking=REPLAYED,
                         state=JourneyState.COMPLETED, note=script.outcome, ops=(),
@@ -111,7 +121,7 @@ class Replayer:
         move = script.moves[at]
         action = _action(move, obs) if usable(move) else None
         if action is None:
-            self._handed.add(journey_id)
+            self._model(journey_id)
             return None
         self._at[journey_id] = at + 1
         self._handed.discard(journey_id)
@@ -124,6 +134,12 @@ class Replayer:
         changed under it): the model decides the next move."""
         if journey_id in self._scripts:
             self._model_once.add(journey_id)
+            self._off_recipe.add(journey_id)
+
+    def _model(self, journey_id: str) -> None:
+        """The model decides this move, and so the journey's end is its to judge."""
+        self._handed.add(journey_id)
+        self._off_recipe.add(journey_id)
 
 
 def _on(move: Recorded, kind: str) -> bool:

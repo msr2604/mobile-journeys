@@ -2,13 +2,14 @@
 is out of scope, and so is anything a user cannot get to at all, or can get to only by
 taking a step the guard never takes (paying, donating, publishing).
 
-Three rules, applied in this order. Each one writes down *why*, so a person can check it.
+Four rules, applied in this order. Each one writes down *why*, so a person can check it.
 
 1. Names. A screen whose class name says sign-in or account (LoginActivity, SignUp...) is
    sign-in; one that says developer or debug is internal; one that says paying or donating
    (GooglePayActivity, CheckoutView, DonateDialog), or that is the page shown after a
    transaction went through (EditSuccessActivity, ReceiptViewController), is behind a
-   safety limit. Names are read word by word, so "Display" is not "pay".
+   safety limit. Names are read word by word, so "Display" is not "pay", "DialogInfo" is
+   not "login" and "AppLogo" is not "app log".
 2. Signed-in checks in the code. A path whose call site sits under a "signed in?" condition
    (`if (isLoggedIn) { ... }`, or the `else` of a "not signed in" check) is a sign-in path.
    A screen whose every way in is a sign-in path is a sign-in screen; one whose every way in
@@ -17,6 +18,9 @@ Three rules, applied in this order. Each one writes down *why*, so a person can 
    doubt, leave it out"). A way in is a path, or a chain through helper classes that are
    not screens (adapters, routers). Skipped, and said so, when the code graph is too thin
    to judge single screens.
+4. What the referee can see. Android says which activity and which fragments are showing,
+   not which Compose destination. A Compose destination that is otherwise in scope is
+   "unseen": it is counted, and left out of coverage, because reaching it cannot be seen.
 
 The rules are generic words and patterns any app uses; nothing is tuned to one app.
 """
@@ -27,12 +31,14 @@ from pathlib import Path
 
 from journey.source.model import Scope, SourceMap, SourcePath, SourceScreen
 
-SIGN_IN_NAME = re.compile(
-    r"(?i)Login|LogIn|SignIn|SignUp|CreateAccount|AccountCreation|ResetPassword|"
-    r"ForgotPassword|ChangePassword|TwoFactor|Captcha|AccountMenu|AccountPreferences|"
-    r"AccountSettings|EditProfile|AppPasswords|Authenticat")
-INTERNAL_NAME = re.compile(r"(?i)Developer|Debug|Tester|HttpLog|LogViewer|AppLog|^Log$|Playground")
-# matched against a name split into words ("GooglePayActivity" -> "google pay activity"):
+# All three are matched against a name split into words (`name_words`:
+# "GooglePayActivity" -> "google pay activity"), whole words only.
+SIGN_IN_WORDS = re.compile(
+    r"\b(?:login|log ?in|sign ?in|sign ?up|create account|account creation|reset password|"
+    r"forgot password|change password|two factor|captcha|account menu|account preferences|"
+    r"account settings|edit profile|app passwords|authenticat\w*)\b")
+INTERNAL_WORDS = re.compile(
+    r"\b(?:developer|debug\w*|tester|http log|log viewer|app log|play ?ground)\b|^log$")
 # a screen for paying or donating, which only opens by pressing a button the guard refuses,
 # and the page an app shows once a payment, an order or a published change went through
 SAFETY_WORDS = re.compile(
@@ -58,11 +64,12 @@ def classify(source: SourceMap, root: Path,
     `app_rules`: the app's reviewed (pattern, scope, why) rules from the catalog."""
     screens = {s.name: s for s in source.screens}
     for s in source.screens:
-        if SIGN_IN_NAME.search(s.name):
+        words = name_words(s.name)
+        if SIGN_IN_WORDS.search(words):
             _out(s, Scope.SIGN_IN, "its name says sign-in or account")
-        elif INTERNAL_NAME.search(s.name):
+        elif INTERNAL_WORDS.search(words):
             _out(s, Scope.INTERNAL, "its name says developer or debug")
-        elif SAFETY_WORDS.search(name_words(s.name)):
+        elif SAFETY_WORDS.search(words):
             _out(s, Scope.SAFETY, "its name says paying, donating or a finished transaction, "
                                   "which only opens past a safety limit")
         else:
@@ -77,6 +84,7 @@ def classify(source: SourceMap, root: Path,
             _out(p, Scope.SIGN_IN, f"every call site is under a signed-in check: {gates[0]}")
     _spread(source, screens)
     _unlinked(source, screens, helper_links)
+    _unseen(source, screens)
     return source
 
 
@@ -203,6 +211,24 @@ def _unlinked(source: SourceMap, screens: dict[str, SourceScreen],
         if p.scope is Scope.IN and (screens[p.src].scope is not Scope.IN
                                     or screens[p.dst].scope is not Scope.IN):
             _out(p, Scope.UNLINKED, "one end is unlinked")
+
+
+def _unseen(source: SourceMap, screens: dict[str, SourceScreen]) -> None:
+    """Compose destinations that are otherwise in scope, and the paths that touch them."""
+    hidden = [s for s in source.screens if s.kind == "compose" and s.scope is Scope.IN]
+    if not hidden:
+        return
+    for s in hidden:
+        _out(s, Scope.UNSEEN, "a Compose destination: Android does not say which one is "
+                              "showing, so reaching it cannot be counted")
+    for p in source.paths:
+        if p.scope is Scope.IN and any(
+                end in screens and screens[end].scope is Scope.UNSEEN
+                for end in (p.src, p.dst)):
+            _out(p, Scope.UNSEEN, "one end is a Compose destination")
+    source.notes.append(
+        f"{len(hidden)} Compose destinations are counted but left out of coverage: the "
+        "referee cannot see which one is showing")
 
 
 def _out(item: SourceScreen | SourcePath, scope: Scope, why: str) -> None:

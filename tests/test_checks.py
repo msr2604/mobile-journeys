@@ -230,7 +230,7 @@ def test_nothing_is_called_met_and_the_table_can_be_pasted() -> None:
     assert "not a claim" in text.lower() or "evidence against a rule" in text.lower()
 
 
-def test_every_rule_is_covered_by_a_check_and_has_kinds() -> None:
+def test_every_rule_says_what_it_asks_and_has_a_level_and_its_own_number() -> None:
     assert all(c.means and c.level in ("A", "AA", "AAA") for c in CRITERIA)
     assert len({c.id for c in CRITERIA}) == len(CRITERIA)
 
@@ -301,3 +301,37 @@ def test_a_row_is_reached_through_its_list() -> None:
            bounds=(0, 2100, 1080, 2260)))
     assert check_keys([KeyStep(contents, "tap", 1, "Contents")]).verdict == "can be done"
     assert check_keys([KeyStep(contents, "tap", 2, "Contents")]).verdict == "blocked"
+
+
+def test_two_separate_changes_are_not_one_long_motion() -> None:
+    """Content that arrives, then something else that arrives six seconds later: the
+    screen updated twice. Only change after change, with no still look between, is moving."""
+    a, b, c = ("Home",), ("Home", "Feed"), ("Home", "Feed", "More")
+    look, sleep, now = watcher(frames(a, b, *([b] * 11), c, c, c))
+    motion = watch(look, sleep, now, seconds=8, interval=0.5)
+    assert motion.changes == 2
+    assert motion.moving_for < 1
+    assert [f.kind for f in motion.findings] == []
+    ticker = [("Home", f"Story {i}") for i in range(16)]
+    look, sleep, now = watcher(frames(*ticker))
+    moving = watch(look, sleep, now, seconds=8, interval=0.5)
+    assert moving.moving_for > 5
+    assert [f.kind for f in moving.findings] == ["moves"]
+
+
+def test_a_loading_note_that_goes_away_is_not_a_vanishing_message() -> None:
+    home, loading = ("Home",), ("Home", "Loading articles")
+    look, sleep, now = watcher(frames(loading, loading, home, home, home, home))
+    assert watch(look, sleep, now, seconds=3, interval=0.5).findings == []
+
+
+def test_two_tall_columns_read_one_after_the_other_are_not_an_order_jump() -> None:
+    """Labels down the left, values down the right, four rows each."""
+    left = [el(i, name, clickable=False, bounds=(0, 200 + 150 * i, 500, 320 + 150 * i))
+            for i, name in enumerate(("Name", "City", "Team", "Role"))]
+    right = [el(4 + i, name, clickable=False, bounds=(540, 200 + 150 * i, 1040, 320 + 150 * i))
+             for i, name in enumerate(("Ada", "Paris", "Core", "Dev"))]
+    assert [f for f in audit(screen(*left, *right)).findings if f.kind == "order_jump"] == []
+    # going back up to one thing far away, and not on down a column, is still a jump
+    stray = [*left, el(4, "Help", clickable=False, bounds=(540, 0, 1040, 100))]
+    assert len([f for f in audit(screen(*stray)).findings if f.kind == "order_jump"]) == 1

@@ -1,11 +1,12 @@
 """Reading the screen (UiAutomator XML) and driving adb, with a fake adb."""
 
+from pathlib import Path
 from typing import Any
 
 import pytest
 
 from fakes import PNG, el
-from journey.device import AndroidDevice, uitree
+from journey.device import AndroidDevice, android, uitree
 from journey.device.android import Adb, escape_input, pick_serial
 from journey.device.reader import DumpReader, HelperReader
 from journey.errors import ConfigError, DeviceError
@@ -257,3 +258,16 @@ def test_the_kind_of_screen_ignores_its_texts() -> None:
     settings = [el(0, "Theme", resource_id="org.app:id/pref"), el(1, "Save")]
     assert uitree.structure(article) == uitree.structure(other_article)
     assert uitree.structure(article) != uitree.structure(settings)
+
+
+def test_an_emulator_is_driven_by_one_walk_at_a_time(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(android, "CLAIMS", tmp_path / "devices")
+    first, second = device(FakeAdb()), device(FakeAdb())
+    first.claim()
+    first.claim()                                        # already ours: nothing to do
+    with pytest.raises(ConfigError, match="another journey process"):
+        second.claim()
+    first.close()                                        # the walk is over
+    second.claim()
+    second.close()

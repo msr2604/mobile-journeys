@@ -26,6 +26,8 @@ WATCH_SECONDS = 8.0
 INTERVAL = 0.5
 MOVING_LIMIT = 5.0           # seconds: moving for longer than this needs a way to pause
 PAUSE_WORDS = ("pause", "stop", "play", "mute", "skip", "close", "dismiss")
+PASSING = ("loading", "please wait", "refreshing", "updating", "syncing", "searching",
+           "connecting")
 MAX_MESSAGES = 5
 
 
@@ -78,8 +80,9 @@ def watch(look: Callable[[], Observation], sleep: Callable[[float], None] = time
     is now (its elements are enough; no picture is needed)."""
     start = now()
     before = look()
-    first_change = last_change = -1.0
+    last_change = -1.0
     changes = 0
+    streak = longest = 0.0                       # seconds of change with no still look between
     born = dict.fromkeys(_words(before), 0.0)    # when each piece of text was first seen
     gone: list[tuple[str, float]] = []
     tries = max(1, round(seconds / interval))    # a bound that needs no clock
@@ -89,21 +92,25 @@ def watch(look: Callable[[], Observation], sleep: Callable[[float], None] = time
         at = now() - start
         if _layout(obs) != _layout(before):
             changes += 1
-            first_change = at if first_change < 0 else first_change
+            streak += interval
+            longest = max(longest, streak)
             last_change = at
             old, new = _words(before), _words(obs)
             for words in new - old:
                 born.setdefault(words, at)
             for words in old - new:              # it left with nobody touching the screen
                 lived = at - born.pop(words, 0.0)
-                if not _replaced(words, before, obs):
+                if not _replaced(words, before, obs) and not _passing(words):
                     gone.append((words, lived))
+        else:
+            streak = 0.0                         # it stood still: the motion had an end
         before = obs
         if at >= seconds:
             break
     watched = now() - start
-    moving = last_change - first_change if changes > 1 else 0.0
-    return Motion(watched=watched, changes=changes, moving_for=max(0.0, moving),
+    # moving means changing look after look: two separate changes six seconds apart are
+    # a screen that updated twice, not one that moved for six seconds
+    return Motion(watched=watched, changes=changes, moving_for=longest if changes > 1 else 0.0,
                   still_moving=changes > 0 and watched - last_change <= 2 * interval,
                   can_pause=_can_pause(before), came_and_went=gone)
 
@@ -131,6 +138,11 @@ def _replaced(words: str, before: Observation, after: Observation) -> bool:
         if w > 0 and h > 0 and w * h >= 0.3 * was.area:
             return True
     return False
+
+
+def _passing(words: str) -> bool:
+    """Words that are there only while something loads. Their going is the point of them."""
+    return any(word in words.lower() for word in PASSING)
 
 
 def _can_pause(obs: Observation) -> bool:

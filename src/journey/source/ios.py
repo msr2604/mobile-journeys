@@ -28,10 +28,11 @@ def screens(root: Path) -> list[SourceScreen]:
     subs = scan.subclasses(classes)
     candidates = scan.descendants(classes, ROOTS)
     containers = scan.descendants(classes, CONTAINERS)
+    used = scan.used_directly(root, EXTS, {n for n in candidates if subs.get(n)})
     found: dict[str, SourceScreen] = {}
     for name in candidates - containers:
         c = classes[name]
-        if not scan.is_base_class(c, subs, candidates):
+        if not scan.is_base_class(c, subs, candidates, used):
             found[name] = SourceScreen(name, "view_controller", c.file, c.line)
     views = {n for n, c in classes.items() if "View" in c.supers}
     for f in scan.source_files(root, (".swift",)):

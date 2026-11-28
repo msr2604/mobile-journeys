@@ -1,6 +1,7 @@
 """Localization: is a screen properly shown in the language it was asked for?
 
-- `leftovers(texts)`: placeholders and string keys shown raw (code)
+- `leftovers(texts)`: placeholders shown raw (code)
+- `maybe_keys(texts)`: texts shaped like a string's key, for someone to look at (code)
 - `same_as(texts, reference)`: texts that did not change from the app's first language (code)
 - `review(llm, png, language, screen, reference)`: the above, plus a model looking at the
   screenshot for the app's own words left untranslated, mixed languages, translations cut
@@ -17,7 +18,7 @@ Depends on: journey.screen, journey.llm (the model interface) and journey.module
 
 from journey.localization.module import LOCALIZATION
 from journey.localization.review import LocalizationReview, Seen, review
-from journey.localization.texts import leftovers, right_to_left, same_as
+from journey.localization.texts import leftovers, maybe_keys, right_to_left, same_as
 
-__all__ = ["LOCALIZATION", "LocalizationReview", "Seen", "leftovers", "review",
+__all__ = ["LOCALIZATION", "LocalizationReview", "Seen", "leftovers", "maybe_keys", "review",
            "right_to_left", "same_as"]

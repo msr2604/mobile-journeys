@@ -2,7 +2,7 @@
 // All the thinking is in model.js and render.js; this file only touches the DOM.
 import { span } from "./format.js";
 import { isRunning, journeysOf, shotUrl, freshness } from "./model.js";
-import { headline, metrics, filterBar, journeyList, feed, coverageSheet, runOptions, freshnessText, phaseWords } from "./render.js";
+import { headline, metrics, filterBar, journeyList, feed, coverageSheet, runOptions, freshnessText, freshnessAnnouncement, phaseWords } from "./render.js";
 import { buildCommand, buildPage, journeyPage, scorecardPage } from "./pages.js";
 
 // While a stage is running the page checks every 2 s. With nothing running it only needs
@@ -26,13 +26,43 @@ function keep(key, value) {
   try { localStorage.setItem(key, value); } catch { /* private mode: nothing to keep */ }
 }
 
-// Replace a region's HTML only when it changed, so the page does not flicker or lose focus.
+// How to find an element again after its region was drawn anew: by id, by the fold it
+// opens, by its data-* attributes, or by where it links to. "" when it has none of those.
+function selectorFor(el) {
+  if (!el || el === document.body || !el.tagName) return "";
+  if (el.id) return "#" + CSS.escape(el.id);
+  const fold = el.tagName === "SUMMARY" && el.parentElement && el.parentElement.dataset.key;
+  if (fold) return `details[data-key="${CSS.escape(fold)}"] > summary`;
+  const data = Object.entries(el.dataset).filter(([name]) => name !== "html").map(([name, value]) =>
+    `[data-${name.replace(/[A-Z]/g, c => "-" + c.toLowerCase())}="${CSS.escape(value)}"]`);
+  if (data.length) return el.tagName.toLowerCase() + data.join("");
+  const href = el.tagName === "A" && el.getAttribute("href");
+  return href ? `a[href="${CSS.escape(href)}"]` : "";
+}
+
+// Replace a region's HTML only when it changed, so the page does not flicker. When it does
+// change, whoever was using the keyboard inside it stays where they were: the same control
+// in the new HTML gets the focus (and a text field its caret).
 function put(id, html) {
   const el = $(id);
   if (el.dataset.html === html) return false;
+  const active = document.activeElement;
+  const again = active && el.contains(active) ? selectorFor(active) : "";
+  const caret = again && typeof active.selectionStart === "number" ? [active.selectionStart, active.selectionEnd] : null;
   el.innerHTML = html;
   el.dataset.html = html;
+  const same = again && el.querySelector(again);
+  if (same) {
+    same.focus({preventScroll: true});
+    if (caret && same.setSelectionRange) { try { same.setSelectionRange(...caret); } catch { /* not a text field */ } }
+  }
   return true;
+}
+
+// Something went wrong that the person should know about; "" clears it.
+function problem(text) {
+  $("problem").textContent = text;
+  $("problem").hidden = !text;
 }
 
 function renderList() {
@@ -78,6 +108,8 @@ function tick() {            // every second: freshness and the running clock, n
   $("dot").className = "dot" + (f.dot ? " " + f.dot : "");
   $("fresh").textContent = freshnessText(f);
   $("fresh").className = f.tone;
+  const say = freshnessAnnouncement(f);        // read out only when the state changes
+  if ($("announce").textContent !== say) $("announce").textContent = say;
   const run = state.run, clock = $("elapsed");
   if (clock && run && run.started_at && !run.finished_at && isRunning(state))
     clock.textContent = span(Date.now() - new Date(run.started_at).getTime());
@@ -98,7 +130,8 @@ function render() {
   $("search").hidden = !journeysOf(state).length;
   $("note").textContent = (src
     ? `Source: ${src.screens} screens and ${src.paths} paths in the code. Out of scope: ${src.screens_sign_in} need sign-in` +
-      (src.screens_safety ? `, ${src.screens_safety} open only past a safety limit (paying, donating, publishing)` : "") + `. `
+      (src.screens_safety ? `, ${src.screens_safety} open only past a safety limit (paying, donating, publishing)` : "") +
+      (src.screens_unseen ? `, ${src.screens_unseen} are Compose screens that cannot be told apart on the phone` : "") + `. `
     : "") + (run && !run.is_latest ? "Showing an earlier run: journeys it did not walk are greyed out." : "");
   renderPage();
   renderList();
@@ -118,14 +151,38 @@ function showShot() {
   if (img.dataset.src !== url) { img.src = url; img.dataset.src = url; img.alt = s.screen; }
   $("vtitle").textContent = `${j.name} · ${view.index + 1} of ${j.shots.length}`;
   $("vsub").textContent = `${s.screen} → ${s.action}` + (s.note ? ` · ${s.note}` : "");
+  const at = document.activeElement;           // a button that is switched off loses the focus
   $("prev").disabled = view.index === 0;
   $("next").disabled = view.index === j.shots.length - 1;
+  if (at && at.disabled) (at === $("prev") && !$("next").disabled ? $("next")
+    : at === $("next") && !$("prev").disabled ? $("prev") : $("viewer").querySelector("[data-close]")).focus();
   const ahead = j.shots[view.index + 1];
   if (ahead) new Image().src = shotUrl(state, j, ahead, false, !!EMBEDDED);   // ready in advance
-  $("viewer").classList.add("open");
+  openOverlay($("viewer"));
+}
+
+// An overlay takes the focus when it opens, keeps it while it is open (Tab goes round
+// inside it), and gives it back to whatever opened it when it closes.
+let opener = "";
+function openOverlay(box) {
+  if (box.classList.contains("open")) return;
+  opener = selectorFor(document.activeElement);
+  box.classList.add("open");
+  box.querySelector("[data-close]").focus();
 }
 function closeOverlays() {
+  const wasOpen = document.querySelector(".overlay.open");
   document.querySelectorAll(".overlay").forEach(o => o.classList.remove("open"));
+  const back = wasOpen && opener && document.querySelector(opener);
+  if (back) back.focus();
+  opener = "";
+}
+function keepFocusIn(box, e) {
+  const stops = [...box.querySelectorAll("button:not([disabled]), a[href]")];
+  if (!stops.length) return;
+  const first = stops[0], last = stops[stops.length - 1], at = document.activeElement;
+  if (!box.contains(at) || (!e.shiftKey && at === last)) { e.preventDefault(); first.focus(); }
+  else if (e.shiftKey && at === first) { e.preventDefault(); last.focus(); }
 }
 function showFeed(shown) {
   $("feedpanel").classList.toggle("hidden", !shown);
@@ -156,7 +213,7 @@ document.addEventListener("click", e => {
   else if ((el = hit("[data-filter]"))) { ui.filter = el.dataset.filter; if (state) render(); }
   else if (hit("[data-open=coverage]") && state.coverage) {
     $("covsheet").innerHTML = coverageSheet(state.coverage);
-    $("coverage").classList.add("open");
+    openOverlay($("coverage"));
   } else if (hit("[data-close]") || e.target.classList.contains("overlay")) closeOverlays();
 });
 
@@ -184,6 +241,8 @@ document.addEventListener("input", e => { if ("pickvalue" in e.target.dataset) p
 
 document.addEventListener("keydown", e => {
   if (e.key === "Escape") closeOverlays();
+  const box = document.querySelector(".overlay.open");
+  if (box && e.key === "Tab") keepFocusIn(box, e);
   if (!$("viewer").classList.contains("open")) return;
   if (e.key === "ArrowLeft") { view.index -= 1; showShot(); }
   if (e.key === "ArrowRight") { view.index += 1; showShot(); }
@@ -207,10 +266,11 @@ async function poll() {
     const r = await fetch(`/api/state?${q}`, {headers: etag ? {"If-None-Match": etag} : {}});
     reachable = true; checkedAt = Date.now();
     if (r.status === 304) return tick();                  // nothing changed: nothing to redo
-    if (!r.ok) return;
+    if (!r.ok) return problem((await r.text()).slice(0, 400) || `The dashboard server answered ${r.status}.`);
     etag = r.headers.get("ETag") || "";
     fresh = await r.json();
   } catch (err) { reachable = false; return tick(); }
+  problem("");
   state = fresh;
   render();
 }
@@ -226,7 +286,7 @@ function reset() {
   etag = ""; ui.open.clear(); $("journeys").dataset.html = ""; closeOverlays(); loop();
 }
 
-async function start() {
+function start() {
   setInterval(tick, 1000);
   showFeed(remember("journey.feed", "shown") === "shown");
   if (EMBEDDED) {
@@ -236,7 +296,20 @@ async function start() {
     $("app").disabled = $("platform").disabled = true;
     return render();
   }
-  const apps = await (await fetch("/api/apps")).json();
+  loadApps();
+}
+
+async function loadApps() {
+  let apps;
+  try {
+    const r = await fetch("/api/apps");
+    if (!r.ok) throw new Error((await r.text()).slice(0, 400) || `it answered ${r.status}`);
+    apps = await r.json();
+  } catch (err) {              // say so, and try again: the page is no use without the list
+    problem(`The list of apps could not be loaded (${err.message}). Trying again every few seconds.`);
+    return setTimeout(loadApps, IDLE_POLL_MS);
+  }
+  problem("");
   $("app").innerHTML = "";
   for (const a of apps) $("app").add(new Option(a.name + (a.platforms.length ? "" : " (no data yet)"), a.id));
   const withData = apps.find(a => a.platforms.length);

@@ -5,10 +5,17 @@ from pathlib import Path
 import pytest
 
 from journey.catalog import App, Platform, ScopeRule
-from journey.source import Scope, analyze
+from journey.errors import ConfigError
+from journey.source import Scope, analyze, android, checkout
 from journey.source.checkout import match_tag
 from journey.source.scan import strip_comments
-from journey.source.scope import SAFETY_WORDS, name_words, sign_in_gate
+from journey.source.scope import (
+    INTERNAL_WORDS,
+    SAFETY_WORDS,
+    SIGN_IN_WORDS,
+    name_words,
+    sign_in_gate,
+)
 
 MANIFEST = """<manifest><application>
   <activity android:name=".MainActivity"><intent-filter>
@@ -265,3 +272,133 @@ def test_paying_and_finished_transaction_screens_on_any_platform(name: str) -> N
 ])
 def test_screens_one_can_look_at_without_paying_stay_in_scope(name: str) -> None:
     assert not SAFETY_WORDS.search(name_words(name))
+
+
+def test_an_activity_written_on_one_line_does_not_swallow_the_launcher(tmp_path: Path) -> None:
+    main = tmp_path / "src/main"
+    main.mkdir(parents=True)
+    (main / "AndroidManifest.xml").write_text("""<manifest><application>
+      <activity android:name=".SplashActivity" />
+      <activity android:name=".MainActivity" android:label="a > b"><intent-filter>
+        <category android:name="android.intent.category.LAUNCHER" /></intent-filter></activity>
+    </application></manifest>""")
+    assert android.launcher(tmp_path) == "MainActivity"
+
+
+@pytest.mark.parametrize(("name", "scope"), [
+    ("LoginActivity", Scope.SIGN_IN), ("LogInFragment", Scope.SIGN_IN),
+    ("SignupFragment", Scope.SIGN_IN), ("AuthenticatorActivity", Scope.SIGN_IN),
+    ("DebugMenuFragment", Scope.INTERNAL), ("AppLogActivity", Scope.INTERNAL),
+    ("DialogInfoFragment", Scope.IN),          # "dialog info", not "log in"
+    ("CatalogInspectFragment", Scope.IN),
+    ("AppLogoFragment", Scope.IN),             # "app logo", not "app log"
+    ("BlogIndexActivity", Scope.IN),
+])
+def test_sign_in_and_internal_names_are_read_word_by_word(name: str, scope: Scope) -> None:
+    words = name_words(name)
+    found = (Scope.SIGN_IN if SIGN_IN_WORDS.search(words)
+             else Scope.INTERNAL if INTERNAL_WORDS.search(words) else Scope.IN)
+    assert found is scope
+
+
+def test_a_screen_others_extend_is_still_a_screen_when_it_is_made_itself(
+        android_root: Path) -> None:
+    java = android_root / "app/src/main/java"
+    (java / "ListFragment.kt").write_text("open class ListFragment(val n: Int = 0) : Fragment()")
+    (java / "SavedListFragment.kt").write_text("class SavedListFragment : ListFragment()")
+    (java / "PagerFragment.kt").write_text("open class PagerFragment : Fragment()")
+    (java / "TabsFragment.kt").write_text("class TabsFragment : PagerFragment()")
+    (java / "Opener.kt").write_text("fun open(a: Any) = show(a, ListFragment(2))")
+    names = {s.name for s in analyze(demo_app(), Platform.ANDROID, android_root).screens}
+    assert {"ListFragment", "SavedListFragment", "TabsFragment"} <= names
+    assert "PagerFragment" not in names        # only ever a superclass
+
+
+def test_a_package_named_like_a_tooling_folder_is_still_the_apps_code(
+        android_root: Path) -> None:
+    code = android_root / "app/src/main/java/com/acme/docs"
+    code.mkdir(parents=True)
+    (code / "DocsFragment.kt").write_text("class DocsFragment : Fragment()")
+    tests = android_root / "app/src/test/java/com/acme"
+    tests.mkdir(parents=True)
+    (tests / "ProbeFragment.kt").write_text("class ProbeFragment : Fragment()")
+    names = {s.name for s in analyze(demo_app(), Platform.ANDROID, android_root).screens}
+    assert "DocsFragment" in names
+    assert "ProbeFragment" not in names
+
+
+def test_compose_destinations_are_counted_but_left_out_of_coverage(tmp_path: Path) -> None:
+    main = tmp_path / "src/main"
+    main.mkdir(parents=True)
+    (main / "AndroidManifest.xml").write_text(MANIFEST)
+    (main / "MainActivity.kt").write_text("class MainActivity : ComponentActivity()")
+    (main / "Nav.kt").write_text("""
+        fun Graph(nav: NavController) {
+            NavHost(nav, startDestination = HomeRoute) {
+                composable<HomeRoute> { Home(onOpen = { nav.navigate(DetailRoute) }) }
+                composable<DetailRoute> { Detail() }
+            }
+        }""")
+    source = analyze(demo_app(framework="compose-multiplatform"), Platform.ANDROID, tmp_path)
+    scopes = {s.name: s.scope for s in source.screens}
+    assert scopes["HomeRoute"] is Scope.UNSEEN
+    assert scopes["DetailRoute"] is Scope.UNSEEN
+    assert scopes["MainActivity"] is Scope.IN
+    assert source.summary()["screens_unseen"] == 2
+    assert all(p.scope is Scope.UNSEEN for p in source.paths if "Route" in p.src + p.dst)
+    assert any("left out of coverage" in note for note in source.notes)
+
+
+@pytest.mark.parametrize("repo", ["-upload-pack=touch /tmp/x", "--help",
+                                  "ext::sh -c 'curl http://example.org/x'"])
+def test_a_repository_address_git_could_read_as_a_command_is_refused(repo: str) -> None:
+    with pytest.raises(ConfigError):
+        checkout.clone_url(repo)
+
+
+def fake_git(monkeypatch: pytest.MonkeyPatch, here: str, remote: str) -> list[tuple[str, ...]]:
+    calls: list[tuple[str, ...]] = []
+
+    def git(*args: str, cwd: Path | None = None) -> str:
+        calls.append(args)
+        if args[:2] == ("tag", "--points-at"):
+            return here
+        if args[0] == "ls-remote":
+            return remote
+        return "abc123\n" if args[0] == "rev-parse" else ""
+
+    monkeypatch.setattr(checkout, "git", git)
+    return calls
+
+
+REMOTE = "1\trefs/tags/r/2.7.50500\n2\trefs/tags/r/2.7.50600\n"
+
+
+def test_an_existing_clone_is_moved_to_the_version_asked_for(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / "README").write_text("a clone")
+    calls = fake_git(monkeypatch, here="r/2.7.50500\n", remote=REMOTE)
+    assert checkout.ensure_checkout("x/y", tmp_path, "2.7.50600") == tmp_path
+    assert ("checkout", "-q", "--detach", "refs/tags/r/2.7.50600") in calls
+    assert ("ls-remote", "--tags", "--", "https://github.com/x/y.git") in calls
+    calls.clear()
+    assert checkout.ensure_checkout("x/y", tmp_path, "2.7.50500") == tmp_path
+    assert not any(c[0] in ("fetch", "checkout") for c in calls)     # already there
+
+
+def test_a_version_no_tag_matches_is_said_not_passed_over(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture) -> None:
+    (tmp_path / "README").write_text("a clone")
+    calls = fake_git(monkeypatch, here="", remote=REMOTE)
+    with caplog.at_level("WARNING"):
+        assert checkout.ensure_checkout("x/y", tmp_path, "9.9.9") == tmp_path
+    assert "no tag" in caplog.text
+    assert "9.9.9" in caplog.text
+    assert not any(c[0] == "checkout" for c in calls)
+    caplog.clear()
+    fresh = tmp_path / "new"
+    with caplog.at_level("WARNING"):
+        checkout.ensure_checkout("x/y", fresh, "9.9.9")
+    assert "default branch" in caplog.text
+    assert ("clone", "-q", "--depth", "1", "--", "https://github.com/x/y.git", str(fresh)) in calls

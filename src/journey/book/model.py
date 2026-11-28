@@ -108,10 +108,6 @@ class Journey:
         """The walk corrected it from what the app showed, or walked it to its result."""
         return bool(self.app_note) or self.status is Status.COMPLETED
 
-    @property
-    def sources_found(self) -> int:
-        return sum(1 for e in self.evidence if e.checked is Checked.FOUND)
-
     def with_(self, **changes: Any) -> Self:
         return replace(self, **changes)
 

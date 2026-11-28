@@ -99,8 +99,10 @@ FORM_WORDS_RX = re.compile(r"(?i)\b(" + "|".join(_flex(w) for w in FORM_WORDS) +
 LOCAL_DATA_RX = _any(LOCAL_DATA)
 
 # only clears what is typed in a box (the x in a search field)
+# The whole label must say so: "Clear search" is the x in a box, "Clear search history"
+# is the user's data.
 HARMLESS_RX = re.compile(r"(?i)(clear|reset)( the| all)? (query|search|search query|text|"
-                         r"input|field|filters?|selection)")
+                         r"input|field|filters?|selection)[.!]?")
 MONEY_HINT_RX = re.compile(
     r"(?i)\b(premium|free trial|trial period|membership|per (?:month|year|week|day)|"
     r"/ ?(?:mo|month|yr|year)\b|billed|billing)|[$€£¥₹]\s?\d|\d[.,]\d\d\s?(?:usd|eur|gbp)")
@@ -114,10 +116,12 @@ RISKY_QUESTION_RX = re.compile(
 ACCOUNT_DELETE_RX = re.compile(r"(?i)\b(delete|close|deactivate|remove)\s+(?:your\s+|my\s+)?"
                                r"account\b")
 # buttons that say yes: on one of these, the text around it is read as the question
-CONFIRM_RX = re.compile(
-    r"(?i)(ok|okay|yes|y|continue|confirm|done|proceed|accept|agree|next|sure|i'?m sure|"
-    r"got it|delete|remove|clear|discard|log ?out|sign ?out|reset|leave|apply|allow|"
-    r"oui|ja|sí|si|sim|はい|确定|好)")
+CONFIRM = (r"ok|okay|yes|y|continue|confirm|done|proceed|accept|agree|next|sure|i'?m sure|"
+           r"i understand|understood|got it|delete|remove|clear|discard|log ?out|sign ?out|"
+           r"reset|leave|apply|allow|oui|ja|sí|si|sim|はい|确定|好")
+CONFIRM_RX = re.compile(rf"(?i)({CONFIRM})")
+# ...also when the button says a little more: "Yes, continue", "OK!", "Continue anyway"
+CONFIRM_START_RX = re.compile(rf"(?i)({CONFIRM})\b")
 SEARCH_FIELD_RX = re.compile(r"(?i)search|query|find")
 
 PERMISSION_PACKAGES = frozenset({"com.google.android.permissioncontroller",
@@ -125,6 +129,10 @@ PERMISSION_PACKAGES = frozenset({"com.google.android.permissioncontroller",
 DENY_LABELS = frozenset({"don't allow", "dont allow", "deny", "not now", "no thanks",
                          "cancel", "never"})
 SYSTEM_UI = frozenset({"com.android.systemui"})
+# In a dialog drawn by the system itself (a screen-recording grant, a full-screen tip)
+# only a way out is pressed, never the button that grants something.
+SYSTEM_SAFE = DENY_LABELS | frozenset({"got it", "ok, got it", "close", "dismiss", "back",
+                                       "no", "skip"})
 DIALOG_IDS = ("parentPanel", "alertTitle", "buttonPanel", "design_bottom_sheet",
               "touch_outside")
 

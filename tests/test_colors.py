@@ -195,3 +195,31 @@ def test_a_switched_off_control_is_not_measured() -> None:
     png = picture((255, 255, 255), [((20, 100, 380, 130), (190, 190, 190))])
     off = [el(0, "Save", bounds=(20, 100, 380, 130), enabled=False)]
     assert measure(png, off, points_per_pixel=1.0) == []
+
+
+def test_a_short_word_in_a_row_as_wide_as_the_screen_is_measured_by_its_letters() -> None:
+    """A two-letter label in a full-width row covers so little of it that the strongest
+    share of the row's pixels used to be the letters' soft edges: dark text on white came
+    out as low contrast."""
+    image = pytest.importorskip("PIL.Image")
+    draw = pytest.importorskip("PIL.ImageDraw")
+    font = pytest.importorskip("PIL.ImageFont")
+
+    def row(text: str, size: int, ink: str) -> bytes:
+        img = image.new("RGB", (1080, 400), "white")
+        draw.Draw(img).text((48, 150), text, fill=ink, font=font.load_default(size=size))
+        out = io.BytesIO()
+        img.save(out, format="PNG")
+        return out.getvalue()
+
+    for text, size, ink in (("No", 42, "#212121"), ("On", 42, "#212121"), ("OK", 37, "#000000"),
+                            ("Settings and privacy", 42, "#212121")):
+        found = measure(row(text, size, ink), [el(0, text, clickable=False,
+                                                  bounds=(0, 137, 1080, 263))])[0]
+        assert found.passes, (text, found.ratio)
+        assert not found.hidden, text
+        assert found.ratio > 12, (text, found.ratio)          # near black on white
+    faint = measure(row("No", 42, "#aaaaaa"), [el(0, "No", clickable=False,
+                                                  bounds=(0, 137, 1080, 263))])[0]
+    assert not faint.passes                                  # and a faint one still fails
+    assert 1.8 < faint.ratio < 3

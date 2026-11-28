@@ -25,6 +25,7 @@ record but left out of the counts, as they are out of scope for a signed-out wal
 """
 
 import json
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
@@ -140,7 +141,10 @@ def questions(key: dict[str, Any], book: dict[str, Any]) -> list[Question]:
     for journey_id, entry in key.get("journeys", {}).items():
         if statuses.get(journey_id, entry.get("status", "")) in NOT_COUNTED:
             continue
+        status = statuses.get(journey_id, entry.get("status", ""))
         for name in ("real", "shown"):
+            if name == "shown" and status not in CLAIMED:
+                continue             # it no longer claims a result: nothing to look at
             if name in entry and entry[name] is None:
                 out.append(Question(journey_id, entry.get("name", journey_id), name,
                                     ASK[name]))
@@ -156,21 +160,29 @@ def answer(path: Path, question: Question, value: bool) -> None:
     write_json(path, key)
 
 
-def second_looks(events: list[dict[str, Any]]) -> dict[str, bool]:
-    """What the second look itself last decided for each journey (True: confirmed), from
-    the change log. A person may have overruled it since; the score judges the check."""
-    decided: dict[str, bool] = {}
+NO_LOOK = "not checked"          # how the second look says it could not look at all
+
+
+def second_looks(events: list[dict[str, Any]]) -> dict[str, bool | None]:
+    """What the second look itself last decided for each journey, from the change log:
+    True (confirmed), False (rejected), or None when it could not look at all (the plan's
+    limit, an error), which is no decision. A person may have overruled it since; the
+    score judges the check."""
+    decided: dict[str, bool | None] = {}
     for e in events:
         data = e.get("data") or {}
         if e.get("actor") == "verifier" and e.get("kind") == "status" and data.get("check"):
-            decided[str(e.get("journey_id"))] = data.get("status") == "completed"
+            looked = not str(data["check"]).startswith(NO_LOOK)
+            decided[str(e.get("journey_id"))] = (data.get("status") == "completed"
+                                                 if looked else None)
     return decided
 
 
 def score(key: dict[str, Any], book: dict[str, Any],
-          checks: dict[str, bool] | None = None) -> Score:
+          checks: Mapping[str, bool | None] | None = None) -> Score:
     """Count `book` against `key`. `checks`: the second look's own decisions (see
-    `second_looks`); without them the journey's status stands for the decision."""
+    `second_looks`); without them the journey's status stands for the decision. A journey
+    the second look could not look at is not counted for or against it."""
     statuses = {j["id"]: j.get("status", "") for j in book.get("journeys", [])}
     checks = checks or {}
     result = Score()
@@ -193,6 +205,8 @@ def score(key: dict[str, Any], book: dict[str, Any],
             result.to_judge += 1
             continue
         confirmed = checks.get(journey_id, status == "completed")   # the check's decision
+        if confirmed is None:
+            continue                 # the second look never looked: nothing to grade
         result.checks += 1
         if bool(shown) == confirmed:
             result.agreed += 1

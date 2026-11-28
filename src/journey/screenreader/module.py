@@ -16,6 +16,7 @@ from journey.module import (
     BLOCKS,
     CHECK,
     FAILS,
+    HINT,
     MINOR,
     PASSES,
     Finding,
@@ -25,6 +26,8 @@ from journey.module import (
     Tools,
     Walked,
     not_checked,
+    stuck,
+    unfinished,
 )
 from journey.screenreader.audit import audit
 from journey.screenreader.view import ByEar
@@ -34,9 +37,13 @@ NO_SCREENS = ("the walk did not save its screens, so nothing can be read out: wa
               "journey again")
 VERDICT = {CAN: PASSES, HARD: CHECK, BLOCKED: FAILS}
 SEVERITY = {"unlabeled": BLOCKS, "lost": BLOCKS, "misled": MINOR}
+HINTS = ("tight_target",)        # smaller than the platforms advise, but within the rule
 
 
 def _judge(tools: Tools, walked: Walked) -> Result:
+    early = unfinished(walked)
+    if early is not None:
+        return early
     done = [s for s in walked.steps if s.done and s.kind and s.screen is not None]
     if not done:
         return not_checked(NO_SCREENS)
@@ -61,9 +68,10 @@ def _judge(tools: Tools, walked: Walked) -> Result:
         for f in r.findings:
             if (r.screen, f.kind, f.index) not in seen:
                 seen.add((r.screen, f.kind, f.index))
-                findings.append(Finding(f.kind, MINOR, r.screen, f.detail))
+                findings.append(Finding(f.kind, HINT if f.kind in HINTS else MINOR,
+                                        r.screen, f.detail))
     verdict = VERDICT[replay.verdict]
-    if verdict == PASSES and len(findings) > 0:
+    if verdict == PASSES and any(f.severity != HINT for f in findings):
         verdict = CHECK                          # it can be done, and there is something to fix
     judged = [r for r in replay.steps if r.outcome != "skipped"]
     return Result(verdict, replay.summary, tuple(findings),
@@ -76,8 +84,9 @@ def _judge_shot(tools: Tools, shot: Shot) -> Result:
         return not_checked("a picture alone does not say what a screen reader would read: "
                            "give the screen's elements too (--tree)")
     report = audit(shot.screen)
-    findings = [Finding(f.kind, BLOCKS if f.severity == "blocks" else MINOR, shot.name,
-                        f.detail) for f in report.findings]
+    findings = [Finding(f.kind, BLOCKS if f.severity == "blocks" else
+                        HINT if f.kind in HINTS else MINOR, shot.name, f.detail)
+                for f in report.findings]
     summary = (f"the screen reader stops on {len(report.stops)} items; "
                f"{len(findings)} problems")
     cost = 0.0
@@ -92,7 +101,7 @@ def _judge_shot(tools: Tools, shot: Shot) -> Result:
         summary += f". By ear, to get to “{want}”: " + (f"“{pick.heard}”" if pick.heard
                                                        else "nothing fits")
     verdict = FAILS if any(f.severity == BLOCKS for f in findings) else (
-        CHECK if findings else PASSES)
+        CHECK if any(f.severity != HINT for f in findings) else PASSES)
     return Result(verdict, summary, tuple(findings),
                   {"stops": [s.text for s in report.stops]}, cost)
 
@@ -109,9 +118,12 @@ def _judge_by_ear(tools: Tools, walked: Walked) -> Result:
     if walked.ended == "unverified":
         return Result(CHECK, "the agent says it got there by ear, but the second look could "
                              f"not confirm it: {walked.outcome}"[:300], (), moves)
-    stuck = Finding("blind_stuck", BLOCKS, walked.steps[-1].name if walked.steps else "",
-                    walked.outcome or "the walk by ear could not go on")
-    return Result(FAILS, f"by ear the walk got stuck: {walked.outcome}"[:300], (stuck,), moves)
+    halted = stuck(walked, "blind_stuck")
+    if halted is None:                           # stopped, but not by having no picture
+        why = walked.stopped_by.replace("_", " ") or "there is no plain walk to compare with"
+        return not_checked(f"the walk by ear ended early ({why}): that says nothing about "
+                           "doing it by ear")
+    return Result(FAILS, f"by ear the walk got stuck: {walked.outcome}"[:300], (halted,), moves)
 
 
 READER = Module(

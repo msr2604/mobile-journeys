@@ -584,3 +584,126 @@ def test_the_build_and_scorecard_commands(tmp_path: Path, monkeypatch: Any,
     capsys.readouterr()
     assert main(["scorecard", "wikipedia", "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["counts"]["fails"] >= 1
+
+
+# ---- which walk is judged ---------------------------------------------------------------------
+def scratch_walk(space: AppSpace, kind: str, run_id: str, statuses: dict[str, dict[str, str]],
+                 steps_of: tuple[str, ...]) -> RunSpace:
+    """A walk made for the modules, saved the way the pipeline saves one."""
+    source = space.run("run-1")
+    run = space.walk(kind).run(run_id)
+    (run.root / "shots").mkdir(parents=True)
+    for file in (source.root / "shots").iterdir():
+        (run.root / "shots" / file.name).write_bytes(file.read_bytes())
+    lines = [line for line in source.steps.read_text().splitlines()
+             if json.loads(line)["journey_id"] in steps_of]
+    run.steps.write_text("\n".join(lines) + "\n" if lines else "")
+    builder.save_walk(run, {"journeys": [{"id": j, **more} for j, more in statuses.items()]})
+    return run
+
+
+def test_a_plain_walk_that_was_stopped_does_not_replace_a_finished_one(tmp_path: Path) -> None:
+    space, _ = app_with_run(tmp_path)
+    scratch_walk(space, "plain", "run-2",
+                 {"search": {"status": "partial", "stopped_by": "interrupted"}}, ("search",))
+    kept = builder.material(space, PLAIN, BOOK["journeys"][0])
+    assert kept is not None
+    assert kept.run == "run-1"                               # the finished ordinary run
+    scratch_walk(space, "plain", "run-3", {"search": {"status": "completed"}}, ("search",))
+    newer = builder.material(space, PLAIN, BOOK["journeys"][0])
+    assert newer is not None
+    assert newer.run == "run-3"                              # a whole newer walk does replace it
+
+
+def test_a_walk_made_again_that_missed_a_journey_is_not_answered_from_the_old_one(
+        tmp_path: Path) -> None:
+    space, _ = app_with_run(tmp_path)
+    scratch_walk(space, "dark", "run-2", {"search": {"status": "completed"},
+                                          "menu": {"status": "completed"}}, ("search", "menu"))
+
+    def walker(walk: str, ids: Any, plain: Any) -> dict[str, str]:
+        if walk == "dark":                                   # the new walk reaches only "menu"
+            scratch_walk(space, "dark", "run-3", {"menu": {"status": "completed"}}, ("menu",))
+        return {}
+
+    results = builder.build(space, BOOK, modules.picks("colours:dark"), RULES,
+                            Tools(model()), walker=walker, rewalk=True)
+    search, menu = of(results, "search", "colours:dark"), of(results, "menu", "colours:dark")
+    assert (search["verdict"], search["run"]) == ("not checked", "")
+    assert "did not reach this journey" in search["summary"]
+    assert menu["run"] == "run-3"
+
+
+def test_a_run_that_is_gone_does_not_lend_its_status_to_another(tmp_path: Path) -> None:
+    space, _ = app_with_run(tmp_path)
+    moved = {**BOOK["journeys"][0], "run_id": "run-that-was-deleted"}
+    assert builder.material(space, PLAIN, moved) is None
+
+
+def test_damaged_files_are_not_checked_not_a_crash(tmp_path: Path) -> None:
+    space, run = app_with_run(tmp_path)
+    (run.root / "shots" / "0003.json").write_text("{ this is not json")
+    results = run_modules(space, "keys", model())
+    assert of(results, "search", "keys")["verdict"] == "passes"      # the others still judged
+    assert of(results, "menu", "keys")["verdict"] == "not checked"
+    for damaged in ("[]", "not json at all", json.dumps({"journeys": []})):
+        space.results.write_text(damaged)
+        assert builder.read_results(space) == {}
+    space.results.write_bytes(b"\xff\xfe not text")
+    assert builder.read_results(space) == {}
+    odd = {"journeys": {"search": {"name": "S", "results": {
+        "x": {"verdict": "fails"}, "y": "nonsense",
+        "keys": {"module": "keys", "verdict": "fails", "findings": [{"kind": "unreachable"}]}}}}}
+    card = builder.scorecard(odd, RULES)
+    assert {r.id: r.status for r in card.rows}["2.1.1"] == "fails"   # the real one still counts
+
+
+def test_colours_without_pillow_says_so_and_calls_nothing_fine(tmp_path: Path,
+                                                               monkeypatch: Any) -> None:
+    space, _ = app_with_run(tmp_path)
+    monkeypatch.setattr("journey.colors.module.can_measure", lambda: False)
+    asked = model()
+    results = run_modules(space, "colours", asked)
+    found = of(results, "search", "colours")
+    assert found["verdict"] == "not checked"
+    assert "Pillow" in found["summary"]
+    assert asked.requests == []
+    rows = {r["id"]: r["status"] for r in results["scorecard"]["rows"]}
+    assert rows["1.4.3"] == "not checked"                    # no rule is cleared by it
+
+
+def test_a_stop_asked_during_one_walk_also_stops_the_walks_after_it(tmp_path: Path) -> None:
+    ctx = workspace_with_a_walked_journey(tmp_path)
+    (ctx.space.root / "stop").write_text("stop")
+    device = phone()
+    left = pipeline.walk_for_modules(ctx, "dark", ("search",), llm=walker([]), device=device,
+                                     first=False)
+    assert left == {"search": pipeline.STOPPED}
+    assert device.inputs == []                           # the phone was not touched
+    assert ctx.stop_requested()                          # and the request still stands
+    # the first walk of a command starts clean: an old request is not about it
+    assert pipeline.walk_for_modules(ctx, "dark", ("search",), llm=walker([]),
+                                     device=phone()) == {}
+    assert not ctx.stop_requested()
+
+
+def test_walking_everything_again_forgets_nothing_when_the_phone_cannot_walk(
+        tmp_path: Path) -> None:
+    ctx = workspace_with_a_walked_journey(tmp_path)
+    before = ctx.space.book.read_text()
+    elsewhere = phone()
+    elsewhere.package = "org.other"                      # the app is not on this phone
+    with pytest.raises(ConfigError, match="not installed"):
+        pipeline.explore(ctx, rewalk=True, llm=walker([]), device=elsewhere)
+    assert ctx.space.book.read_text() == before
+
+
+def test_the_phone_is_checked_without_walking(tmp_path: Path) -> None:
+    ctx = workspace_with_a_walked_journey(tmp_path)
+    pipeline.check_phone(ctx, device=phone())            # the app is there: nothing to say
+    with pytest.raises(ConfigError, match="no snapshot named 'clean'"):
+        pipeline.check_phone(ctx, snapshot="clean", device=phone())
+    elsewhere = phone()
+    elsewhere.package = "org.other"
+    with pytest.raises(ConfigError, match="not installed"):
+        pipeline.check_phone(ctx, device=elsewhere)

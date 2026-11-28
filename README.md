@@ -20,7 +20,7 @@ you type is `journey`*
   against the app's source code, never by the model.
 - **Answers to the questions you pick.** Could a blind person do this journey? Does it
   work in dark mode, with the largest text, in French? Each question is a
-  [module](#modules) that stands alone, and also works on a single screenshot.
+  [module](#modules) that stands alone; most also work on a single screenshot.
 - **Safety written in code.** Every action passes a guard before it reaches the phone: it
   never pays, signs in, publishes or contacts anyone.
 - **Results that check themselves.** Cited quotes are looked up, every "done" gets a

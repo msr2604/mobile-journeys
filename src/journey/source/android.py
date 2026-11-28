@@ -18,12 +18,15 @@ FRAGMENT_ROOTS = {"Fragment", "DialogFragment", "BottomSheetDialogFragment",
                   "AppCompatDialogFragment", "PreferenceFragmentCompat", "ListFragment",
                   "PreferenceFragment"}
 _ACTIVITY_TAG = re.compile(r"<activity\b[^>]*?android:name\s*=\s*\"([^\"]+)\"", re.S)
-_LAUNCHER_BLOCK = re.compile(r"<(activity|activity-alias)\b(.*?)</\1>", re.S)
+# One <activity> or <activity-alias>: its attributes, then either "/>" (no body) or its
+# body up to the closing tag. An activity written on one line must not swallow the next.
+_LAUNCHER_BLOCK = re.compile(
+    r"<(activity|activity-alias)\b((?:[^>\"]|\"[^\"]*\")*?)(?:/>|>(.*?)</\1>)", re.S)
 
 
 def _manifests(root: Path) -> list[Path]:
     return [m for m in sorted(root.rglob("AndroidManifest.xml"))
-            if not scan.SKIP_DIRS.search(m.relative_to(root).as_posix())]
+            if not scan.skipped(m.relative_to(root).as_posix())]
 
 
 def manifest_activities(root: Path) -> set[str]:
@@ -41,10 +44,11 @@ def launcher(root: Path) -> str:
             continue
         text = manifest.read_text(encoding="utf-8", errors="ignore")
         for block in _LAUNCHER_BLOCK.finditer(text):
-            if "category.LAUNCHER" not in block.group(2):
+            attributes, body = block.group(2), block.group(3) or ""
+            if "category.LAUNCHER" not in body:
                 continue
-            target = (re.search(r'targetActivity="([^"]+)"', block.group(2))
-                      or re.search(r'android:name="([^"]+)"', block.group(2)))
+            target = (re.search(r'targetActivity="([^"]+)"', attributes)
+                      or re.search(r'android:name="([^"]+)"', attributes))
             if target:
                 return target.group(1).rsplit(".", 1)[-1]
     return ""
@@ -56,6 +60,7 @@ def screens(root: Path) -> list[SourceScreen]:
     declared = manifest_activities(root)
     activity_like = scan.descendants(classes, ACTIVITY_ROOTS)
     candidates = scan.descendants(classes, ACTIVITY_ROOTS | FRAGMENT_ROOTS)
+    used = scan.used_directly(root, EXTS, {n for n in candidates if subs.get(n)})
     found: dict[str, SourceScreen] = {}
     for name in candidates:
         c = classes[name]
@@ -64,7 +69,7 @@ def screens(root: Path) -> list[SourceScreen]:
             # that no manifest declares cannot be started, so it is not a screen
             if name in declared:
                 found[name] = SourceScreen(name, "activity", c.file, c.line)
-        elif not scan.is_base_class(c, subs, candidates):
+        elif not scan.is_base_class(c, subs, candidates, used):
             kind = "dialog" if "Dialog" in "".join(c.supers) + name else "fragment"
             found[name] = SourceScreen(name, kind, c.file, c.line)
     return sorted(found.values(), key=lambda s: s.name)

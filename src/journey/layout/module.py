@@ -63,6 +63,8 @@ def _judge(tools: Tools, walked: Walked) -> Result:
     failing = len({f.where for f in findings if f.severity == SERIOUS})
     summary = (f"{failing} of {reviewed} screens fail with the largest text" if failing
                else f"{reviewed} screens reviewed with the largest text, none fail")
+    if halted is not None:
+        summary += "; and the walk could not be finished this way"
     return Result(verdict_of(findings), summary
                   + (f"; {skipped} could not be reviewed" if skipped else "")
                   + cut_short(walked),

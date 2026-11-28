@@ -169,3 +169,41 @@ def test_fill_asks_saves_each_answer_and_never_answers_for_the_person(
     monkeypatch.setattr("builtins.input", answers())
     assert main(["score", "wikipedia", "--fill"]) == 0       # nothing open: nothing asked
     assert "0 answers are open" in capsys.readouterr().out
+
+
+def test_a_journey_that_no_longer_claims_a_result_is_not_asked_about_its_screenshots(
+        tmp_path: Path) -> None:
+    path = tmp_path / "answer_key.json"
+    init_key(path, BOOK)                                 # "search" was completed: has "shown"
+    later = book(("search", "blocked"), ("save", "completed"))
+    key = read_key(path)
+    assert key is not None
+    asked = [(q.journey_id, q.field) for q in questions(key, later)]
+    assert ("search", "real") in asked
+    assert ("search", "shown") not in asked
+    assert ("save", "shown") in asked
+
+
+def test_a_second_look_that_could_not_look_is_not_graded() -> None:
+    events = [{"actor": "verifier", "kind": "status", "journey_id": "search",
+               "data": {"status": "unverified", "check": "not checked: plan limit"}},
+              {"actor": "verifier", "kind": "status", "journey_id": "gallery",
+               "data": {"status": "unverified", "check": "the result is not on screen"}}]
+    looks = second_looks(events)
+    assert looks == {"search": None, "gallery": False}
+    key = {"journeys": {"search": {"name": "Search", "real": True, "shown": True},
+                        "gallery": {"name": "Gallery", "real": True, "shown": True}}}
+    s = score(key, book(("search", "unverified"), ("gallery", "unverified")), looks)
+    assert (s.checks, s.shown_but_rejected) == (1, 1)    # only the one it really looked at
+
+
+def test_an_answer_typed_at_the_missed_prompt_is_not_a_journeys_name(
+        tmp_path: Path, monkeypatch: Any) -> None:
+    monkeypatch.setenv("JOURNEY_HOME", str(tmp_path))
+    space = tmp_path / "apps" / "wikipedia" / "android"
+    space.mkdir(parents=True)
+    (space / "book.json").write_text(json.dumps(book(("search", "blocked"))))
+    replies = iter(["y", "y", "Read offline", "n", "never asked"])
+    monkeypatch.setattr("builtins.input", lambda prompt: next(replies))
+    assert main(["score", "wikipedia", "--fill"]) == 0
+    assert (read_key(space / "answer_key.json") or {})["missed"] == ["Read offline"]

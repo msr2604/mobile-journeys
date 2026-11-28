@@ -23,7 +23,8 @@ def render(state: dict[str, Any], width: int = 100) -> str:
     app, book = state["app"], state.get("book")
     lines = [f"{app['name']} ({app['platform']})"]
     if not book:
-        return f"{lines[0]}\n  no journeys yet: run `journey research {app['id']}`"
+        other = "" if app["platform"] == "android" else f" --platform {app['platform']}"
+        return f"{lines[0]}\n  no journeys yet: run `journey research {app['id']}{other}`"
     phase = book.get("phase", "")
     detail = book.get("phase_detail", "")
     lines.append(f"  phase: {phase}" + (f" - {detail}" if detail else ""))
@@ -34,7 +35,9 @@ def render(state: dict[str, Any], width: int = 100) -> str:
         lines.append(f"  source: {source['screens_in_scope']} screens and "
                      f"{source['paths_in_scope']} paths in scope "
                      f"({source['screens_sign_in']} screens need sign-in, "
-                     f"{source.get('screens_safety', 0)} are behind a safety limit)")
+                     f"{source.get('screens_safety', 0)} are behind a safety limit"
+                     + (f", {source['screens_unseen']} are Compose screens the referee "
+                        "cannot see" if source.get("screens_unseen") else "") + ")")
     if coverage:
         lines.append(f"  covered: {coverage['screens_reached']}/{coverage['screens_in_scope']} "
                      f"screens ({coverage['screen_share']:.0%}), "

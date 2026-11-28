@@ -100,8 +100,10 @@ class Explorer:
                 stopped = self._walk(journey) if journey else self._look_around()
         except PlanLimitError as err:
             stopped = f"paused: {err}"
-        finally:
+        try:
             self._mover.finish()             # the second looks still running
+        except PlanLimitError as err:        # the last one hit the plan's limit
+            stopped = f"paused: {err}"
         late = self._mover.late_cost()
         if late:
             self._record.extra["late_cost_usd"] = round(late, 4)
@@ -135,6 +137,7 @@ class Explorer:
         self._book.set_phase("explore", f"walking: {journey.name}", ACTOR)
         history: list[str] = []
         notices: list[str] = []
+        self._mover.start_walk(journey.id)
         self._mover.restart_app(notices)
         for move in range(self._max_moves):
             halt = self._halt_reason()

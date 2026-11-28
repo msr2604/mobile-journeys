@@ -122,6 +122,37 @@ def test_a_replayed_move_that_missed_hands_the_next_one_to_the_model() -> None:
     assert replayer.next("a", results("Jupiter", "Jupiter (god)")) is not None
 
 
+def test_once_the_model_stepped_in_the_replayer_never_says_the_journey_is_done() -> None:
+    """A screen of the right kind is not proof: only a recipe that ran clean ends a walk."""
+    save = Script((Recorded(article(), "Article", "tap", 1),), end=article(),
+                  end_name="Article", outcome="the article is saved")
+    missed = Replayer({"a": save})
+    assert missed.next("a", article()) is not None           # the tap is handed out
+    missed.missed("a")                                       # ...and refused
+    assert missed.next("a", article()) is None               # the model's move
+    assert missed.next("a", article()) is None               # the end is the model's to say
+    stepped = Replayer({"a": RECIPE})
+    assert stepped.next("a", home(extra="What's new")) is None       # the model steps in once
+    for obs in (home(), results("Jupiter", "Jupiter (god)"), results("Jupiter", "Jupiter (god)")):
+        assert stepped.next("a", obs) is not None            # the recipe goes on
+    assert stepped.next("a", article()) is None              # but it does not call it done
+    clean = Replayer({"a": save})
+    clean.next("a", article())
+    done = clean.next("a", article())
+    assert done is not None
+    assert done.state is JourneyState.COMPLETED
+
+
+def test_a_journey_walked_again_starts_its_recipe_from_the_top() -> None:
+    replayer = Replayer({"a": RECIPE})
+    replayer.next("a", home())
+    replayer.missed("a")
+    replayer.begin("a")                                      # the same journey, a new walk
+    first = replayer.next("a", home())
+    assert first is not None
+    assert first.action.element == 0
+
+
 def test_a_move_that_cannot_be_made_again_as_it_was_is_left_to_the_model() -> None:
     no_text = Script((Recorded(results("x"), "Search", "type", 1),), end=article())
     assert Replayer({"a": no_text}).next("a", results("x")) is None
@@ -226,7 +257,9 @@ def test_where_the_model_takes_over_in_another_language_the_strict_guard_holds(
     pipeline.build(ctx, modules.picks("localization:fr"), llm=walker(seen, element=1),
                    device=changed)
     assert decisions(seen)                                   # the screen differed: it was asked
-    assert changed.history == ["home"]                       # and went for Settings: refused
+    settings = changed.screens["home"].elements[1].center
+    assert f"tap {settings[0]},{settings[1]}" not in changed.inputs   # Settings was never tapped
+    assert "settings" not in changed.visited                 # so its screen never showed
     assert any("only controls that the plain walk already pressed" in r.prompt for r in seen)
     assert changed.language == ""                            # the language was put back
 

@@ -9,10 +9,18 @@ import ast
 from pathlib import Path
 
 SRC = Path(__file__).resolve().parents[1] / "src" / "journey"
+HIDDEN: list[str] = []       # imports these rules could not read: relative, or by a computed name
+IMPORTERS = ("import_module", "__import__")
+
+
+def called(node: ast.Call) -> str:
+    func = node.func
+    return func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "")
 
 
 def imports() -> dict[str, set[str]]:
-    """module ("explore.agent") -> everything it imports ("journey.book", "subprocess")."""
+    """module ("explore.agent") -> everything it imports ("journey.book", "subprocess"),
+    by an import statement or by name through importlib."""
     found: dict[str, set[str]] = {}
     for path in SRC.rglob("*.py"):
         name = ".".join(path.relative_to(SRC).with_suffix("").parts)
@@ -20,14 +28,29 @@ def imports() -> dict[str, set[str]]:
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if isinstance(node, ast.Import):
                 wanted |= {alias.name for alias in node.names}
-            elif isinstance(node, ast.ImportFrom) and node.module:
+            elif isinstance(node, ast.ImportFrom):
+                if node.level or not node.module:
+                    HIDDEN.append(f"{name}: a relative import")
+                    continue
                 wanted.add(node.module)
                 wanted |= {f"{node.module}.{alias.name}" for alias in node.names}
+            elif isinstance(node, ast.Call) and called(node) in IMPORTERS:
+                first = node.args[0] if node.args else None
+                if isinstance(first, ast.Constant) and isinstance(first.value, str):
+                    wanted.add(first.value)
+                else:
+                    HIDDEN.append(f"{name}: an import by a computed name")
         found[name] = wanted
     return found
 
 
 IMPORTS = imports()
+
+
+def test_every_import_is_written_out_so_these_rules_can_read_it() -> None:
+    """A relative import (`from . import x`) or `import_module(name)` would walk straight
+    past every rule below."""
+    assert HIDDEN == []
 
 
 def package(module: str) -> str:
@@ -86,10 +109,42 @@ def test_only_the_composition_root_picks_real_tools() -> None:
     assert "pipeline" in seen           # the rule is looking at names that are really used
 
 
+STARTS_PROGRAMS = ("subprocess", "pty", "multiprocessing", "asyncio.subprocess")
+OS_STARTERS = ("system", "popen", "startfile", "fork", "forkpty")
+OS_STARTER_FAMILIES = ("exec", "spawn", "posix_spawn")
+
+
+def starts_a_program(name: str) -> bool:
+    return name in OS_STARTERS or name.startswith(OS_STARTER_FAMILIES)
+
+
+def program_starters() -> set[str]:
+    """The modules that can start another program: by subprocess and its kin, or by one of
+    os's own ways (os.system, os.popen, os.exec*, os.spawn*)."""
+    found = {m for m, wanted in IMPORTS.items()
+             if any(w == s or w.startswith(f"{s}.") for w in wanted for s in STARTS_PROGRAMS)
+             or any(w.startswith("os.") and starts_a_program(w[3:]) for w in wanted)}
+    for path in SRC.rglob("*.py"):
+        module = ".".join(path.relative_to(SRC).with_suffix("").parts)
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if (isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name)
+                    and node.value.id == "os" and starts_a_program(node.attr)):
+                found.add(module)
+    return found
+
+
 def test_only_adapters_start_other_programs() -> None:
-    starters = {m for m, wanted in IMPORTS.items() if "subprocess" in wanted}
+    starters = program_starters()
     assert starters <= {"device.android", "device.reader", "llm.claude_code",
                         "source.checkout", "imaging", "doctor"}, starters
+    assert "source.checkout" in starters        # the rule sees the ones that are there
+
+
+def test_the_rule_about_starting_programs_knows_every_way() -> None:
+    for name in ("system", "popen", "execv", "execvpe", "spawnl", "posix_spawnp", "fork"):
+        assert starts_a_program(name), name
+    for name in ("path", "environ", "replace", "getpid", "fspath"):
+        assert not starts_a_program(name), name
 
 
 def test_the_dashboard_only_reads() -> None:
@@ -104,6 +159,18 @@ def test_the_dashboard_only_reads() -> None:
         strangers = {i for i in inside
                      if not any(i == r or i.startswith(f"{r}.") for r in readers)}
         assert strangers == set(), (module, strangers)
+
+
+def test_the_dashboard_takes_only_the_journey_lists_read_functions() -> None:
+    """The journey list has writers (BookStore, write_json) next to its readers. The
+    dashboard may name the readers only, so it cannot change a list even by mistake."""
+    readers = {"journey.book.read_book", "journey.book.read_events"}
+    for module, wanted in IMPORTS.items():
+        if package(module) != "live":
+            continue
+        from_book = {i for i in wanted if i.startswith("journey.book.")}
+        assert from_book <= readers, (module, from_book - readers)
+        assert "journey.book" not in wanted or from_book, f"{module} imports all of journey.book"
 
 
 def test_nothing_reaches_back_into_the_pipeline_or_the_command_line() -> None:

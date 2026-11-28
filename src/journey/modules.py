@@ -13,6 +13,7 @@ A pick is a module, optionally with the walk it should judge after a colon:
 With nothing named, the modules that need no walk of their own run (`picks()`).
 """
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 
@@ -25,6 +26,8 @@ from journey.module import PLAIN, Module
 from journey.motion import MOTION
 from journey.screenreader import BY_EAR, READER
 from journey.words import WORDS
+
+VALUE = re.compile(r"[A-Za-z0-9]+(-[A-Za-z0-9]+)*")       # what may follow a colon: fr, pt-BR
 
 ALL: tuple[Module, ...] = (READER, BY_EAR, KEYS, COLOURS, LAYOUT, MOTION, WORDS, LOCALIZATION)
 
@@ -76,6 +79,9 @@ def pick(text: str) -> Pick:
     if variant in module.walks:
         return Pick(module, variant)
     if takes_value:
+        if not VALUE.fullmatch(variant):
+            raise ConfigError(f"{variant!r} is not a value for {key}; use one like "
+                              f"{key}:fr or {key}:pt-BR")
         return Pick(module, takes_value[0] + variant)
     raise ConfigError(f"{key} cannot judge a {variant!r} walk; it takes: "
                       f"{', '.join(module.walks)}")
@@ -90,11 +96,16 @@ def picks(text: str = "") -> list[Pick]:
     names = [n for n in (part.strip() for part in text.split(",")) if n]
     if not names:
         return [Pick(m, m.walk) for m in ALL if not m.opt_in and m.walk == PLAIN]
-    if names == ["all"]:
-        return [Pick(m, walk) for m in ALL if not m.opt_in
-                for walk in m.walks if not walk.endswith("=")]
-    chosen = {p.key: p for p in map(pick, names)}
+    chosen: dict[str, Pick] = {}
+    for name in names:                           # "all" may stand beside others: all,by-ear
+        for p in (_everything() if name == "all" else [pick(name)]):
+            chosen.setdefault(p.key, p)
     return list(chosen.values())
+
+
+def _everything() -> list[Pick]:
+    return [Pick(m, walk) for m in ALL if not m.opt_in
+            for walk in m.walks if not walk.endswith("=")]
 
 
 def rules() -> Mapping[str, Mapping[str, tuple[str, ...]]]:

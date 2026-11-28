@@ -23,7 +23,7 @@ the `file:line` of each place it was seen.
 ## What is in scope
 
 journey never signs in, so anything behind an account is out of scope, and so is anything a
-user cannot reach, or can reach only by a step the guard never takes. Three rules, each writing its reason next to the screen or path
+user cannot reach, or can reach only by a step the guard never takes. Four rules, each writing its reason next to the screen or path
 (`source.json`), so a person can check any decision:
 
 1. **Names.** A class name that says sign-in or account (`LoginActivity`) is *sign-in*; one
@@ -58,6 +58,11 @@ source map, so the measure cannot leak into the behaviour being measured.
 - A path A → B is **covered** when B came on screen right after an action taken while A was
   showing, or B appeared inside A (an activity and the fragment it hosts).
 
+4. **What can be seen on the phone.** Android says which activity and which fragments are
+   showing, not which Compose destination. A Compose destination that is otherwise in
+   scope is *unseen*: it is counted in the source totals and left out of both fractions,
+   because a walk that reaches it cannot be told from one that did not.
+
 Screens the explorer reached that the source reader does not know are listed as "unknown",
 not counted.
 
@@ -71,7 +76,10 @@ not counted.
   reach is somewhat higher than the number shown.
 - **Flutter and React Native apps** draw every screen inside one host screen. Their screens
   are not counted yet, and the referee cannot tell them apart; coverage is reported for
-  native and Compose apps only.
+  native apps only.
+- **Jetpack Compose screens** are counted from source but cannot be told apart on the
+  phone, so they are left out of coverage (rule 4). For an app built mostly in Compose,
+  coverage says little: read the screenshots instead.
 - **iOS** is counted from source today; the explorer drives Android, so iOS coverage is not
   measured yet.
 - **Coverage is not quality.** Reaching a screen says the agent got there, not that the

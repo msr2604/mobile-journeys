@@ -116,7 +116,10 @@ def read_tree(space: RunSpace, file: str) -> Observation | None:
     path = space.root / file
     if not file or not path.exists():
         return None
-    return screen_from_dict(json.loads(path.read_text(encoding="utf-8")))
+    try:
+        return screen_from_dict(json.loads(path.read_text(encoding="utf-8")))
+    except (OSError, ValueError, TypeError, KeyError):
+        return None                              # a damaged file is a screen that was not saved
 
 
 def read_probe(space: RunSpace, file: str) -> dict[str, Any]:

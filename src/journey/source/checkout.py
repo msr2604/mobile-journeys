@@ -16,9 +16,11 @@ The source is read on this machine only. Nothing of it is sent to a model: resea
 reads it, and the explorer never sees the screen map counted from it.
 
 When the installed app's version is known, the clone is taken at the tag that matches it,
-so the code that is counted is the code that is running.
+so the code that is counted is the code that is running. An existing clone is moved to
+that tag too; when no tag matches, that is said, never passed over in silence.
 """
 
+import logging
 import os
 import re
 import subprocess
@@ -26,6 +28,9 @@ from pathlib import Path
 
 from journey.errors import ConfigError
 
+log = logging.getLogger(__name__)
+
+SCHEME_RX = re.compile(r"^[a-z][a-z0-9+.-]*://")        # https://, ssh://, git+ssh://
 SHORT_RX = re.compile(r"^[\w.-]+/[\w.-]+$")             # owner/name
 SCP_RX = re.compile(r"^[\w.-]+@[\w.-]+:")               # git@host:team/app.git
 
@@ -53,8 +58,11 @@ def local_folder(repo: str) -> Path | None:
 
 
 def clone_url(repo: str) -> str:
-    """The address git clones `repo` from."""
-    if "://" in repo or SCP_RX.match(repo):
+    """The address git clones `repo` from. Never something git could read as an option
+    or as a command to run (`-u...`, `ext::...`)."""
+    if repo.startswith("-"):
+        raise ConfigError(f"{mask(repo)!r} is not a repository address")
+    if SCHEME_RX.match(repo) or SCP_RX.match(repo):
         return repo
     if SHORT_RX.match(repo):
         return f"https://github.com/{repo}.git"
@@ -86,19 +94,47 @@ def ensure_checkout(repo: str, dest: Path, version: str = "", explicit: Path | N
         if not explicit.is_dir():
             raise ConfigError(f"source folder {explicit} does not exist")
         return explicit
-    if dest.is_dir() and any(dest.iterdir()):
-        return dest
     url = clone_url(repo)
+    if dest.is_dir() and any(dest.iterdir()):
+        if version:
+            _move_to(dest, url, version)
+        return dest
+    tag = match_tag(_remote_tags(url), version)
+    if version and tag is None:
+        log.warning("no tag of %s matches version %s: reading its default branch, which "
+                    "may not be the code of the installed app", mask(url), version)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    branch = [f"--branch={tag}"] if tag else []
+    git("clone", "-q", "--depth", "1", *branch, "--", url, str(dest))
+    return dest
+
+
+def _remote_tags(url: str) -> list[str]:
     try:
-        listing = git("ls-remote", "--tags", url)
+        listing = git("ls-remote", "--tags", "--", url)
     except ConfigError as err:
         raise ConfigError(f"could not reach {mask(url)}. Check that `git clone {mask(url)}` "
                           "works for you: journey uses your own git sign-in. "
                           f"({err})") from err
-    tags = [line.split("refs/tags/")[1] for line in listing.splitlines()
+    return [line.split("refs/tags/")[1] for line in listing.splitlines()
             if "refs/tags/" in line and not line.endswith("^{}")]
-    tag = match_tag(tags, version)
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    branch = ["--branch", tag] if tag else []
-    git("clone", "-q", "--depth", "1", *branch, url, str(dest))
-    return dest
+
+
+def _move_to(dest: Path, url: str, version: str) -> None:
+    """Put the existing clone at `dest` on the tag matching `version`. When that cannot be
+    done, the clone is left as it is and the reason is said."""
+    try:
+        here = git("tag", "--points-at", "HEAD", cwd=dest).split()
+        if match_tag(here, version):
+            return
+        tag = match_tag(_remote_tags(url), version)
+        if tag is None:
+            log.warning("no tag of %s matches version %s: reading the existing clone as "
+                        "it is (%s)", mask(url), version, commit_of(dest) or "version unknown")
+            return
+        git("fetch", "-q", "--depth", "1", "origin", f"refs/tags/{tag}:refs/tags/{tag}",
+            cwd=dest)
+        git("checkout", "-q", "--detach", f"refs/tags/{tag}", cwd=dest)
+    except ConfigError as err:
+        log.warning("could not move the existing clone to version %s: reading it as it is "
+                    "(%s). %s", version, commit_of(dest) or "version unknown", err)

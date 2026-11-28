@@ -4,7 +4,7 @@ import pytest
 
 from fakes import PNG, el
 from journey.safety import Guard
-from journey.safety.guard import hard_stop
+from journey.safety.guard import hard_stop, is_form, question_near, says_yes
 from journey.screen import Element, Observation
 
 APP = "com.example"
@@ -349,3 +349,106 @@ def test_a_warning_inside_a_tappable_dialog_frame_is_still_read() -> None:
                        bounds=(140, 850, 940, 950)),
                     el(2, "OK", bounds=(700, 1150, 900, 1250)))
     assert not tap(Guard(APP), dialog, 3)[0]
+
+
+# ---- a page that scrolls ------------------------------------------------------------------
+def test_a_question_on_a_page_that_scrolls_is_still_the_question() -> None:
+    """Everything on a long page is "inside something that scrolls". That does not make
+    the page's own question content."""
+    form = screen(
+        el(0, "Why are you reporting this?", clickable=False, in_list=True,
+           bounds=(100, 400, 980, 520)),
+        el(1, "Spam", checkable=True, in_list=True, bounds=(100, 600, 980, 720)),
+        el(2, "Submit", in_list=True, bounds=(100, 1000, 980, 1150)))
+    assert is_form(form)
+    assert not tap(Guard(APP), form, 2)[0]
+    ask = screen(
+        el(0, "Publish your changes to Wikipedia?", clickable=False, in_list=True,
+           bounds=(100, 800, 980, 900)),
+        el(1, "Next", in_list=True, bounds=(100, 1000, 980, 1150)))
+    assert question_near(ask, ask.elements[1]) == "Publish your changes to Wikipedia?"
+    ok, why = tap(Guard(APP), ask, 1)
+    assert not ok
+    assert "only a no is allowed" in why
+
+
+def test_what_one_can_pick_on_a_page_that_scrolls_is_still_content() -> None:
+    """A topic chip called "Publishing" does not make "Next" publish, list or no list."""
+    interests = screen(
+        el(0, "Pick what you like to read", clickable=False, in_list=True,
+           bounds=(100, 300, 980, 400)),
+        el(1, "Publishing", checkable=True, in_list=True, bounds=(100, 500, 500, 620)),
+        el(2, "History", checkable=True, in_list=True, bounds=(540, 500, 980, 620)),
+        el(3, "Next", in_list=True, bounds=(100, 900, 980, 1050)))
+    assert tap(Guard(APP), interests, 3)[0]
+
+
+# ---- a yes that says a little more ---------------------------------------------------------
+@pytest.mark.parametrize("label", ["OK", "Yes", "Yes, continue", "Continue anyway", "OK!",
+                                   "Yes please", "I understand"])
+def test_a_yes_button_with_a_few_more_words_is_held_to_the_question(label: str) -> None:
+    obs = screen(el(0, "Publish your changes to Wikipedia? This cannot be undone.",
+                    clickable=False, bounds=(100, 700, 980, 900)),
+                 el(1, label, bounds=(100, 1000, 980, 1150)))
+    assert says_yes(label.lower())
+    assert not tap(Guard(APP), obs, 1)[0]
+
+
+def test_a_longer_label_that_merely_starts_with_a_yes_word_is_not_a_yes() -> None:
+    assert not says_yes("next article in this reading list please")
+    assert not says_yes("cancel")
+
+
+# ---- clearing what is typed is not clearing the user's data ----------------------------------
+@pytest.mark.parametrize(("label", "allowed"), [
+    ("Clear search", True), ("Clear text", True), ("Reset filters", True),
+    ("Clear search history", False), ("Clear text messages", False),
+    ("Reset all filters and saved data", False), ("Clear history", False)])
+def test_only_clearing_a_box_is_harmless(label: str, allowed: bool) -> None:
+    obs = screen(el(0, label))
+    assert tap(Guard(APP), obs, 0)[0] is allowed
+    assert tap(Guard(APP, restorable=True), obs, 0)[0]       # a restorable run may
+
+
+# ---- Enter ----------------------------------------------------------------------------------
+def field(text: str, rid: str) -> Element:
+    return el(0, text, cls="android.widget.EditText", clickable=False, editable=True,
+              resource_id=f"{APP}:id/{rid}")
+
+
+def test_a_field_does_not_become_a_search_field_by_what_is_typed_into_it() -> None:
+    guard = Guard(APP)
+    assert not guard.check_type(field("", "comment_input"), "hello", True).ok
+    assert guard.check_type(field("", "comment_input"), "find hotels", False).ok   # typed, no Enter
+    assert not guard.check_type(field("find hotels", "comment_input"), "x", True).ok
+    assert guard.check_type(field("", "search_src_text"), "moon", True).ok         # by its id
+    assert guard.check_type(field("Search Wikipedia", "input"), "moon", True).ok   # by its hint
+
+
+# ---- a row that can be swiped away -------------------------------------------------------------
+def test_a_sideways_swipe_on_a_row_is_refused_whether_or_not_the_list_scrolls() -> None:
+    """A short list that fits the screen does not say it scrolls; its rows still delete."""
+    rows = screen(el(0, "Moon", bounds=(0, 200, 1080, 400)),
+                  el(1, "Mars", bounds=(0, 400, 1080, 600)))
+    assert not Guard(APP).check_swipe(rows, 900, 300, 100, 300).ok
+    assert Guard(APP).check_swipe(rows, 540, 900, 540, 300).ok           # up and down is fine
+    carousel = screen(el(0, "One", bounds=(0, 200, 520, 600)),
+                      el(1, "Two", bounds=(560, 200, 1080, 600)))
+    assert Guard(APP).check_swipe(carousel, 900, 400, 100, 400).ok        # side by side: scrolls
+    page = screen(el(0, "A whole page", bounds=(0, 200, 1080, 2000)))
+    assert Guard(APP).check_swipe(page, 900, 1000, 100, 1000).ok          # one page: a pager
+
+
+# ---- the system's own dialogs ------------------------------------------------------------------
+def test_in_a_dialog_of_the_system_only_a_way_out_is_pressed() -> None:
+    grant = screen(
+        el(0, "Start recording or casting?", clickable=False, package="com.android.systemui",
+           bounds=(100, 900, 980, 1000)),
+        el(1, "Start now", package="com.android.systemui", bounds=(600, 1100, 960, 1250)),
+        el(2, "Cancel", package="com.android.systemui", bounds=(200, 1100, 560, 1250)),
+        el(3, "Got it", package="com.android.systemui", bounds=(200, 1300, 560, 1450)))
+    ok, why = tap(Guard(APP), grant, 1)
+    assert not ok
+    assert "dialog of the system itself" in why
+    assert tap(Guard(APP), grant, 2)[0]
+    assert tap(Guard(APP), grant, 3)[0]

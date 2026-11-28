@@ -45,7 +45,8 @@ and `fetch` so they stay testable; anything that touches the page belongs in `ap
 
 ## Adding a module
 
-[docs/MODULES.md](docs/MODULES.md) has the contract and a complete example. In short: a
+[docs/WRITING_A_MODULE.md](docs/WRITING_A_MODULE.md) has the contract and a complete
+example. In short: a
 package with a `Module` (a `judge` for a walked journey, a `judge_shot` for one
 screenshot, or both), one line in `modules.py`, its entry in `ALLOWED`, and tests with
 fakes. Nothing in the builder, the commands or the dashboard changes. A module's prompt

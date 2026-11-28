@@ -124,9 +124,19 @@ class Mover:
         return self._failures
 
     def finish(self) -> None:
-        """Wait for the second looks still running (the run's end)."""
+        """Wait for the second looks still running (the run's end). A plan limit one of
+        them hit is raised here, so the run is recorded as paused, not as finished."""
         if self._checks is not None:
             self._checks.finish()
+            self._checks.raise_if_failed()
+
+    def start_walk(self, journey_id: str) -> None:
+        """A walk of one journey begins: what the last walk left behind does not carry
+        over (a refusal at its end, a run of misses, where its recipe stood)."""
+        self._last_refused = False
+        self._misses = 0
+        if self._replayer is not None:
+            self._replayer.begin(journey_id)
 
     def late_cost(self) -> float:
         """What second looks that finished after the last step cost."""

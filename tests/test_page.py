@@ -1,5 +1,6 @@
 """The dashboard page: bundling its parts, and running the front-end's own tests."""
 
+import json
 import re
 import shutil
 import subprocess
@@ -7,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from journey.live.page import MODULES, build_page, bundle_script
+from journey.live.page import MODULES, build_page, bundle_script, script_safe
 
 WEB = Path(__file__).resolve().parents[1] / "src" / "journey" / "live" / "web"
 NODE = shutil.which("node")
@@ -73,3 +74,12 @@ def test_the_front_end_tests_pass() -> None:
     done = subprocess.run([str(NODE), "--test", *tests], capture_output=True, text=True,
                           check=False)
     assert done.returncode == 0, done.stdout[-3000:] + done.stderr[-1000:]
+
+
+def test_no_text_in_the_state_can_end_or_comment_out_the_script() -> None:
+    hostile = {"name": "<!-- <script> </SCRIPT > \u2028 \u2029 <b>"}
+    payload = script_safe(json.dumps(hostile, ensure_ascii=False))
+    assert "<" not in payload
+    assert "\u2028" not in payload
+    assert "\u2029" not in payload
+    assert json.loads(payload) == hostile                # and it still reads back the same

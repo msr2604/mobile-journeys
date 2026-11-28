@@ -5,9 +5,9 @@ are any. Output: one `LocalizationReview`.
 
 Two halves, as elsewhere:
 
-- Found by code (journey.localization.texts): placeholders and string keys shown raw, for
-  certain; and texts that are word for word the same as in the app's first language, which
-  the model confirms or drops.
+- Found by code (journey.localization.texts): placeholders shown raw, for certain; and
+  two kinds of places to look, which the model confirms or drops: texts that are word for
+  word the same as in the app's first language, and texts shaped like a string's key.
 - Seen by a model: the app's own words left untranslated, two languages mixed in one
   place, translations cut off or overflowing because they are longer, dates, numbers and
   money written the wrong way for the language, a screen that is not mirrored for a
@@ -24,12 +24,13 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from journey.llm import LLM, Request, ask_with_retry
-from journey.localization.texts import leftovers, right_to_left, same_as
+from journey.localization.texts import leftovers, maybe_keys, right_to_left, same_as
 from journey.screen import Observation, texts_of
 
 VERSION = "localization-1"
 PASSES, CHECK, FAILS = "passes", "check", "fails"
-KIND = ("untranslated", "mixed", "cut_off", "format", "not_mirrored", "garbled", "other")
+KIND = ("untranslated", "mixed", "cut_off", "format", "not_mirrored", "garbled", "raw_key",
+        "other")
 MAX_LISTED = 60
 
 SYSTEM = """\
@@ -52,6 +53,8 @@ writes it, where that could be misread
 order or an arrow that still points as it does left to right
 - garbled: a translation that is plainly wrong or meaningless there. Only when you are \
 sure; do not report style
+- raw_key: the name of a text shown instead of the text itself (settings_title, \
+home.header.title). A web address, a file name or a user name is not one
 
 You may get a list of texts that are word for word the same as in the app's first \
 language. Most are innocent: a name, a number, content, a word that is the same in both \
@@ -123,6 +126,7 @@ def review(llm: LLM, png: bytes, language: str, screen: Observation | None = Non
     texts = texts_of(screen.elements) if screen is not None else []
     raw = leftovers(texts)
     same = same_as(texts, reference)
+    keys = maybe_keys(texts)
     listed = "\n".join(f"- {t}" for t in texts[:MAX_LISTED])
     prompt = (f"The app was set to the language \"{language}\"."
               + (" It is written right to left: the screen should be mirrored."
@@ -133,6 +137,9 @@ def review(llm: LLM, png: bytes, language: str, screen: Observation | None = Non
               + ("\n\nWord for word the same as in the app's first language (report only "
                  "the app's own words that should have been translated):\n"
                  + "\n".join(f"- {t}" for t in same) if same else "")
+              + ("\n\nShaped like the name of a text shown instead of the text (report as "
+                 "raw_key only if it is one; a web address or a user name is not):\n"
+                 + "\n".join(f"- {t}" for t in keys) if keys else "")
               + "\n\nWhat on this screen is not properly in that language?")
     reply = ask_with_retry(llm, Request(system=SYSTEM, prompt=prompt, schema=SCHEMA,
                                         images=(png,)))

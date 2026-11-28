@@ -94,6 +94,8 @@ test("only the latest run of a stage in progress counts as running", () => {
   assert.equal(isRunning(going), true);
   assert.equal(isRunning({book: {phase: "explore done"}, run: {is_latest: true}}), false);
   assert.equal(isRunning({book: {phase: "explore"}, run: {is_latest: false}}), false);
+  assert.equal(isRunning({book: {phase: "research"}, run: null}), true);     // no run yet
+  assert.equal(isRunning({book: {phase: "research done"}, run: null}), false);
   assert.equal(isRunning(null), false);
 });
 

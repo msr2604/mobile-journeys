@@ -26,8 +26,9 @@ journey report wikipedia        # report.html: the dashboard frozen, no server n
 - a page per journey with what every module found
 - a page to pick modules, which writes the `journey build` command for you to copy
 
-It starts nothing and changes nothing: it binds to 127.0.0.1, handles only GET, and
-serves only the page, the state and screenshots from inside the workspace.
+It starts nothing and changes nothing: it binds to 127.0.0.1, answers only to a local
+host name, handles only GET, and serves only the page, the state and screenshots from
+inside the workspace.
 
 ## Inside
 

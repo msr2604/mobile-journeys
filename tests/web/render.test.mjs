@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { costRow, coverageSheet, feed, filterBar, freshnessText, headline, journeyList, journeyRow, metrics, moreNumbers, phaseWords, statusPill } from "../../src/journey/live/web/render.js";
+import { costRow, coverageSheet, feed, filterBar, freshnessAnnouncement, freshnessText, headline, journeyList, journeyRow, metrics, moreNumbers, phaseWords, runOptions, statusPill } from "../../src/journey/live/web/render.js";
 import { journeyPage } from "../../src/journey/live/web/pages.js";
 import { journey, state } from "./fixtures.mjs";
 
@@ -74,8 +74,9 @@ test("the list groups, filters, searches, and opens only what was asked for", ()
 test("filter chips carry their counts and which one is selected", () => {
   const js = [journey("a", "completed"), journey("b", "proposed"), journey("c", "proposed")];
   const html = filterBar(js, "todo");
-  assert.match(html, /data-filter="todo" aria-selected="true">To walk 2</);
-  assert.match(html, /data-filter="all" aria-selected="false">All 3</);
+  assert.match(html, /data-filter="todo" aria-pressed="true">To walk 2</);
+  assert.match(html, /data-filter="all" aria-pressed="false">All 3</);
+  assert.doesNotMatch(html, /role="tab"/);            // buttons that are pressed, not tabs
 });
 
 test("nothing a model or a web page wrote can break out of the page", () => {
@@ -204,4 +205,54 @@ test("the stage is said in plain words, and why it stopped is kept out of the wa
   assert.deepEqual(phaseWords({phase: "explore done", phase_detail: "no new journey or screen for 123 s (rule: 120 s)"}),
     {label: "Walk finished", detail: "", why: "no new journey or screen for 123 s (rule: 120 s)"});
   assert.equal(phaseWords({phase: "something new"}).label, "something new");
+});
+
+test("a filter or a search shows what it found, even under a folded section", () => {
+  const s = state([journey("search", "completed", {name: "Search and read"}),
+                   journey("game", "blocked", {name: "Play the game"})]);
+  const folded = new Set(["stopped", "done"]);
+  assert.doesNotMatch(journeyList(s, ui({closed: folded})), /Play the game/);
+  assert.match(journeyList(s, ui({closed: folded, query: "game"})), /Play the game/);
+  assert.match(journeyList(s, ui({closed: folded, filter: "walked"})), /Search and read/);
+  // while narrowed there is nothing to fold: the section's name is a plain heading
+  assert.doesNotMatch(journeyList(s, ui({closed: folded, query: "game"})), /data-section/);
+});
+
+test("a section's heading holds its button, not the other way round", () => {
+  const html = journeyList(state([journey("a", "completed")]), ui());
+  assert.match(html, /<h2 class="group"><button type="button" data-section="done" aria-expanded="true">Completed <span class="count">1<\/span><\/button><\/h2>/);
+  assert.doesNotMatch(html, /<button[^>]*>\s*<h2/);
+});
+
+test("a journey an earlier run did not walk says so in words", () => {
+  const j = journey("tabs", "proposed", {in_run: false});
+  const s = state([j], {run: {run_id: "run-0", is_latest: false, moves: 1}});
+  assert.match(journeyRow(s, j, false, false), /not walked in this run/);
+  assert.doesNotMatch(journeyRow(state([j]), j, false, false), /not walked in this run/);
+});
+
+test("the newest run is picked as the latest, so the page moves on when a newer one starts", () => {
+  const runs = [{run_id: "run-2", started_at: "", moves: 3}, {run_id: "run-1", started_at: "", moves: 9}];
+  const latest = runOptions(state([], {runs, run: {run_id: "run-2", is_latest: true}}));
+  assert.match(latest, /<option value="" selected>Latest run/);
+  assert.match(latest, /<option value="run-1">Run/);
+  const earlier = runOptions(state([], {runs, run: {run_id: "run-1", is_latest: false}}));
+  assert.match(earlier, /<option value="run-1" selected>/);
+  assert.match(earlier, /<option value="">Latest run/);
+});
+
+test("a row of the feed keeps its fold open while it grows", () => {
+  const row = {since: "2026-01-01T00:00:00Z", at: "2026-01-01T00:00:05Z", title: "Research: 2 added", items: ["a", "b"]};
+  const grown = {...row, at: "2026-01-01T00:00:09Z", title: "Research: 3 added", items: ["a", "b", "c"]};
+  const key = "feed:2026-01-01T00:00:00Z";
+  assert.ok(feed(state([], {feed: [row]}), false, new Set([key])).includes(`data-key="${key}" open`));
+  assert.ok(feed(state([], {feed: [grown]}), false, new Set([key])).includes(`data-key="${key}" open`));
+});
+
+test("a screen reader hears the state when it changes, not the seconds", () => {
+  assert.equal(freshnessAnnouncement({kind: "live", since: 1000}), freshnessAnnouncement({kind: "live", since: 9000}));
+  assert.match(freshnessAnnouncement({kind: "live", quiet: 200000}), /nothing has changed/);
+  assert.match(freshnessAnnouncement({kind: "down"}), /not reachable/);
+  assert.equal(freshnessAnnouncement({kind: "idle"}), "Nothing is running.");
+  assert.equal(freshnessAnnouncement({kind: "report"}), "");
 });

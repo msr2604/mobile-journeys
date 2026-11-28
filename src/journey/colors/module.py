@@ -7,6 +7,7 @@ the same, the screens differ.
 It also judges one screenshot from anywhere.
 """
 
+from journey.colors.contrast import can_measure
 from journey.colors.review import ColourReview, review
 from journey.llm import LLMError
 from journey.module import (
@@ -27,6 +28,8 @@ from journey.module import (
 )
 
 STUCK = "colours_stuck"
+NEEDS_PILLOW = ("colours measures contrast and makes the colour-vision views with Pillow, "
+                "which is not installed: pip install 'mobile-journeys[fast]'")
 
 
 def findings_of(found: ColourReview, where: str) -> list[Finding]:
@@ -44,6 +47,8 @@ def _judge(tools: Tools, walked: Walked) -> Result:
     early = unfinished(walked)
     if early is not None:
         return early
+    if not can_measure():
+        return not_checked(NEEDS_PILLOW)
     findings: list[Finding] = []
     cost, reviewed, skipped, measured = 0.0, 0, 0, 0
     for key, step in screens(walked):
@@ -72,6 +77,8 @@ def _judge(tools: Tools, walked: Walked) -> Result:
     failing = len({f.where for f in findings if f.severity == SERIOUS})
     summary = (f"{failing} of {reviewed} screens fail" if failing
                else f"{reviewed} screens reviewed, none fail")
+    if halted is not None:
+        summary += "; and the walk could not be finished this way"
     return Result(verdict_of(findings), summary
                   + (f"; {skipped} could not be reviewed" if skipped else "")
                   + cut_short(walked),
@@ -79,6 +86,8 @@ def _judge(tools: Tools, walked: Walked) -> Result:
 
 
 def _judge_shot(tools: Tools, shot: Shot) -> Result:
+    if not can_measure():
+        return not_checked(NEEDS_PILLOW)
     found = review(tools.model(), shot.png, shot.screen.elements if shot.screen else ())
     findings = findings_of(found, shot.name)
     return Result(verdict_of(findings), found.summary, tuple(findings),

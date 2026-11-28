@@ -47,10 +47,16 @@ export function journeysOf(state) {
   return state && state.book ? state.book.journeys.filter(j => j.status !== "removed") : [];
 }
 
-// A stage is running when the newest run is the one shown and the book says so.
+// A stage is running when the book says so and the newest run is the one shown. Research
+// runs before there is any run at all.
 export function isRunning(state) {
-  return !!(state && state.book && state.run && state.run.is_latest
+  return !!(state && state.book && (!state.run || state.run.is_latest)
     && /^(explore|research)$/.test(state.book.phase || ""));
+}
+
+// The list is narrowed when a filter or a search is on: what it finds is then always shown.
+export function narrowed(ui) {
+  return ui.filter !== "all" || !!(ui.query || "").trim();
 }
 
 export function counts(journeys) {

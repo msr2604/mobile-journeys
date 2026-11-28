@@ -26,7 +26,8 @@ classifiers = [
 dependencies = []          # standard library only; `pip install mobile-journeys[fast]` adds speed
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.11"]
+# Pillow is here so the checks that measure pictures (contrast, thumbnails) run in CI
+dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.11", "pillow>=10"]
 # Optional speed: a helper that reads the screen several times faster than plain adb, and
 # Pillow (which it brings) to shrink the model's copy of each screenshot.
 fast = ["uiautomator2>=3"]

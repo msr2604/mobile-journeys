@@ -18,6 +18,13 @@ run one, several or all of them, and adding a module changes nothing else.
 
 `journey modules` prints this list from the code, so it is always current.
 
+Two things worth knowing before reading a result:
+
+- **Touch targets** come in two sizes. Smaller than 24 dp breaks a WCAG rule and is a
+  finding; between 24 and 44 dp is only a hint, a place to look.
+- **`colours` measures pictures with Pillow** (`pip install "mobile-journeys[fast]"`).
+  Without it the module says "not checked" and tells you why; it never guesses.
+
 - **Default** modules judge the plain walk, so they need no walk of their own. They run
   when you name nothing. The screen-reader check among them is the replayed one.
 - `all` adds the modules that need their own walk (`colours:dark`, `layout`, `motion`).
@@ -123,7 +130,9 @@ nothing). The same rule as everywhere in journey: **code measures and compares, 
 perceives.** The model picks an item by ear, or reports what it sees in a picture and how
 serious it is. Code does the rest: it compares the pick with what the walk did, measures
 the contrast, and sets the verdict. A walk that was stopped, ran out of moves or never
-started is "not checked", never a failure: it says nothing about the app.
+started is "not checked", never a failure: it says nothing about the app. That holds for
+every walk, the plain one too, and for a walk under a setting that stopped where the
+plain walk had not got through either.
 
 The accessibility modules name the WCAG 2.2 rules their findings bear on, and the
 scorecard lays every finding against those rules: fails, no problem found, or not checked.

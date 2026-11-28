@@ -17,7 +17,12 @@ What it enforces (the words are in journey.safety.rules):
   of a form that reaches people or the company (report, feedback, review, message...)
 - the words a screen is judged by (its question, whether it is a form) are its plain text:
   headings, questions, messages. The text of things one can pick (a topic chip, a quiz
-  card, a list row) is content: a topic called "Publishing" does not make "Next" publish
+  card, a row one can tap) is content: a topic called "Publishing" does not make "Next"
+  publish. Text is not content merely because the page scrolls: a question on a long
+  page is still the question
+- in a dialog drawn by the system itself, only a way out is pressed (cancel, got it)
+- a yes-button is held to the question above it also when it says a little more than
+  yes ("Yes, continue", "OK!")
 - a tap is judged by the control under the point *and* the control that receives the click,
   so tapping a button's icon or a row's switch is the same as tapping the button or row
 - when the screen's elements cannot be read at all, nothing is tapped: the guard fails
@@ -39,6 +44,7 @@ from journey.screen import Element, Observation
 TOP_EDGE_SHARE = 0.035       # of the screen height: where the system's status bar lives
 SHORT_SWIPE_PX = 30
 TIGHT_WRAP = 4               # a wrapper up to this many times the control's area is part of it
+ROW_SHARE = 0.5              # a row is at least this share of the screen's width
 OPTION_SHARE = 0.5           # a pickable thing smaller than this share of the screen is an option
 QUESTION_ABOVE = 0.40        # a yes-button's question is read from this share of the screen
 QUESTION_BELOW = 0.05        # above it, and a little below
@@ -62,6 +68,7 @@ class Guard:
     def __init__(self, app_package: str, restorable: bool = False) -> None:
         self.app_package = app_package
         self.restorable = restorable
+        self._typed: set[str] = set()        # what this guard let be typed, so far
 
     # ---- what the executor asks ------------------------------------------------------
     def check_tap(self, obs: Observation, x: int, y: int) -> Verdict:
@@ -86,10 +93,14 @@ class Guard:
             return self.check_tap(obs, x1, y1)
         if abs(dx) > abs(dy):
             for el in obs.elements:
-                if (el.in_list and (el.clickable or el.long_clickable)
-                        and el.contains(x1, y1) and not side_by_side(obs, el)):
+                if ((el.clickable or el.long_clickable) and el.contains(x1, y1)
+                        and (el.in_list or stacked(obs, el)) and not side_by_side(obs, el)):
                     return _refuse("a sideways swipe on a list row may delete or archive it")
         return ALLOW
+
+    def check_long_press(self, obs: Observation, x: int, y: int) -> Verdict:
+        """A long press is judged as a tap on the same point."""
+        return self.check_tap(obs, x, y)
 
     def check_type(self, el: Element, text: str, submit: bool) -> Verdict:
         if el.password or "password" in el.resource_id.lower():
@@ -102,9 +113,18 @@ class Guard:
             return _refuse(f"typed text must be 1 to {rules.MAX_TYPED} characters")
         if rules.TYPED_FORBIDDEN_RX.search(text):
             return _refuse("typed text must be plain words: no addresses, links or long numbers")
-        if submit and not rules.SEARCH_FIELD_RX.search(f"{el.label} {el.resource_id} {el.cls}"):
+        if submit and not rules.SEARCH_FIELD_RX.search(self._names_of(el)):
             return _refuse("Enter is only pressed in a search field")
+        self._typed.add(normalise(text))
         return ALLOW
+
+    def _names_of(self, el: Element) -> str:
+        """What says which field this is: its id, its kind and its hint. Not what was
+        typed into it: a field does not become a search field because the agent wrote
+        "find" in it."""
+        own = [t for t in (el.text, el.desc)
+               if t and not any(typed and typed in normalise(t) for typed in self._typed)]
+        return " ".join([*own, el.resource_id, el.cls])
 
     def left_app(self, foreground: str) -> bool:
         """True when another app is in front (a browser, the share sheet, the dialer)."""
@@ -126,6 +146,10 @@ class Guard:
                 f"permission dialog: only deny is allowed, not {el.label!r}")
         if el.package and el.package not in (self.app_package, *rules.SYSTEM_UI):
             return _refuse(f"{el.package} is not the app under test")
+        if el.package in rules.SYSTEM_UI and labels and not any(
+                label in rules.SYSTEM_SAFE for label in labels):
+            return _refuse(f"{shown!r} is in a dialog of the system itself: only a way out "
+                           "of it is pressed")
         for label in labels or [_words_of_id(el.resource_id)]:
             hit = hard_stop(label)
             if hit:
@@ -139,12 +163,12 @@ class Guard:
                 return _refuse(f"{shown!r} shows a price or a paid plan")
             if money and _acts(rules.MONEY_SENSITIVE_RX, label):
                 return _refuse(f"{shown!r} on a screen that shows a price or a paid plan")
-            if rules.CONFIRM_RX.fullmatch(label):
+            if says_yes(label):
                 risk = rules.RISKY_QUESTION_RX.search(question_near(obs, el))
                 if risk:
                     return _refuse(f"{shown!r} would answer yes to a question about "
                                    f"{risk.group(1).lower()!r}: only a no is allowed")
-            if _acts(rules.LOCAL_DATA_RX, label) and not rules.HARMLESS_RX.search(label) \
+            if _acts(rules.LOCAL_DATA_RX, label) and not rules.HARMLESS_RX.fullmatch(label) \
                     and not self.restorable:
                 return _refuse(f"{shown!r} changes the user's data, and this run cannot put "
                                "it back (start from a snapshot to allow it)")
@@ -239,12 +263,40 @@ def plain_text(obs: Observation, elements: list[Element] | None = None,
     In a dialog, text is never skipped for sitting inside something tappable (a dialog's
     own frame may be), so a warning in it is always read."""
     screen = max(1, obs.size[0] * obs.size[1])
+    # "inside something that scrolls" is not "something one can pick": on a long page
+    # everything is inside something that scrolls, the question included
     options = [e for e in obs.elements
-               if (e.clickable or e.long_clickable or e.checkable or e.in_list)
+               if (e.clickable or e.long_clickable or e.checkable)
                and e.area < OPTION_SHARE * screen]
     return [e for e in (obs.elements if elements is None else elements)
-            if not (e.clickable or e.long_clickable or e.checkable or e.in_list)
+            if not (e.clickable or e.long_clickable or e.checkable)
             and not (nested and any(o is not e and o.contains(*e.center) for o in options))]
+
+
+def says_yes(label: str) -> bool:
+    """The button answers yes: one of the yes-words, alone or leading a short label
+    ("Yes, continue", "OK!", "Continue anyway")."""
+    plain = label.strip(" .!…")
+    return bool(rules.CONFIRM_RX.fullmatch(plain)
+                or (is_button(plain) and rules.CONFIRM_START_RX.match(plain)))
+
+
+def stacked(obs: Observation, item: Element) -> bool:
+    """`item` is a wide row with another row right above or below it: a column of rows,
+    whether or not the list says it scrolls (a short list that fits the screen does not)."""
+    left, top, right, bottom = item.bounds
+    width = max(1, right - left)
+    if width < ROW_SHARE * obs.size[0]:
+        return False
+    for other in obs.elements:
+        if other is item or not (other.clickable or other.long_clickable) or other.area <= 0:
+            continue
+        ox1, oy1, ox2, oy2 = other.bounds
+        across = min(right, ox2) - max(left, ox1)
+        down = min(bottom, oy2) - max(top, oy1)
+        if across >= 0.8 * min(width, max(1, ox2 - ox1)) and down <= 0:
+            return True                  # as wide, and wholly above or below
+    return False
 
 
 def side_by_side(obs: Observation, item: Element) -> bool:
@@ -254,7 +306,7 @@ def side_by_side(obs: Observation, item: Element) -> bool:
     _, top, _, bottom = item.bounds
     height = max(1, bottom - top)
     for other in obs.elements:
-        if other is item or not other.in_list or not (other.clickable or other.long_clickable):
+        if other is item or not (other.clickable or other.long_clickable):
             continue
         ox1, oy1, ox2, oy2 = other.bounds
         beside = ox2 <= item.bounds[0] or ox1 >= item.bounds[2]

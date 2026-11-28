@@ -28,7 +28,7 @@ from journey.screenreader import announce, audit
 for stop in announce(screen.elements):
     print(stop.text)                       # "Search, button", "7, button", ...
 for finding in audit(screen).findings:
-    print(finding.kind, finding.detail)    # unlabeled, vague_label, small_target, order_jump
+    print(finding.kind, finding.detail)    # unlabeled, vague_label, small_target, tight_target, order_jump
 ```
 
 ## How it judges

@@ -85,11 +85,11 @@ main.nofeed { grid-template-columns: minmax(0, 1fr); }
 .filters { display: flex; gap: 6px; flex-wrap: wrap; flex: 1; }
 .filter { border: 1px solid var(--line); background: var(--panel); border-radius: 999px;
   padding: 3px 11px; font-size: var(--t-meta); color: var(--muted); }
-.filter[aria-selected=true] { background: var(--ink); color: var(--panel); border-color: var(--ink); }
+.filter[aria-pressed=true] { background: var(--ink); color: var(--panel); border-color: var(--ink); }
 .note { color: var(--muted); font-size: var(--t-meta); margin: 0 0 10px; }
 .group { margin: 16px 0 6px; display: flex; align-items: center; gap: 8px; }
 .group button { background: none; border: 0; padding: 0; display: flex; gap: 8px;
-  align-items: center; }
+  align-items: center; font: inherit; color: inherit; }
 .group .count { color: var(--muted); font-size: var(--t-meta); }
 
 /* one journey: a single line until it is opened. The journeys of a section sit in one
@@ -102,6 +102,11 @@ main.nofeed { grid-template-columns: minmax(0, 1fr); }
 .journey:first-child:last-child { border-radius: 6px; }
 .journey.walking { box-shadow: inset 3px 0 0 var(--accent); }
 .journey.absent { opacity: .6; }
+/* read by a screen reader, not shown: what the page announces when its state changes */
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+  white-space: nowrap; }
+.problem { margin: 0 0 12px; padding: 8px 12px; border: 1px solid var(--stop);
+  border-radius: 6px; background: var(--panel); grid-column: 1 / -1; }
 .journey > button { width: 100%; background: none; border: 0; text-align: left;
   padding: 10px 14px; display: grid;
   grid-template-columns: minmax(124px, auto) minmax(0, 1fr) auto;   /* names line up */

@@ -9,7 +9,7 @@ from fakes import PNG, FakeLLM, el
 from journey import builder, modules
 from journey.errors import ConfigError
 from journey.llm import Request
-from journey.localization import leftovers, right_to_left, same_as
+from journey.localization import leftovers, maybe_keys, right_to_left, same_as
 from journey.localization import review as review_language
 from journey.module import (
     BLOCKS,
@@ -36,7 +36,7 @@ from journey.module import (
 )
 from journey.safety import Guard
 from journey.safety.known import KnownPresses, identity, known_controls, receiver
-from journey.screen import Element, Observation
+from journey.screen import Element, Observation, kind_of
 
 APP = "com.example"
 
@@ -84,11 +84,24 @@ def test_a_walk_that_never_got_to_an_end_says_nothing_about_the_app() -> None:
     assert early is not None
     assert early.verdict == UNKNOWN
     assert unfinished(walked("blocked")) is None
-    assert unfinished(walked("proposed", walk=PLAIN)) is None    # the plain walk is given as is
-    halted = stuck(walked("blocked"), "dark_stuck")
+    never = unfinished(walked("proposed", walk=PLAIN))       # the plain walk too: never walked
+    assert never is not None
+    assert never.verdict == UNKNOWN
+    assert unfinished(walked("blocked", walk=PLAIN)) is None     # the app stopped it: judged
+
+    # a setting is to blame only where the plain walk of the same journey got through
+    def under(ended: str, stopped_by: str = "other", plain: str = "completed") -> Walked:
+        return Walked("a", "A", ended=ended, stopped_by=stopped_by, walk="dark",
+                      reference=Walked("a", "A", ended=plain) if plain else None)
+
+    halted = stuck(under("blocked"), "dark_stuck")
     assert halted is not None
     assert (halted.kind, halted.severity) == ("dark_stuck", BLOCKS)
-    assert stuck(walked("completed"), "x") is None
+    assert stuck(under("completed"), "x") is None
+    assert stuck(under("blocked", plain="blocked"), "x") is None    # blocked without it too
+    assert stuck(under("blocked", plain=""), "x") is None           # nothing to compare with
+    for reason in ("guard", "sign_in", "payment", "publishing", "missing_data"):
+        assert stuck(under("blocked", reason), "x") is None, reason  # not about the setting
     assert stuck(walked("blocked", walk=PLAIN), "x") is None     # the plain walk blocked: not ours
 
 
@@ -178,13 +191,27 @@ def test_a_shot_only_module_is_refused_by_the_builder_not_run_blind() -> None:
 
 
 # ---- localization ---------------------------------------------------------------------------
-def test_placeholders_and_keys_shown_raw_are_found_by_code() -> None:
-    found = leftovers(["Bonjour %1$s", "settings_title", "{count} articles", "home.header.title",
-                       "Rechercher", "100%", "a_b", "Prix : 3,99 €", "@string/app_name"])
-    assert found == [("placeholder", "Bonjour %1$s"), ("raw_key", "settings_title"),
-                     ("placeholder", "{count} articles"), ("raw_key", "home.header.title"),
-                     ("raw_key", "a_b"), ("placeholder", "@string/app_name")]
+def test_a_placeholder_is_certain_and_a_key_is_only_a_place_to_look() -> None:
+    texts = ["Bonjour %1$s", "settings_title", "{count} articles", "home.header.title",
+             "Rechercher", "100%", "Prix : 3,99 €", "@string/app_name", "en.wikipedia.org",
+             "john_doe"]
+    assert leftovers(texts) == [("placeholder", "Bonjour %1$s"),
+                                ("placeholder", "{count} articles"),
+                                ("placeholder", "@string/app_name")]
     assert leftovers(["100% sûr", "50 % de réduction", "user@example.org"]) == []
+    # a web address and a user name are shaped like a key: only someone looking can tell
+    assert maybe_keys(texts) == ["settings_title", "home.header.title", "en.wikipedia.org",
+                                 "john_doe"]
+    seen: list[Request] = []
+    obs = screen(el(0, "en.wikipedia.org"), el(1, "settings_title"))
+    found = review_language(quiet(seen), PNG, "fr", obs)
+    assert found.verdict == PASSES                           # the model reported neither
+    assert found.raw == []
+    assert "raw_key only if it is one" in seen[0].prompt
+    assert "- en.wikipedia.org" in seen[0].prompt
+    said = [{"kind": "raw_key", "words": "settings_title", "where": "the title",
+             "what": "the name of the text is shown", "severity": "serious"}]
+    assert review_language(quiet(findings=said), PNG, "fr", obs).verdict == FAILS
 
 
 def test_texts_that_did_not_change_are_places_to_look() -> None:
@@ -235,9 +262,12 @@ def test_the_localization_module_judges_a_walk_in_a_language_or_one_shot() -> No
     assert no_language.verdict == UNKNOWN
     assert "which language" in no_language.summary
     stopped = module.judge(Tools(quiet()), Walked(
-        "a", "A", ended="blocked", walk="language=fr", options={"language": "fr"},
-        outcome="nothing could be pressed", steps=walked.steps))
+        "a", "A", ended="blocked", stopped_by="other", walk="language=fr",
+        options={"language": "fr"}, outcome="nothing could be pressed", steps=walked.steps,
+        reference=plain))
     assert "language_stuck" in [f.kind for f in stopped.findings]
+    assert stopped.verdict == FAILS
+    assert "could not be finished this way" in stopped.summary   # the summary says so too
     shot = module.judge_shot(Tools(quiet()), Shot(PNG, options={"language": "de"}))
     assert (shot.verdict, shot.facts["language"]) == (PASSES, "de")
     assert module.judge_shot(Tools(quiet()), Shot(PNG)).verdict == UNKNOWN
@@ -264,8 +294,8 @@ def french_home() -> Observation:
 
 def test_in_another_language_only_controls_the_plain_walk_pressed_are_pressed() -> None:
     obs = french_home()
-    known = frozenset({f"{APP}:id/search", f"{APP}:id/search_field"})
-    guard = KnownPresses(APP, known)
+    guard = KnownPresses(APP, tapped=frozenset({f"{APP}:id/search", f"{APP}:id/field"}),
+                         typed=frozenset({f"{APP}:id/search_field"}))
     ordinary = Guard(APP)
 
     def tap(g: Guard, index: int) -> bool:
@@ -279,7 +309,15 @@ def test_in_another_language_only_controls_the_plain_walk_pressed_are_pressed() 
     refused = guard.check_tap(obs, *obs.elements[1].center)
     assert "only controls that the plain walk already pressed" in refused.reason
     assert guard.check_type(obs.elements[5], "moon", False).ok
-    assert not guard.check_type(obs.elements[4], "moon", False).ok       # a field never typed in
+    assert tap(guard, 5)                                     # typing starts with a tap on it
+    # a field the plain walk only tapped is not typed into; a control it only tapped is
+    # not long-pressed
+    assert tap(guard, 4)
+    assert not guard.check_type(obs.elements[4], "moon", False).ok
+    assert not guard.check_long_press(obs, *obs.elements[0].center).ok
+    held = KnownPresses(APP, frozenset(), held=frozenset({f"{APP}:id/search"}))
+    assert held.check_long_press(obs, *obs.elements[0].center).ok
+    assert not held.check_tap(obs, *obs.elements[0].center).ok
     assert not KnownPresses(APP, frozenset()).check_tap(obs, *obs.elements[0].center).ok
 
 
@@ -332,10 +370,12 @@ def test_a_control_with_no_id_is_known_by_where_it_sits_not_by_its_words() -> No
     def at(obs: Observation, index: int) -> str:
         return identity(obs, *obs.elements[index].center)
 
-    assert at(plain, 1) == f"{APP}:id/results>View>row"      # a row of that list
+    kind = kind_of(plain.elements)
+    assert at(plain, 1) == f"{kind}|{APP}:id/results>View>row"   # a row of that list, there
     assert at(plain, 1) == at(french, 2)                     # any row of it, whatever it says
     assert at(plain, 3) == f"{APP}:id/toc_text@"             # a control around a text with an id
-    assert (at(plain, 6), at(plain, 7)) == (f"{APP}:id/bar>Button>0", f"{APP}:id/bar>Button>1")
+    assert (at(plain, 6), at(plain, 7)) == (f"{kind}|{APP}:id/bar>Button>0",
+                                            f"{kind}|{APP}:id/bar>Button>1")
     assert at(french, 8) == ""                               # sits in nothing with an id
     known = known_controls([(plain, 1), (plain, 3), (plain, 6)])
     guard = KnownPresses(APP, known)
@@ -352,14 +392,128 @@ def test_a_walk_the_guard_stopped_is_not_held_against_the_app() -> None:
     def walked(stopped_by: str, ended: str = "blocked") -> Walked:
         return Walked("a", "A", ended=ended, stopped_by=stopped_by, walk="language=fr",
                       options={"language": "fr"}, outcome="could not open the result",
-                      steps=(step(screen(el(0, "Rechercher", resource_id="a:id/s"))),))
+                      steps=(step(screen(el(0, "Rechercher", resource_id="a:id/s"))),),
+                      reference=Walked("a", "A", ended="completed"))
 
     assert stuck(walked("guard"), "language_stuck") is None
     assert stuck(walked("other"), "language_stuck") is not None
     assert "safety guard stopped it" in cut_short(walked("guard"))
-    assert "could not go on" in cut_short(walked("other"))
+    assert "it stopped: other" in cut_short(walked("other"))
     assert cut_short(walked("", "completed")) == ""
     result = modules.find("localization").judge(Tools(quiet()), walked("guard"))  # type: ignore[misc]
     assert result.verdict == PASSES                          # the screens it saw are fine
     assert "ended early" in result.summary
     assert result.findings == ()
+
+
+def dialog(question: str, yes: str, no: str = "Cancel") -> Observation:
+    """A dialog as the support library draws it: its buttons carry the system's shared ids
+    and sit in a panel with an id of the app's own."""
+    return screen(
+        el(0, question, clickable=False, resource_id="android:id/message",
+           bounds=(100, 900, 980, 1100)),
+        el(1, "", cls="android.widget.ScrollView", clickable=False,
+           resource_id=f"{APP}:id/buttonPanel", bounds=(100, 1100, 980, 1300)),
+        el(2, no, resource_id="android:id/button2", bounds=(400, 1120, 680, 1280)),
+        el(3, yes, resource_id="android:id/button1", bounds=(700, 1120, 960, 1280)))
+
+
+def test_a_dialogs_buttons_are_never_matched_in_another_language() -> None:
+    """Every dialog's yes-button has the same shared id, in the same panel: having pressed
+    OK on a harmless one must not allow "Oui" on another."""
+    plain = dialog("Discard this draft?", "OK")
+    assert identity(plain, *plain.elements[3].center) == ""
+    assert known_controls([(plain, 3)]) == frozenset()
+    guard = KnownPresses(APP, known_controls([(plain, 3)]))
+    french = dialog("Publier vos modifications ?", "Oui", "Annuler")
+    assert not guard.check_tap(french, *french.elements[3].center).ok
+    assert not guard.check_tap(french, *french.elements[2].center).ok
+
+
+def test_a_control_with_no_id_is_known_on_its_own_kind_of_screen_only() -> None:
+    def page(extra_id: str, *labels: str) -> Observation:
+        return screen(
+            el(0, "", cls="android.view.ViewGroup", clickable=False,
+               resource_id=f"{APP}:id/nav_host", bounds=(0, 0, 1080, 2400)),
+            el(1, "", clickable=False, resource_id=extra_id, bounds=(0, 0, 10, 10)),
+            *(el(2 + i, label, cls="android.view.View",
+                 bounds=(0, 300 + 200 * i, 1080, 480 + 200 * i))
+              for i, label in enumerate(labels)))
+
+    home = page(f"{APP}:id/home_marker", "Recherche", "Enregistrés")
+    settings = page(f"{APP}:id/settings_marker", "Thème", "Supprimer toutes les données")
+    guard = KnownPresses(APP, known_controls([(home, 3)]))       # the second plain view, on Home
+    assert guard.check_tap(home, *home.elements[3].center).ok
+    assert not guard.check_tap(settings, *settings.elements[3].center).ok   # not on Settings
+
+
+# ---- what the review found wrong, and must stay right ------------------------------------------
+def test_screens_without_ids_are_not_all_the_same_kind() -> None:
+    """Many apps give their controls no ids. Then where things sit tells screens apart."""
+    login = [el(0, "Email", cls="android.view.View"), el(1, "Sign in", cls="android.view.View")]
+    cart = [el(0, "Shoes", cls="android.view.View"), el(1, "Hat", cls="android.view.View"),
+            el(2, "Pay", cls="android.view.View")]
+    assert kind_of(login) != kind_of(cart)
+    assert kind_of([el(0, "a", clickable=False)]) != kind_of(
+        [el(i, str(i), clickable=False) for i in range(5)])           # by how much text
+    french = [el(0, "E-mail", cls="android.view.View"), el(1, "Connexion", cls="android.view.View")]
+    assert kind_of(login) == kind_of(french)                 # never by the words
+    # with ids, the ids decide, as before: two articles of different length are one kind
+    def article(rows: int) -> list[Element]:
+        return [el(0, "Title", clickable=False, resource_id="a:id/title"),
+                el(1, "Save", resource_id="a:id/save"),
+                *(el(2 + i, f"line {i}", clickable=False) for i in range(rows))]
+    assert kind_of(article(2)) == kind_of(article(9))
+
+
+def test_a_stopped_walk_is_not_judged_by_any_module() -> None:
+    """Stopped by a person or out of moves: "not checked", also for the plain walk."""
+    home = screen(el(0, "Search", focusable=True, resource_id="a:id/search",
+                     bounds=(40, 200, 1040, 400)))
+    stopped = Walked("a", "A", ended="partial", stopped_by="interrupted", outcome="stopped",
+                     steps=(step(home, kind="tap", target=0, action="tap Search"),))
+    for key in ("reader", "keys", "words", "colours"):
+        module = modules.find(key)
+        assert module.judge is not None
+        result = module.judge(Tools(quiet()), stopped)
+        assert result.verdict == UNKNOWN, key
+        assert "did not get to an end" in result.summary
+
+
+def test_a_walk_by_ear_that_something_else_stopped_is_not_a_failure() -> None:
+    by_ear = modules.find("by-ear")
+    assert by_ear.judge is not None
+    plain = Walked("a", "A", ended="completed")
+
+    def ended(stopped_by: str, reference: Walked | None = plain) -> Result:
+        assert by_ear.judge is not None
+        return by_ear.judge(Tools(None), Walked(
+            "a", "A", ended="blocked", stopped_by=stopped_by, walk="by-ear",
+            outcome="could not go on", reference=reference))
+
+    assert ended("other").verdict == FAILS                   # plain got through, by ear did not
+    assert ended("guard").verdict == UNKNOWN                 # journey's own guard stopped it
+    assert ended("sign_in").verdict == UNKNOWN               # it needs an account either way
+    assert ended("other", reference=None).verdict == UNKNOWN # nothing to compare with
+
+
+def test_words_with_no_words_to_read_are_not_called_plain() -> None:
+    words = modules.find("words")
+    assert words.judge is not None
+    assert words.judge_shot is not None
+    blank = screen(el(0, "", clickable=False))
+    walked = Walked("a", "A", ended="completed", steps=(step(blank),))
+    asked = quiet()
+    assert words.judge(Tools(asked), walked).verdict == UNKNOWN
+    assert words.judge_shot(Tools(asked), Shot(PNG, blank)).verdict == UNKNOWN
+    assert asked.requests == []                              # nothing was sent to a model
+
+
+def test_all_can_stand_beside_the_modules_that_must_be_named() -> None:
+    keys = [p.key for p in modules.picks("all,by-ear,localization:fr")]
+    assert keys[-2:] == ["by-ear", "localization:fr"]
+    assert keys[:2] == ["reader", "keys"]
+    assert modules.picks("reader,all")[0].key == "reader"
+    for bad in ("localization: fr", "localization:language=fr", "localization:fr;x"):
+        with pytest.raises(ConfigError, match="is not a value"):
+            modules.picks(bad)

@@ -12,6 +12,8 @@ class Scope(StrEnum):
     UNLINKED = "unlinked"      # the code shows no way in from the app's start
     SAFETY = "safety"          # opens only after a step the guard never takes (paying,
                                # donating, publishing): no walk can reach it
+    UNSEEN = "unseen"          # a Compose destination: Android does not say which one is
+                               # showing, so a walk that reaches it cannot be counted
 
 
 @dataclass(slots=True)
@@ -46,9 +48,6 @@ class SourceMap:
     paths: list[SourcePath]
     notes: list[str] = field(default_factory=list)
 
-    def in_scope_screens(self) -> list[SourceScreen]:
-        return [s for s in self.screens if s.scope is Scope.IN]
-
     def in_scope_paths(self) -> list[SourcePath]:
         return [p for p in self.paths if p.scope is Scope.IN]
 
@@ -59,7 +58,8 @@ class SourceMap:
         return {"screens": len(self.screens), "paths": len(self.paths),
                 "screens_in_scope": by_scope["in"], "paths_in_scope": len(self.in_scope_paths()),
                 "screens_sign_in": by_scope["sign_in"], "screens_internal": by_scope["internal"],
-                "screens_unlinked": by_scope["unlinked"], "screens_safety": by_scope["safety"]}
+                "screens_unlinked": by_scope["unlinked"], "screens_safety": by_scope["safety"],
+                "screens_unseen": by_scope["unseen"]}
 
     def to_dict(self) -> dict[str, Any]:
         return {"schema": 1, "summary": self.summary(), **asdict(self)}

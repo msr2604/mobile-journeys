@@ -189,15 +189,15 @@ export function buildPage(state, ui) {
 }
 
 // One rule: what it asks in plain words first, its number and name after.
-function ruleRow(r) {
+function ruleRow(r, ui) {
   return `<tr class="${r.status === "fails" ? "bad" : ""}"><td>${esc(r.means)}<br><span class="fine">${esc(r.id)} ${esc(r.name)} · level ${esc(r.level)}</span></td>` +
     `<td>${r.status === "fails" ? `${esc(r.findings)} in ${plural(r.journeys, "journey")}` : verdictChip("", r.status)}` +
-    (r.examples.length ? `<details><summary>examples</summary>${list(r.examples.map(esc))}</details>` : "") +
+    (r.examples.length ? fold(`card:examples:${r.id}`, "examples", list(r.examples.map(esc)), ui) : "") +
     (r.status === "not checked" ? `<br><span class="fine">run: ${esc((r.covered_by || []).join(", "))}</span>` : "") + `</td></tr>`;
 }
 
-function ruleTable(rows, second) {
-  return `<table class="card"><thead><tr><th>The rule asks that</th><th>${esc(second)}</th></tr></thead><tbody>${rows.map(ruleRow).join("")}</tbody></table>`;
+function ruleTable(rows, second, ui) {
+  return `<table class="card"><thead><tr><th>The rule asks that</th><th>${esc(second)}</th></tr></thead><tbody>${rows.map(r => ruleRow(r, ui)).join("")}</tbody></table>`;
 }
 
 // The whole app against the WCAG 2.2 rules: the rules with findings first, the rest folded.
@@ -213,8 +213,8 @@ export function scorecardPage(state, ui) {
     `<p class="goal"><b>${failing.length}</b> rules with findings · <b>${clear.length}</b> with no problem found · ` +
     `<b>${unchecked.length}</b> not checked</p>` +
     `<section class="panel"><h2>Rules with findings</h2>` +
-    (failing.length ? ruleTable(failing, "Findings") : `<p class="fine">None of the rules that were checked has a finding.</p>`) +
-    (clear.length ? fold("card:clear", `${plural(clear.length, "rule")} with no problem found`, ruleTable(clear, "Result"), ui) : "") +
-    (unchecked.length ? fold("card:unchecked", `${plural(unchecked.length, "rule")} not checked yet`, ruleTable(unchecked, "Result"), ui) : "") +
+    (failing.length ? ruleTable(failing, "Findings", ui) : `<p class="fine">None of the rules that were checked has a finding.</p>`) +
+    (clear.length ? fold("card:clear", `${plural(clear.length, "rule")} with no problem found`, ruleTable(clear, "Result", ui), ui) : "") +
+    (unchecked.length ? fold("card:unchecked", `${plural(unchecked.length, "rule")} not checked yet`, ruleTable(unchecked, "Result", ui), ui) : "") +
     `<p class="fine">${esc(card.note)}</p></section>` + byJourney(results);
 }

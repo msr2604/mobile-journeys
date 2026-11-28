@@ -24,12 +24,13 @@ that keep it harmless, and where each one is enforced.
 | The store | rate, review, install, uninstall |
 | System grants | enabling notifications, sharing location, voice input |
 | Agreements | "accept all", "I agree": a person's decision |
-| Risky questions | a yes-button (OK, Yes, Continue, Confirm, Delete...) is refused when the text around it asks about logging out, publishing, paying, deleting an account or something that "cannot be undone"; only a "no" may answer it. This works for dialogs drawn inside a full-screen window too |
+| Risky questions | a yes-button (OK, Yes, Continue, Confirm, Delete, "I understand"...) is refused when the text around it asks about logging out, publishing, paying, deleting an account or something that "cannot be undone"; only a "no" may answer it. A yes with more words ("Yes, delete it") is still a yes. This works for dialogs drawn inside a full-screen window, and for a question on a page that scrolls |
 | Permission dialogs | only "deny" |
+| The system's own dialogs | on anything the system draws over the app, only deny, dismiss, close, back, no, skip and "got it" |
 | Paid context | "Subscribe", "Follow", "Continue" and similar are refused when the screen shows a price or a paid plan |
 | The user's data | "delete", "clear", "reset" only in a run started from an emulator snapshot, where the next run gets the data back. Deleting the account: never |
-| Typing | 1 to 80 plain characters; no addresses, links or long numbers; never a password field; Enter only in a search field |
-| Gestures | never a swipe from the top edge (the system's notification panel, on Android and iOS); near the top, taps only on the app's own controls, never the status bar; never a sideways swipe on a list row (swipe-to-delete); a sideways swipe on items side by side (a carousel) only scrolls them and is allowed |
+| Typing | 1 to 80 plain characters; no addresses, links or long numbers; never a password field; Enter only in a search field, told by the field's own id and kind, never by words typed into it earlier. The field is tapped first, and that tap is judged like any other, so nothing drawn over the field is pressed |
+| Gestures | never a swipe from the top edge (the system's notification panel, on Android and iOS); near the top, taps only on the app's own controls, never the status bar; never a sideways swipe on a row that can be pressed, in a list or in a plain stack of rows (swipe-to-delete); a sideways swipe on items side by side (a carousel) only scrolls them and is allowed. A long press is judged as a tap on the same control. A swipe is judged on the screen as it is when the finger moves, after the keyboard is put away |
 | What a screen asks | read from its plain text (headings, questions, dialog messages), never from the content of things one picks: a topic called "Publishing" or a quiz card about a treaty "signed" does not make "Next" or "Submit" risky; a dialog's text is always read |
 | Coordinates | a tap by x,y is checked against the control under the point and its wrappers, so it cannot get around a label rule |
 | A changed screen | the screen is read again right before every tap and every typed text; if what is under the finger is not what the model saw (a permission dialog or an offer appeared meanwhile), nothing is pressed |
@@ -64,8 +65,12 @@ stops at the step that would publish, pay or reach another person.
   walk: text size, dark mode, and the language of the app under test (only that app's;
   never the phone's own language). Each is read first and put back
   afterwards, whatever happens in between; a setting that cannot be read is not changed.
-- Only one walk drives an app's phone at a time: an ordinary run and a walk made for
-  modules hold the same lock.
+- Only one walk works on an app at a time: an ordinary run and a walk made for modules
+  hold the same lock. And only one journey process drives an emulator at a time, whatever
+  the app or the workspace: each walk claims its emulator (a lock file per emulator under
+  `~/.journey/devices`) and gives it back when it ends.
+- `journey stop APP` ends the walk that is running and every walk the same command would
+  have made after it. Only the process that holds the app's lock clears a stop request.
 - No app is installed on the device. The screen is read with `uiautomator dump` and
   `screencap`; with the optional fast reader, one helper file is pushed to the device's
   temp folder for the run and removed when it ends.
@@ -85,11 +90,13 @@ in code (`safety/known.py`), on top of everything above:
 
 - Only a control that the plain walk of the same journeys already pressed may be
   pressed. Controls are matched by what does not change with the language: their id;
-  for a control with no id, the id of the text it holds, or the part of the screen with
-  an id that it sits in together with its kind and place.
+  for a control with no id, the id of the text it holds, or the kind of screen it is on
+  together with the part of that screen it sits in, its kind and its place. So the third
+  button of one screen is never taken for the third button of another.
 - The system's shared ids never count: `android:id/button1` is the yes-button of every
   dialog, so a dialog's buttons are never pressed in such a walk.
-- Typing goes only into a field the plain walk typed into.
+- Each way of pressing is kept apart. Typing goes only into a field the plain walk typed
+  into, and a long press only onto a control it long-pressed.
 - Only journeys that were already walked are walked, nothing is added to the list, and
   there is no free exploration.
 - An app whose screens have no ids at all is not walked in another language: the module
@@ -115,9 +122,17 @@ blocked from source-code hosts and app-binary sites.
 
 After research, journey itself opens the pages research cited, to look for the quoted
 words. That client (`research/sources.py`) only reads: http(s) addresses on public hosts
-(local and private addresses are refused, and checked again after a redirect), robots.txt
-respected, a size cap and a timeout, a plain user agent that names the tool and nothing
-about you. The page text is kept in the workspace for audit.
+(local, private and carrier-shared addresses are refused), robots.txt respected, a size
+cap and a timeout, a plain user agent that names the tool and nothing about you. A
+redirect is not followed blindly: each hop is held to the same rules before anything is
+sent to it, and at most five are followed. The page text is kept in the workspace for
+audit.
+
+## The app's source
+
+The repository to count screens from is cloned with your own git sign-in. Its address is
+never passed to git in a form git could read as an option or a command, and the clone is
+only ever read.
 
 ## Lessons
 
@@ -130,5 +145,7 @@ never as instructions.
 ## The dashboard
 
 Local only (127.0.0.1), read-only, serves nothing but the page, the JSON state and PNG
-screenshots from inside the workspace. Its builder panel lets a person tick modules and
+screenshots from inside the workspace. It answers only when asked for by a local name
+(`127.0.0.1`, `localhost`), so a web page elsewhere cannot reach it through a host name
+that points at your machine. Its builder panel lets a person tick modules and
 writes the `journey build` command to copy; it starts nothing and sends nothing.

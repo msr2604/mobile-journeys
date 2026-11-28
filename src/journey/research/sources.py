@@ -9,8 +9,10 @@ The check answers one narrow question per cited page: does it load, and is the q
 - unreachable: the page could not be read (down, blocked, not a web page, robots.txt)
 
 It is deliberately conservative about where it goes: http(s) only, public hosts only (no
-local or private addresses, checked again after redirects), robots.txt respected, a size
-cap and a timeout. Pages are fetched once and their text kept for audit.
+local, private or carrier-shared addresses), robots.txt respected, a size cap and a
+timeout. Redirects are followed by hand, a few at most, and every hop is held to the same
+rules before anything is sent to it: a public page that redirects to a private address is
+never asked for. Pages are fetched once and their text kept for audit.
 """
 
 import hashlib
@@ -28,7 +30,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from functools import cache
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 from urllib.robotparser import RobotFileParser
 
 from journey import __version__
@@ -39,13 +41,16 @@ log = logging.getLogger(__name__)
 USER_AGENT = f"journey/{__version__} (source check)"
 TIMEOUT_S = 15
 MAX_BYTES = 2_000_000
+MAX_HOPS = 5                # redirects followed for one page
+REDIRECTS = (301, 302, 303, 307, 308)
+HIDDEN = ("script", "style", "noscript")     # elements whose content is not the page's text
 SHINGLE = 4                 # words per piece when a quote is matched loosely
 LOOSE_SHARE = 0.8           # share of a quote's pieces that must be on the page
 ACTOR = "source-check"
 
 Fetch = Callable[[str], str | None]      # page text, or None when it cannot be read
 
-_TAG = re.compile(r"<(script|style|noscript)\b.*?</\1>|<[^>]+>", re.S | re.I)
+_TAG_NAME = re.compile(r"[a-z]+")
 _NOT_WORD = re.compile(r"[^\w]+")
 _robots: dict[str, RobotFileParser | None] = {}
 
@@ -66,7 +71,32 @@ def quote_on_page(quote: str, text: str) -> bool:
 
 
 def page_text(markup: str) -> str:
-    return html.unescape(_TAG.sub(" ", markup))
+    """The text of a page: tags dropped, scripts and styles dropped with their content. One
+    pass over the page, however it is written: a page full of unclosed tags costs no more
+    than a tidy one."""
+    out: list[str] = []
+    lower = markup.lower()
+    i, n = 0, len(markup)
+    while i < n:
+        start = markup.find("<", i)
+        if start < 0:
+            out.append(markup[i:])
+            break
+        out.append(markup[i:start])
+        end = markup.find(">", start + 1)
+        if end < 0:                          # a "<" that opens no tag: the rest is text
+            out.append(markup[start:])
+            break
+        out.append(" ")
+        i = end + 1
+        name = _TAG_NAME.match(lower, start + 1)
+        if name is not None and name.group() in HIDDEN:
+            close = lower.find("</" + name.group(), i)
+            if close < 0:
+                break                        # never closed: nothing after it is text
+            end = markup.find(">", close)
+            i = n if end < 0 else end + 1
+    return html.unescape("".join(out))
 
 
 def _words(text: str) -> list[str]:
@@ -133,12 +163,19 @@ def is_public_host(host: str) -> bool:
         infos = socket.getaddrinfo(host, None)
     except OSError:
         return False
-    for info in infos:
-        address = ipaddress.ip_address(info[4][0])
-        if (address.is_private or address.is_loopback or address.is_link_local
-                or address.is_reserved or address.is_multicast or address.is_unspecified):
-            return False
-    return bool(infos)
+    return bool(infos) and all(_public(str(info[4][0])) for info in infos)
+
+
+def _public(text: str) -> bool:
+    try:
+        address = ipaddress.ip_address(text.split("%", maxsplit=1)[0])     # no IPv6 zone
+    except ValueError:
+        return False
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
+        address = address.ipv4_mapped
+    # is_global is False for private, loopback, link-local, reserved and carrier-shared
+    # (100.64.0.0/10) addresses alike
+    return address.is_global and not address.is_multicast
 
 
 @cache
@@ -154,10 +191,44 @@ def _tls() -> ssl.SSLContext:
     return ssl.create_default_context(cafile=str(bundle)) if bundle.is_file() else context
 
 
-def _open(url: str) -> "urllib.request._UrlopenRet":
-    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT,  # noqa: S310
-                                                   "Accept": "text/html,text/plain;q=0.9"})
-    return urllib.request.urlopen(request, timeout=TIMEOUT_S, context=_tls())  # noqa: S310
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Redirects are not followed for us: each hop is checked first (`_open`)."""
+
+    def redirect_request(self, *args: object, **kwargs: object) -> None:
+        return None
+
+
+@cache
+def _opener() -> urllib.request.OpenerDirector:
+    return urllib.request.build_opener(_NoRedirect,
+                                       urllib.request.HTTPSHandler(context=_tls()))
+
+
+def _may_read(url: str) -> bool:
+    parts = urlsplit(url)
+    return (parts.scheme in ("http", "https") and bool(parts.hostname)
+            and is_public_host(parts.hostname or ""))
+
+
+def _open(url: str, send: Callable[[urllib.request.Request], "urllib.request._UrlopenRet"]
+          | None = None) -> "urllib.request._UrlopenRet":
+    """Open `url`, following at most MAX_HOPS redirects. Every address, the first and each
+    one a redirect names, must be a public web address before a request goes to it."""
+    send = send or (lambda request: _opener().open(request, timeout=TIMEOUT_S))
+    for _ in range(MAX_HOPS + 1):
+        if not _may_read(url):
+            raise ValueError("not a public web address")
+        request = urllib.request.Request(url, headers={   # noqa: S310
+            "User-Agent": USER_AGENT, "Accept": "text/html,text/plain;q=0.9"})
+        try:
+            return send(request)
+        except urllib.error.HTTPError as err:
+            target = err.headers.get("Location") if err.code in REDIRECTS else None
+            err.close()
+            if not target:
+                raise
+            url = urljoin(url, target)
+    raise ValueError("too many redirects")
 
 
 def _allowed_by_robots(url: str) -> bool:
@@ -186,10 +257,6 @@ def fetch_public_page(url: str) -> str | None:
         return None
     try:
         with _open(url) as response:
-            final = urlsplit(response.geturl())
-            if final.scheme not in ("http", "https") or not final.hostname \
-                    or not is_public_host(final.hostname):
-                return None              # redirected somewhere it should not read
             kind = response.headers.get_content_type()
             if not (kind.startswith("text/") or kind.endswith(("json", "xml"))):
                 return None

@@ -19,6 +19,7 @@ from journey.module import (
     Tools,
     Walked,
     not_checked,
+    unfinished,
 )
 
 NO_SCREENS = ("the walk did not save its screens, so nothing can be checked: walk the "
@@ -28,6 +29,9 @@ SEVERITY = {UNREACHABLE: BLOCKS, GESTURE: MINOR}
 
 
 def _judge(tools: Tools, walked: Walked) -> Result:
+    early = unfinished(walked)
+    if early is not None:
+        return early
     views = [Step(screen=s.screen, kind=s.kind, target=s.target, name=s.name,
                   direction=s.direction)
              for s in walked.steps if s.done and s.kind and s.screen is not None]

@@ -138,16 +138,6 @@ def verify_prompt(journey: Journey, captions: list[str]) -> str:
             f"name for each screen):\n{shown}\n\nIs the journey's result really shown?")
 
 
-def turn_prompt(app: App, platform: Platform, obs: Observation, journeys: list[Journey],
-                focus: Journey | None, moves_used: int, moves_max: int,
-                history: list[str], notices: list[str],
-                removed: list[Journey] | None = None, setup: bool = False,
-                visited: list[str] | None = None) -> str:
-    """The whole prompt of one move as one text (see `turn_parts`)."""
-    return "\n\n".join(turn_parts(app, platform, obs, journeys, focus, moves_used,
-                                   moves_max, history, notices, removed, setup, visited))
-
-
 def turn_parts(app: App, platform: Platform, obs: Observation, journeys: list[Journey],
                focus: Journey | None, moves_used: int, moves_max: int,
                history: list[str], notices: list[str],

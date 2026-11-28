@@ -11,7 +11,7 @@ only knows the interfaces.
 
 import json
 import logging
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -129,45 +129,80 @@ def explore(ctx: Context, serial: str = "", snapshot: str = "", rewalk: bool = F
         book = store.open(ctx.app.id, ctx.platform.value)
         if not book.journeys:
             raise ConfigError(f"no journeys yet: run `journey research {ctx.app.id}` first")
-        ctx.clear_stop()
-        if rewalk:
-            book.reset_walks("journey", everything=True)
+        ctx.clear_stop()                 # ours to clear: we hold the app's lock
         package = ctx.app.package(ctx.platform)
-        phone = device or AndroidDevice(serial=serial)
-        snapshot = ctx.snapshot(snapshot)
-        if snapshot:
-            log.info("loading emulator snapshot %s", snapshot)
-            phone.load_snapshot(snapshot)
-        if not phone.installed(package):
-            raise ConfigError(f"{package} is not installed on {phone.serial}")
-        run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
-        record = RunRecord(run_id=run_id, app=ctx.app.id, platform=ctx.platform.value,
-                           model=ctx.settings.model, effort=ctx.settings.explore_effort,
-                           prompt_version=explore_prompts.VERSION, device=phone.serial,
-                           app_version=phone.app_version(package), snapshot=snapshot,
-                       extra={"screen_reader": phone.reader.name,
-                              "model_image_side": ctx.settings.model_image_side})
-        explorer = Explorer(
-            llm=llm or ctx.llm(ctx.settings.explore_effort), device=phone,
-            # the second look at "completed" is one judgement call per journey: full effort
-            verifier=Verifier(llm or ctx.llm()),
-            guard=Guard(package, restorable=bool(snapshot)), book=book,
-            recorder=Recorder(ctx.space.run(run_id)),
-            quiet=QuietWindow(ctx.settings.quiet_seconds),
-            app=ctx.app, platform=ctx.platform, record=record,
-            max_moves_per_journey=ctx.settings.max_moves_per_journey,
-            max_free_moves=ctx.settings.max_free_moves, should_stop=ctx.stop_requested,
-            settle_seconds=ctx.settings.settle_seconds)
+        phone = _phone(serial, device)
         try:
+            snapshot = ctx.snapshot(snapshot)
+            if snapshot:
+                log.info("loading emulator snapshot %s", snapshot)
+                phone.load_snapshot(snapshot)
+            if not phone.installed(package):
+                raise ConfigError(f"{package} is not installed on {phone.serial}")
+            if rewalk:                   # only now: nothing is thrown away for a phone
+                book.reset_walks("journey", everything=True)     # that cannot walk
+            run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+            record = RunRecord(run_id=run_id, app=ctx.app.id, platform=ctx.platform.value,
+                               model=ctx.settings.model, effort=ctx.settings.explore_effort,
+                               prompt_version=explore_prompts.VERSION, device=phone.serial,
+                               app_version=phone.app_version(package), snapshot=snapshot,
+                               extra={"screen_reader": phone.reader.name,
+                                      "model_image_side": ctx.settings.model_image_side})
+            explorer = Explorer(
+                llm=llm or ctx.llm(ctx.settings.explore_effort), device=phone,
+                # the second look at "completed" is one judgement call per journey: full effort
+                verifier=Verifier(llm or ctx.llm()),
+                guard=Guard(package, restorable=bool(snapshot)), book=book,
+                recorder=Recorder(ctx.space.run(run_id)),
+                quiet=QuietWindow(ctx.settings.quiet_seconds),
+                app=ctx.app, platform=ctx.platform, record=record,
+                max_moves_per_journey=ctx.settings.max_moves_per_journey,
+                max_free_moves=ctx.settings.max_free_moves, should_stop=ctx.stop_requested,
+                settle_seconds=ctx.settings.settle_seconds)
             result = explorer.run()
         finally:
-            phone.close()                # stops the screen helper, removes its files
+            phone.close()                # stops the screen helper, gives the emulator back
     finish_run(ctx, run_id)
     try:                                 # best effort: a run is complete without its lessons
         lessons(ctx, run_id)
     except JourneyError as err:
         log.warning("no lessons from this run: %s", err)
     return result
+
+
+def check_phone(ctx: Context, serial: str = "", snapshot: str = "",
+                device: AndroidDevice | None = None) -> None:
+    """Raise ConfigError now if a walk could not start: no emulator, or the app (or the
+    snapshot the walk starts from) is not on it. Asked before anything that costs."""
+    if ctx.platform is not Platform.ANDROID:
+        raise ConfigError("the explorer drives Android today; iOS is counted from source only")
+    phone = device or AndroidDevice(serial=serial)
+    try:
+        named = ctx.snapshot(snapshot)
+        if named:                        # the app is whatever the snapshot holds
+            if named not in phone.snapshots():
+                raise ConfigError(f"{phone.serial} has no snapshot named {named!r}; save "
+                                  f"it with `journey snapshot save {named}`")
+        elif not phone.installed(ctx.app.package(ctx.platform)):
+            raise ConfigError(f"{ctx.app.package(ctx.platform)} is not installed on "
+                              f"{phone.serial}")
+    finally:
+        phone.close()
+
+
+def _phone(serial: str, device: AndroidDevice | None) -> AndroidDevice:
+    """The phone a walk drives. One we open ourselves is claimed for the walk, so no other
+    journey process (for any app, in any workspace) drives the same emulator; a phone
+    handed in is its owner's business."""
+    if device is not None:
+        return device
+    phone = AndroidDevice(serial=serial)
+    try:
+        phone.claim()
+    except JourneyError:
+        phone.close()
+        raise
+    return phone
 
 
 # The phone settings a walk can be made under, by the walk's name. A walk named
@@ -178,6 +213,7 @@ LANGUAGE = "language="
 NO_IDS = ("this app's screens have no ids to tell controls apart by, so a walk in another language "
           "cannot be kept safe (the guard cannot read the words); judge single screenshots "
           "instead: `journey use localization --png FILE --language CODE`")
+STOPPED = "stopped by a person (`journey stop`) before this walk began"
 
 
 def build(ctx: Context, picked: Sequence[modules.Pick], journey_ids: Sequence[str] = (),
@@ -196,9 +232,15 @@ def build(ctx: Context, picked: Sequence[modules.Pick], journey_ids: Sequence[st
     if book is None:
         raise ConfigError(f"no journeys yet: run `journey research {ctx.app.id}` first")
 
+    walks_made = 0
+
     def walker(kind: str, ids: Sequence[str], plain: Mapping[str, Walked]
                ) -> Mapping[str, str]:
-        return walk_for_modules(ctx, kind, ids, plain, serial, llm, device, snapshot)
+        # a stop asked for during one walk of this build also stops the walks after it
+        nonlocal walks_made
+        walks_made += 1
+        return walk_for_modules(ctx, kind, ids, plain, serial, llm, device, snapshot,
+                                first=walks_made == 1)
 
     tools = Tools(llm or ctx.llm(ctx.settings.access_effort))
     return builder.build(ctx.space, book, picked, modules.rules(), tools, journey_ids,
@@ -208,7 +250,7 @@ def build(ctx: Context, picked: Sequence[modules.Pick], journey_ids: Sequence[st
 def walk_for_modules(ctx: Context, kind: str, journey_ids: Sequence[str],
                      plain: Mapping[str, Walked] | None = None, serial: str = "",
                      llm: LLM | None = None, device: AndroidDevice | None = None,
-                     snapshot: str = "") -> dict[str, str]:
+                     snapshot: str = "", first: bool = True) -> dict[str, str]:
     """Walk journeys again, the way `kind` names, and save the walk for modules to judge.
 
     `kind`: "plain"; a phone setting ("large-text", "dark": the phone is set that way for
@@ -224,7 +266,11 @@ def walk_for_modules(ctx: Context, kind: str, journey_ids: Sequence[str],
 
     The walk starts from the emulator snapshot that is set, and runs on a scratch copy of
     the journey list in its own folder, so the real list, its statuses and its runs are
-    not touched. Returns, for each journey that was not walked, why."""
+    not touched. Returns, for each journey that was not walked, why.
+
+    `first`: this is the first walk of the command. An old stop request is cleared for it;
+    for a later walk, a stop request means the person asked during the walk before, and
+    nothing more is walked."""
     if ctx.platform is not Platform.ANDROID:
         raise ConfigError("walks drive Android today; iOS is counted from source only")
     owners = [m for m in modules.ALL if m.walk == kind and (m.view or m.probe)]
@@ -237,20 +283,41 @@ def walk_for_modules(ctx: Context, kind: str, journey_ids: Sequence[str],
         raise ConfigError(f"no journeys yet: run `journey research {ctx.app.id}` first")
     chosen = builder.journeys_of(main, journey_ids)
     plain = plain or {}
-    known = known_controls(
-        (step.screen, step.target) for walked in plain.values() for step in walked.steps
-        if step.done and step.screen is not None and step.kind in PRESSES)
-    if kind.startswith(LANGUAGE) and not known:
+    known = Pressed.by(plain.values())
+    if kind.startswith(LANGUAGE) and not known.tapped:
         return {j["id"]: NO_IDS for j in chosen}
-    ctx.clear_stop()
-    with BookStore(ctx.space) as real:           # one walk at a time on this app's phone:
+    if not first and ctx.stop_requested():
+        return {j["id"]: STOPPED for j in chosen}
+    with BookStore(ctx.space) as real:           # one walk at a time on this app:
         real.open(ctx.app.id, ctx.platform.value)    # an ordinary run holds the same lock
-        _walk(ctx, kind, chosen, main, plain, known, serial, llm, device,
-              ctx.snapshot(snapshot))
+        if first:
+            ctx.clear_stop()                     # only the lock's holder may clear it
+        phone = _phone(serial, device)
+        try:
+            _walk(ctx, kind, chosen, main, plain, known, phone, llm, ctx.snapshot(snapshot))
+        finally:
+            phone.close()
     return {}
 
 
-PRESSES = ("tap", "long_press", "type")
+@dataclass(frozen=True, slots=True)
+class Pressed:
+    """What the plain walks pressed, said without words (journey.safety.known), kept
+    apart by how: a walk in another language may do to a control only what was done."""
+
+    tapped: frozenset[str] = frozenset()
+    typed: frozenset[str] = frozenset()
+    held: frozenset[str] = frozenset()
+
+    @classmethod
+    def by(cls, walks: Iterable[Walked]) -> "Pressed":
+        used: dict[str, list[tuple[Any, int]]] = {"tap": [], "type": [], "long_press": []}
+        for walked in walks:
+            for step in walked.steps:
+                if step.done and step.screen is not None and step.kind in used:
+                    used[step.kind].append((step.screen, step.target))
+        return cls(known_controls(used["tap"]), known_controls(used["type"]),
+                   known_controls(used["long_press"]))
 
 
 def recipes(plain: Mapping[str, Walked]) -> dict[str, Script]:
@@ -270,8 +337,8 @@ def recipes(plain: Mapping[str, Walked]) -> dict[str, Script]:
 
 
 def _walk(ctx: Context, kind: str, chosen: list[dict[str, Any]], main: dict[str, Any],
-          plain: Mapping[str, Walked], known: frozenset[str], serial: str, llm: LLM | None,
-          device: AndroidDevice | None, snapshot: str) -> None:
+          plain: Mapping[str, Walked], known: Pressed, phone: AndroidDevice,
+          llm: LLM | None, snapshot: str) -> None:
     scratch = ctx.space.walk(kind)
     scratch.root.mkdir(parents=True, exist_ok=True)
     reset = {"status": "proposed", "shots": [], "run_id": "", "outcome": "", "check": "",
@@ -280,7 +347,6 @@ def _walk(ctx: Context, kind: str, chosen: list[dict[str, Any]], main: dict[str,
                               "phase": "", "phase_detail": ""})
     scratch.events.unlink(missing_ok=True)
     package = ctx.app.package(ctx.platform)
-    phone = device or AndroidDevice(serial=serial)
     if snapshot:
         log.info("loading emulator snapshot %s", snapshot)
         phone.load_snapshot(snapshot)
@@ -308,7 +374,8 @@ def _walk(ctx: Context, kind: str, chosen: list[dict[str, Any]], main: dict[str,
             llm=llm or ctx.llm(ctx.settings.explore_effort), device=phone,
             verifier=Verifier(llm or ctx.llm()),
             # in another language the guard cannot read the words: only known controls
-            guard=(KnownPresses(package, known, restorable=bool(snapshot))
+            guard=(KnownPresses(package, known.tapped, known.typed, known.held,
+                                restorable=bool(snapshot))
                    if kind.startswith(LANGUAGE) else Guard(package, restorable=bool(snapshot))),
             book=book, recorder=Recorder(scratch.run(run_id)),
             quiet=QuietWindow(ctx.settings.quiet_seconds),
@@ -325,7 +392,6 @@ def _walk(ctx: Context, kind: str, chosen: list[dict[str, Any]], main: dict[str,
             else:
                 explorer.run()
         finally:
-            phone.close()
             if replayer is not None:
                 record.extra["replayed_moves"] = replayer.replayed
                 Recorder(scratch.run(run_id)).save_run(record)

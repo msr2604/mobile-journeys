@@ -56,12 +56,18 @@ def test_controls_with_the_same_name_cannot_be_told_apart() -> None:
 
 
 def test_a_small_target_is_measured_in_points() -> None:
-    # on a 1080-pixel-wide phone a point is about 2.7 pixels: 80 pixels is about 30 points
-    report = audit(screen(el(0, "Close", bounds=(0, 0, 80, 80)),
-                          el(1, "Open", bounds=(0, 200, 400, 400))))
+    # on a 1080-pixel-wide phone a point is about 2.7 pixels: 54 pixels is about 20 points,
+    # 80 pixels about 30
+    report = audit(screen(el(0, "Close", bounds=(0, 0, 54, 54)),
+                          el(1, "Help", bounds=(0, 100, 80, 180)),
+                          el(2, "Open", bounds=(0, 200, 400, 400))))
     small = [f for f in report.findings if f.kind == "small_target"]
+    tight = [f for f in report.findings if f.kind == "tight_target"]
+    # the rule (WCAG 2.5.8) asks for 24 by 24; under 44 is only less than the platforms advise
     assert [f.index for f in small] == [0]
-    assert "30 by 30 points" in small[0].detail
+    assert "20 by 20 points; the rule asks for at least 24 by 24" in small[0].detail
+    assert [f.index for f in tight] == [1]
+    assert "30 by 30 points; the platforms advise at least 44 by 44" in tight[0].detail
     assert audit(screen(el(0, "Close", bounds=(0, 0, 80, 80))), points_per_pixel=1.0).findings == []
 
 
@@ -139,7 +145,7 @@ def test_a_link_inside_a_sentence_and_a_cut_off_row_are_not_small_targets() -> N
         el(2, "[20]", bounds=(1000, 400, 1060, 460)),                        # a reference mark
         el(3, "Next result", bounds=(0, 2396, 1080, 2400)),                  # 1.5 points showing
         el(4, "Close", bounds=(40, 800, 120, 880))))                         # a real small button
-    small = [f.index for f in report.findings if f.kind == "small_target"]
+    small = [f.index for f in report.findings if f.kind in ("small_target", "tight_target")]
     vague = [f.index for f in report.findings if f.kind == "vague_label"]
     assert small == [4]
     assert vague == []                                   # "[20]" is read in its sentence
@@ -193,4 +199,4 @@ def test_a_small_button_at_the_end_of_a_heading_is_still_a_small_target() -> Non
     report = audit(screen(
         el(0, "Recent searches", clickable=False, bounds=(40, 400, 500, 480)),
         el(1, "Clear", bounds=(900, 400, 1040, 480))))               # 52 by 30 points, far away
-    assert [f.index for f in report.findings if f.kind == "small_target"] == [1]
+    assert [f.index for f in report.findings if f.kind == "tight_target"] == [1]

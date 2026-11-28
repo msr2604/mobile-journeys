@@ -31,7 +31,6 @@ from journey.screen import Observation, kind_of
 
 # Every module answers with one of these, so results can be shown and counted alike.
 PASSES, CHECK, FAILS, UNKNOWN = "passes", "check", "fails", "not checked"
-ORDER = {UNKNOWN: -1, PASSES: 0, CHECK: 1, FAILS: 2}
 # How much a finding matters. "blocks" and "serious" fail; "minor" asks for a look;
 # a "hint" is a place to look that nothing is counted against.
 BLOCKS, SERIOUS, MINOR, HINT = "blocks", "serious", "minor", "hint"
@@ -107,7 +106,8 @@ class Walked:
     stopped_by: str = ""                         # interrupted, out_of_moves, guard...
     walk: str = PLAIN                            # the walk this is from: "plain", "dark"...
     options: Mapping[str, str] = field(default_factory=dict)   # e.g. {"language": "fr"}
-    reference: "Walked | None" = None            # the same journey from the plain walk
+    reference: "Walked | None" = None            # the same journey from the plain walk,
+    #                                              when one is saved
 
     @property
     def finished(self) -> bool:
@@ -133,24 +133,34 @@ def screens(walked: Walked, pictures: bool = True) -> list[tuple[str, Step]]:
 
 
 def unfinished(walked: Walked) -> Result | None:
-    """For a module that judges a walk made under a setting: "not checked" when that walk
-    never got to an end (None when it did, or when this is the plain walk)."""
-    if walked.walk == PLAIN or walked.finished:
+    """ "Not checked" for a walk that never got to an end: stopped by a person, out of
+    moves, or never made. Such a walk says nothing about the app, whichever walk it is
+    (None when it did get to an end)."""
+    if walked.finished:
         return None
     return not_checked("the walk did not get to an end ("
-                       + (walked.outcome or walked.stopped_by or "not walked")
+                       + (walked.outcome or walked.stopped_by or walked.ended or "not walked")
                        + "): walk it again")
 
 
 GUARD = "guard"                  # a walk stopped by journey's own safety rules
+# Stops that are about what the journey needs, not about how it was walked: they would
+# stop the plain walk just the same.
+NOT_THE_SETTING = (GUARD, "sign_in", "payment", "publishing", "missing_data", "interrupted",
+                   "out_of_moves")
 
 
 def stuck(walked: Walked, kind: str) -> Finding | None:
-    """The finding for a walk under a setting that the app stopped, where the plain walk
-    got through: the setting itself is what blocked it. A walk that journey's own guard
-    stopped is not one: that says nothing about the app (see `cut_short`)."""
-    if walked.walk == PLAIN or walked.ended in ("completed", "unverified") \
-            or walked.stopped_by == GUARD:
+    """The finding for a walk under a setting that the app stopped where the plain walk
+    got through: then the setting itself is what blocked it.
+
+    That can only be said when the plain walk is known and did get through. A walk that
+    journey's own guard stopped, or that needs an account or money, is not one: that says
+    nothing about the setting (see `cut_short`)."""
+    plain = walked.reference
+    if (walked.walk == PLAIN or walked.ended in ("completed", "unverified")
+            or walked.stopped_by in NOT_THE_SETTING
+            or plain is None or plain.ended not in ("completed", "unverified")):
         return None
     where = walked.steps[-1].name if walked.steps else ""
     return Finding(kind, BLOCKS, where, ("the walk could not be finished this way: "
@@ -163,6 +173,7 @@ def cut_short(walked: Walked) -> str:
     if walked.walk == PLAIN or walked.ended in ("completed", "unverified"):
         return ""
     why = ("journey's safety guard stopped it" if walked.stopped_by == GUARD
+           else f"it stopped: {walked.stopped_by.replace('_', ' ')}" if walked.stopped_by
            else "it could not go on")
     return f"; the walk ended early ({why}), so the screens after that were not seen"
 
@@ -205,7 +216,8 @@ class Module:
     walks: tuple[str, ...] = (PLAIN,)            # the walks it can judge: "colours:dark".
     #                                              A name ending in "=" takes a value:
     #                                              "language=" for "localization:fr"
-    reference: bool = False                      # it wants the plain walk of the same journey too
+    reference: bool = False                      # it needs the plain walk of the same journey
+    #                                              too: one is made if there is none
     uses_model: bool = True
     opt_in: bool = False                         # runs only when named: never by default,
     #                                              never as part of "all"

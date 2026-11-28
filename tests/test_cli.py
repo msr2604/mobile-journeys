@@ -131,3 +131,66 @@ def test_every_command_the_parser_knows_has_a_handler() -> None:
     subcommands = next(a for a in cli.build_parser()._actions
                        if isinstance(a, argparse._SubParsersAction)).choices
     assert set(subcommands) == set(cli.WORKSPACE_COMMANDS) | set(cli.APP_COMMANDS)
+
+
+# ---- how a command ends ---------------------------------------------------------------------
+@pytest.mark.parametrize(("stopped", "code"), [
+    ("no new journey for 120 s (rule: 120 s)", 0),
+    ("stopped by a person", 0),
+    ("paused: the plan's limit was reached", 3),
+    ("the model or the phone failed 3 times in a row", 1),
+    ("no answer from the model in 3 rounds in a row", 1),
+])
+def test_a_stage_that_did_not_finish_is_not_exit_zero(stopped: str, code: int) -> None:
+    assert cli.exit_code(stopped) == code
+
+
+def test_run_checks_the_phone_before_research_which_costs(
+        monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+        capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.setenv("JOURNEY_HOME", str(tmp_path))
+
+    def no_phone(*args: Any, **kwargs: Any) -> None:
+        raise ConfigError("no emulator is running")
+
+    def never(*args: Any, **kwargs: Any) -> None:
+        raise AssertionError("research ran before the phone was checked")
+
+    monkeypatch.setattr(pipeline, "check_phone", no_phone)
+    monkeypatch.setattr(pipeline, "research", never)
+    assert cli.main(["run", "wikipedia"]) == 2
+    assert "no emulator" in capsys.readouterr().err
+
+
+def test_run_on_ios_researches_and_counts_but_does_not_walk(
+        monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+        capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.setenv("JOURNEY_HOME", str(tmp_path))
+    done = argparse.Namespace(journeys=3, rounds=1, probes=2, stopped="no new journey")
+
+    def never(*args: Any, **kwargs: Any) -> None:
+        raise AssertionError("the walk drives Android only")
+
+    monkeypatch.setattr(pipeline, "research", lambda ctx: done)
+    monkeypatch.setattr(pipeline, "explore", never)
+    monkeypatch.setattr(pipeline, "check_phone", never)
+    assert cli.main(["run", "wikipedia", "--platform", "ios", "--source", str(tmp_path)]) == 0
+    out = capsys.readouterr().out
+    assert "research: 3 journeys" in out
+    assert "walk: skipped" in out
+
+
+def test_a_paused_stage_ends_the_command_with_its_own_code(
+        monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("JOURNEY_HOME", str(tmp_path))
+    paused = argparse.Namespace(journeys=1, rounds=1, probes=1, stopped="paused: plan limit")
+    monkeypatch.setattr(pipeline, "research", lambda ctx: paused)
+    assert cli.main(["research", "wikipedia"]) == 3
+
+
+def test_the_status_hint_names_the_platform_it_is_about(
+        capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path) -> None:
+    monkeypatch.setenv("JOURNEY_HOME", str(tmp_path))
+    assert cli.main(["status", "wikipedia", "--platform", "ios"]) == 0
+    assert "journey research wikipedia --platform ios" in capsys.readouterr().out

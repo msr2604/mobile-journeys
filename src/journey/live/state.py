@@ -58,7 +58,9 @@ def app_state(ws: Workspace, app: App, platform: Platform, run_id: str = "",
         corrected = {e["journey_id"] for e in events
                      if e.get("actor") == "explorer" and e.get("kind") == "updated"}
         for journey in book.get("journeys", []):
-            journey["corrected"] = journey["id"] in corrected
+            # the book remembers a correction for good; the feed only its last events
+            journey["corrected"] = (journey["id"] in corrected
+                                    or bool(journey.get("app_note")))
     return {
         "app": {"id": app.id, "name": app.name, "kind": app.kind, "platform": platform.value,
                 "account": app.account, "first_party": [*app.sites, *STORES]},
@@ -235,6 +237,7 @@ def _show_run(book: dict[str, Any], steps: list[dict[str, Any]], run_id: str) ->
         if journey.get("run_id") == run_id:
             continue                      # its latest walk was in this run: already right
         journey["run_id"] = run_id
+        journey["check"] = journey["stopped_by"] = ""     # those are the latest walk's
         journey["shots"] = [
             {"seq": i, "file": s.get("shot", ""), "thumb": s.get("thumb", ""),
              "screen": s.get("screen", ""), "action": s.get("action", ""), "note": ""}

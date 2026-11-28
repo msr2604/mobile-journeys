@@ -3,8 +3,10 @@
 Two things, both without a model:
 
 - `leftovers(texts)`: text that was never meant to be shown: a format placeholder that
-  was not filled in ("%s", "%1$d", "{0}", "{name}") or the key of a string instead of the
-  string ("settings_title", "home.header.title"). These are certain.
+  was not filled in ("%s", "%1$d", "{0}", "{name}"). These are certain.
+- `maybe_keys(texts)`: texts that look like the key of a string shown instead of the
+  string ("settings_title", "home.header.title"). A web address, a file name or a user
+  name looks the same ("en.wikipedia.org", "john_doe"), so these are places to look.
 - `same_as(texts, reference)`: texts that are word for word what the app shows in its
   first language. Many are innocent (a name, a number, content written by others, a word
   that is the same in both languages), so these are places to look, not findings.
@@ -28,14 +30,14 @@ MAX_SAME = 25
 
 
 def leftovers(texts: list[str]) -> list[tuple[str, str]]:
-    """(kind, the text) for each text that shows a raw placeholder or a string's key."""
-    found: list[tuple[str, str]] = []
-    for text in texts:
-        if KEY.fullmatch(text.strip()):
-            found.append(("raw_key", text))
-        elif PLACEHOLDER.search(text):
-            found.append(("placeholder", text))
-    return found
+    """(kind, the text) for each text that shows a placeholder nobody filled in."""
+    return [("placeholder", text) for text in texts if PLACEHOLDER.search(text)]
+
+
+def maybe_keys(texts: list[str]) -> list[str]:
+    """The texts shaped like a string's key. Shape alone does not tell a key from a web
+    address or a user name: a person or a model has to look."""
+    return [t for t in texts if KEY.fullmatch(t.strip()) and not PLACEHOLDER.search(t)][:MAX_SAME]
 
 
 def same_as(texts: list[str], reference: set[str] | frozenset[str]) -> list[str]:

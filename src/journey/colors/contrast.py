@@ -109,7 +109,7 @@ def measure(png: bytes, elements: tuple[Element, ...] | list[Element],
             found.append(TextContrast(e.index, text, 0.0, NORMAL, True, "", _hex(background),
                                       over_picture=True))
             continue
-        ink = _ink(colours, background)
+        ink = _ink(_colours(_letters(box, background)), background)
         value = round(ratio(ink, background), 2)
         if value < HIDDEN:
             found.append(TextContrast(e.index, text, value, NORMAL, True, _hex(ink),
@@ -123,14 +123,30 @@ def measure(png: bytes, elements: tuple[Element, ...] | list[Element],
     return sorted(found, key=lambda c: (c.over_picture or c.hidden, c.ratio))
 
 
+def _letters(box: Any, background: RGB) -> Any:
+    """The part of the box the letters are in. A short word in a row as wide as the screen
+    covers so little of it that "the strongest share of the pixels" would be the letters'
+    soft edges, not their strokes; within the letters' own box it is the strokes."""
+    chops = importlib.import_module("PIL.ImageChops")
+    plain = importlib.import_module("PIL.Image").new("RGB", box.size, background)
+    differs = chops.difference(box, plain).convert("L").point(lambda v: 255 if v > 24 else 0)
+    bounds = differs.getbbox()
+    return box.crop(bounds) if bounds else box
+
+
 def _ink(colours: list[tuple[int, RGB]], background: RGB) -> RGB:
-    """The colour of the letters: the contrast that the strongest `MIN_SHARE` of the box's
-    pixels reach. Letters are drawn with soft edges in many shades, so no single shade
-    covers much; taken together, the strongest of them are the middle of the strokes."""
+    """The colour of the letters: the contrast that the strongest `MIN_SHARE` of the
+    pixels reach, in the letters' own box. Letters are drawn with soft edges in many
+    shades, so no single shade covers much; taken together, the strongest of them are the
+    middle of the strokes.
+
+    Known limit: a text that shares its box with something darker (an icon beside a
+    label) is measured by that. The review hands such boxes to the model as well."""
     total = sum(n for n, _ in colours)
     need = max(3, MIN_SHARE * total)
     seen = 0
-    ranked = sorted(colours[1:], key=lambda item: -ratio(item[1], background))
+    ranked = sorted((item for item in colours if item[1] != background),
+                    key=lambda item: -ratio(item[1], background))
     for count, colour in ranked:
         seen += count
         if seen >= need:

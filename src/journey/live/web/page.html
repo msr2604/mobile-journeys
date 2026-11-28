@@ -15,16 +15,18 @@
   <select id="platform" aria-label="Platform"><option>android</option><option>ios</option></select>
   <select id="run" aria-label="Run"></select>
   <div class="phase"><span class="dot" id="dot"></span><span id="phase">loading…</span></div>
-  <span id="fresh" role="status"></span>
+  <span id="fresh"></span>
+  <span id="announce" class="sr" role="status"></span>
 </header>
 <main>
+  <p class="problem" id="problem" role="alert" hidden></p>
   <section class="top">
     <div class="hero" id="headline" aria-live="polite"></div>
     <dl class="metrics" id="metrics"></dl>
   </section>
   <section class="list" aria-label="User journeys">
     <div class="tools">
-      <div class="filters" id="filters" role="tablist" aria-label="Show"></div>
+      <div class="filters" id="filters" role="group" aria-label="Show"></div>
       <input id="search" type="search" placeholder="Find a journey" aria-label="Find a journey">
     </div>
     <p class="note" id="note"></p>

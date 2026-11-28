@@ -88,16 +88,18 @@ class Executor:
             return Outcome(False, "refused: give an element index or x,y in 0..1000")
         label = el.label if el else _label_at(obs, *point)
         target = el.index if el else _index_at(obs, *point)
-        verdict = self._guard.check_tap(obs, *point)      # what the model saw
+        held = action.type is ActionType.LONG_PRESS
+        check = self._guard.check_long_press if held else self._guard.check_tap
+        verdict = check(obs, *point)                      # what the model saw
         if not verdict.ok:
             return Outcome(False, f"refused by the guard: {verdict.reason}", label, target)
         now = self._device.observe(screenshot=False)      # what is there now
         if not _same_target(obs, now, point):
             return Outcome(False, CHANGED, label, target)
-        verdict = self._guard.check_tap(now, *point)
+        verdict = check(now, *point)
         if not verdict.ok:
             return Outcome(False, f"refused by the guard: {verdict.reason}", label, target)
-        if action.type is ActionType.LONG_PRESS:
+        if held:
             self._device.long_press(*point)
             return Outcome(True, f"long-pressed {label!r}", label, target)
         self._device.tap(*point)
@@ -116,9 +118,13 @@ class Executor:
                 el.cls, el.resource_id, el.bounds) or now.foreground != obs.foreground:
             return Outcome(False, CHANGED, el.label)
         verdict = self._guard.check_type(field, action.text, action.submit)
+        if verdict.ok:
+            # typing starts with a tap on the field, and a tap is a tap: whatever is under
+            # that point now (something drawn over the field) is judged like any other
+            verdict = self._guard.check_tap(now, *field.center)
         if not verdict.ok:
             return Outcome(False, f"refused by the guard: {verdict.reason}", el.label)
-        self._device.tap(*el.center)               # focus the field
+        self._device.tap(*field.center)            # focus the field
         self._device.type_text(action.text)
         if action.submit:
             self._device.press_enter()
@@ -144,6 +150,12 @@ class Executor:
         if self._device.foreground() != obs.foreground:
             return Outcome(False, CHANGED)
         hidden = self._device.hide_keyboard()
+        now = self._device.observe(screenshot=False)      # what is there now, keyboard gone
+        if now.foreground != obs.foreground:
+            return Outcome(False, CHANGED)
+        verdict = self._guard.check_swipe(now, x1, y1, x2, y2)
+        if not verdict.ok:
+            return Outcome(False, f"refused by the guard: {verdict.reason}")
         self._device.swipe(x1, y1, x2, y2)
         return Outcome(True, f"scrolled {direction}" + (" (keyboard closed first)" if hidden
                                                        else ""))

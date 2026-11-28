@@ -15,9 +15,9 @@ counted from source, and every command that walks an app is Android only.
 | `journey apps` | list the apps journey knows: built-in and yours |
 | `journey doctor` | check that this machine is ready |
 | `journey snapshot save NAME` / `journey snapshot list` | save the emulator as it is now, for walks to start from; list its snapshots |
-| `journey run APP [--snapshot NAME] [--rewalk] [--serial ID] [--source FOLDER]` | all three stages, then coverage and the report. Android only |
+| `journey run APP [--snapshot NAME] [--rewalk] [--serial ID] [--source FOLDER]` | all three stages, then coverage and the report. The emulator and the app are checked first, before research spends anything. With `--platform ios`: research and the source count, no walk |
 | `journey research APP` | stage 1: journeys from public information |
-| `journey analyze APP [--platform ios] [--source FOLDER] [--version-tag V]` | stage 2: screens and paths from the source code (cloned, or a folder you name; with `--version-tag`, cloned at the tag for that app version) |
+| `journey analyze APP [--platform ios] [--source FOLDER] [--version-tag V]` | stage 2: screens and paths from the source code (cloned, or a folder you name; with `--version-tag`, at the tag for that app version: a clone that is already there is moved to it, and when no tag matches, that is said) |
 | `journey explore APP [--snapshot NAME] [--rewalk] [--serial ID]` | stage 3: the agent walks the journeys (Android only); `--rewalk` walks every journey again, not only new ones. `--snapshot` names the starting point for this run instead of the one that is set |
 | `journey serve [--port 8787]` | the live dashboard |
 | `journey status APP` / `journey watch APP` | the journey list in the terminal, once or live |
@@ -30,6 +30,16 @@ counted from source, and every command that walks an app is Android only.
 | `journey scorecard APP [--json] [--save FILE]` | the accessibility findings against the WCAG 2.2 rules |
 | `journey reflect APP` | suggest changes to journey itself from the latest run |
 | `journey lessons [accept\|reject\|done ID --note "..."]` | read those suggestions and decide on them |
+
+How a command ends, for scripts:
+
+| Exit code | Meaning |
+|---|---|
+| 0 | it ran its course (or a person stopped it with `journey stop`) |
+| 1 | a stage gave up because the model or the phone kept failing; `journey doctor` found something to fix |
+| 2 | it could not start: a wrong name, a missing emulator or app, a setting |
+| 3 | it paused at the plan's limit: run it again later and it carries on |
+| 130 | interrupted with Ctrl-C |
 
 ## Settings
 

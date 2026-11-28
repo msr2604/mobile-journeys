@@ -85,6 +85,7 @@ class FakePhone:
         self.package = package
         self.current = start
         self.history: list[str] = [start]
+        self.visited: set[str] = {start}     # every screen ever shown; never reset
         self.inputs: list[str] = []
         self.typed: list[str] = []
         self.keyboard = False
@@ -204,3 +205,4 @@ class FakePhone:
         if name != self.current:
             self.current = name
             self.history.append(name)
+            self.visited.add(name)

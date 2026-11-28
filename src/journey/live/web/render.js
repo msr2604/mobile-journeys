@@ -2,7 +2,7 @@
 // except the `now` passed in. Everything that came from a model or a web page goes through
 // `esc`, so a journey name can never become markup.
 import { esc, pct, span, localTime, webAddress, plural } from "./format.js";
-import { STATUS, STOPPED, FILTERS, counts, visible, grouped, summaryLine, evidence, timing, shotUrl, journeysOf } from "./model.js";
+import { STATUS, STOPPED, FILTERS, counts, visible, grouped, summaryLine, evidence, timing, shotUrl, journeysOf, narrowed } from "./model.js";
 
 const FEED_SHOWN = 8;        // changes shown at once; the earlier ones are one click away
 const CHECK_MARK = {found: "quote found", not_found: "quote not on the page",
@@ -119,7 +119,7 @@ export function filterBar(journeys, active) {
   return FILTERS.map(f => {
     const n = journeys.filter(f.keep).length;
     if (!n && f.key !== "all" && f.key !== active) return "";
-    return `<button type="button" class="filter" role="tab" data-filter="${f.key}" aria-selected="${f.key === active}">${esc(f.label)} ${n}</button>`;
+    return `<button type="button" class="filter" data-filter="${f.key}" aria-pressed="${f.key === active}">${esc(f.label)} ${n}</button>`;
   }).join("");
 }
 
@@ -166,7 +166,7 @@ export function journeyRow(state, j, open, embedded) {
   const head = `<button type="button" data-toggle="${esc(j.id)}" aria-expanded="${open}">` +
     statusPill(j.status) +
     `<span class="name">${esc(j.name)}</span>` +
-    `<span class="side">${shots ? plural(shots, "screen") : ""}` +
+    `<span class="side">${absent ? "not walked in this run" : shots ? plural(shots, "screen") : ""}` +
     `<span class="weight" title="importance ${Number(j.importance).toFixed(2)}"><i style="width:${pct(j.importance)}"></i></span>` +
     `<span class="caret" aria-hidden="true">›</span></span>` +
     `<span class="line">${esc(summaryLine(j))}</span></button>`;
@@ -193,12 +193,16 @@ export function journeyList(state, ui, embedded) {
   if (!all.length) return `<div class="empty">No journeys yet.</div>`;
   const shown = visible(all, ui.filter, ui.query);
   if (!shown.length) return `<div class="empty">No journey matches.</div>`;
+  // a filter or a search shows what it found: nothing stays folded away under a section
+  const found = narrowed(ui);
   return grouped(shown).map(section => {
-    const closed = ui.closed.has(section.key);
+    const closed = !found && ui.closed.has(section.key);
     const rows = closed ? "" : section.items.map(j =>
       journeyRow(state, j, ui.open.has(j.id) || j.status === "walking", embedded)).join("");
-    return `<div class="group"><button type="button" data-section="${section.key}" aria-expanded="${!closed}">` +
-      `<h2>${esc(section.title)}</h2><span class="count">${section.items.length}</span></button></div>${rows}`;
+    const title = `${esc(section.title)} <span class="count">${section.items.length}</span>`;
+    return `<h2 class="group">` + (found ? title
+      : `<button type="button" data-section="${section.key}" aria-expanded="${!closed}">${title}</button>`) +
+      `</h2>${rows}`;
   }).join("");
 }
 
@@ -210,7 +214,7 @@ export function feed(state, everyEvent, openGroups) {
       `<div class="ev">${time(e.at)}<span class="k">${esc(e.kind)}</span> ${esc(e.summary)} · ${esc(e.actor)}</div>`).join("");
   } else {
     const rows = (state.feed || []).slice().reverse().map(row => {
-      const key = row.at + row.title;
+      const key = `feed:${row.since || row.at}`;       // the same row while it grows
       const items = (row.items || []).length
         ? `<details data-key="${esc(key)}"${openGroups.has(key) ? " open" : ""}><summary>show them</summary>` +
           `<ul>${row.items.map(i => `<li>${esc(i)}</li>`).join("")}</ul></details>` : "";
@@ -244,7 +248,9 @@ export function runOptions(state) {
   return runs.map((r, i) => {
     const when = r.started_at ? new Date(r.started_at).toLocaleString([], {month: "short",
       day: "numeric", hour: "2-digit", minute: "2-digit"}) : r.run_id;
-    return `<option value="${esc(r.run_id)}"${r.run_id === picked ? " selected" : ""}>` +
+    // the newest run is picked as "the latest", not by name: the page then moves on to
+    // a newer run by itself when one starts
+    return `<option value="${i === 0 ? "" : esc(r.run_id)}"${r.run_id === picked ? " selected" : ""}>` +
       `${i === 0 ? "Latest run" : "Run"} · ${esc(when)} · ${esc(r.moves)} moves</option>`;
   }).join("") || `<option value="">no runs yet</option>`;
 }
@@ -257,6 +263,14 @@ export function phaseWords(book) {
   if (!book) return {label: "No journeys yet", detail: "", why: ""};
   const phase = book.phase || "", done = phase.endsWith("done"), detail = book.phase_detail || "";
   return {label: PHASE[phase] || phase, detail: done ? "" : detail, why: done ? detail : ""};
+}
+
+// What a screen reader is told about the page's state: one short sentence, which changes
+// only when the state does (the visible note counts seconds and must not be read out).
+export function freshnessAnnouncement(f) {
+  if (f.kind === "down") return "The dashboard server is not reachable.";
+  if (f.kind === "live") return f.quiet ? "A stage is running, but nothing has changed for a while." : "A stage is running.";
+  return f.kind === "idle" ? "Nothing is running." : "";
 }
 
 export function freshnessText(f) {

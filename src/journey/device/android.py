@@ -8,13 +8,16 @@ Emulators only by default: journey acts inside an app, and a personal phone is n
 bench. Pass `allow_physical=True` knowingly.
 """
 
+import fcntl
 import os
 import re
 import shutil
 import subprocess
+import tempfile
 import time
 from collections.abc import Callable
 from pathlib import Path
+from typing import IO
 
 from journey.device import uitree
 from journey.device.reader import TreeReader, best_reader
@@ -84,6 +87,12 @@ def escape_input(text: str) -> str:
     return re.sub(r"([\\()<>|;&*~\"'$`!?#\[\]{}])", r"\\\1", text).replace(" ", "%s")
 
 
+# Where a walk says "this emulator is mine": one file per emulator, locked while a walk
+# drives it. In the user's home, not in a workspace, because two workspaces (or two apps in
+# one) share the same emulators.
+CLAIMS = Path.home() / ".journey" / "devices"
+
+
 class AndroidDevice:
     def __init__(self, adb: Adb | None = None, serial: str = "", allow_physical: bool = False,
                  sleep: Callable[[float], None] = time.sleep,
@@ -101,6 +110,31 @@ class AndroidDevice:
         self.reader = reader or best_reader(self._adb, sleep)
         self._last_input: float | None = None
         self._size: tuple[int, int] | None = None
+        self._claim: IO[str] | None = None
+
+    def claim(self) -> None:
+        """Take this emulator for one walk, until `close()`. Raises ConfigError when
+        another journey process is driving it: two walks on one phone press each other's
+        screens. The lock is per emulator, whatever the app or the workspace."""
+        if self._claim is not None:
+            return
+        name = re.sub(r"[^\w.-]+", "_", self.serial) + ".lock"
+        try:
+            CLAIMS.mkdir(parents=True, exist_ok=True)
+            handle = (CLAIMS / name).open("w", encoding="utf-8")
+        except OSError:                  # a home that cannot be written: this user's temp
+            folder = Path(tempfile.gettempdir()) / "journey-devices"
+            folder.mkdir(parents=True, exist_ok=True)
+            handle = (folder / name).open("w", encoding="utf-8")
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            handle.close()
+            raise ConfigError(
+                f"{self.serial} is being driven by another journey process; wait for it, "
+                "stop it with `journey stop`, or name another emulator with --serial"
+            ) from None
+        self._claim = handle
 
     # ---- looking -------------------------------------------------------------------
     def observe(self, screenshot: bool = True) -> Observation:
@@ -120,6 +154,10 @@ class AndroidDevice:
 
     def close(self) -> None:
         self.reader.close()
+        if self._claim is not None:
+            fcntl.flock(self._claim, fcntl.LOCK_UN)
+            self._claim.close()
+            self._claim = None
 
     def foreground(self) -> str:
         out = self._adb.text("shell", "dumpsys window | grep -m1 mCurrentFocus || true",

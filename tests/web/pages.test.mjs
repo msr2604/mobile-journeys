@@ -149,6 +149,9 @@ test("the scorecard shows the rules with findings and folds the rest", () => {
   assert.ok(html.indexOf("keys work") > html.indexOf("card:unchecked"));     // folded, not in the main table
   assert.ok(html.includes("run: keys"));
   assert.match(scorecardPage(s, {...OPEN, open: new Set(["card:unchecked"])}), /data-key="card:unchecked" open/);
+  // a rule's examples are a fold with a name, so it stays open when the page is drawn again
+  assert.match(html, /<details data-key="card:examples:4\.1\.2"><summary>examples<\/summary>/);
+  assert.match(scorecardPage(s, {...OPEN, open: new Set(["card:examples:4.1.2"])}), /data-key="card:examples:4\.1\.2" open/);
   assert.match(scorecardPage(state([], {results: null})), /No module has been run yet/);
 });
 

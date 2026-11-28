@@ -117,7 +117,7 @@ def find_app(key: str, own: Path | None = None) -> App:
             return app
     known = ", ".join(a.id for a in apps)
     raise ConfigError(f"unknown app {key!r}; known apps: {known}. Add your own in apps.toml "
-                      "in the workspace folder (see the README, \"Add your own app\")")
+                      "in the workspace folder (see docs/APPS.md)")
 
 
 def _app(row: dict[str, Any], own: bool, where: str = "catalog.toml") -> App:

@@ -28,8 +28,7 @@ from journey.screen import texts_of
 
 NO_LANGUAGE = ("say which language the screen should be in: a tag like fr, ar or pt-BR "
                "(localization:fr, or --language fr for one screenshot)")
-RAW = {"placeholder": "a placeholder is shown instead of its value",
-       "raw_key": "the key of a text is shown instead of the text"}
+RAW = {"placeholder": "a placeholder is shown instead of its value"}
 
 
 def findings_of(found: LocalizationReview, where: str) -> list[Finding]:
@@ -74,6 +73,8 @@ def _judge(tools: Tools, walked: Walked) -> Result:
     failing = len({f.where for f in findings if f.severity == SERIOUS})
     summary = (f"{failing} of {reviewed} screens have problems in {language}" if failing
                else f"{reviewed} screens reviewed in {language}, none fail")
+    if halted is not None:
+        summary += "; and the walk could not be finished this way"
     return Result(verdict_of(findings), summary
                   + (f"; {skipped} could not be reviewed" if skipped else "")
                   + ("" if reference else "; there was no plain walk to compare with")

@@ -365,3 +365,60 @@ def test_a_runs_cost_is_added_up_only_from_steps_that_recorded_it(ws: Workspace)
     spent = app_state(ws, APP, Platform.ANDROID)["run"]["spent"]
     assert spent == {"tokens_in": 31000, "tokens_out": 900, "cost_usd": 0.11,
                      "costed_moves": 2}
+
+
+def test_an_earlier_run_does_not_show_the_latest_walks_second_look(ws: Workspace) -> None:
+    space = ws.app(APP, Platform.ANDROID)
+    with BookStore(space, clock=FakeClock().now) as store:
+        book = store.open(APP.id, "android")
+        book.set_verdict("search-and-read", True, "the article is on screen", "verifier")
+    old = space.run("run-0")
+    old.shots.mkdir(parents=True)
+    old.steps.write_text(json.dumps(
+        {"seq": 1, "journey_id": "search-and-read", "screen": "Wall", "action": "journey blocked",
+         "shot": "shots/0001.png", "showing": ["Login"], "outcome": "needs an account"}) + "\n")
+    write_json(old.meta, {"run_id": "run-0"})
+    now = app_state(ws, APP, Platform.ANDROID)["book"]["journeys"][0]
+    assert now["check"] == "the article is on screen"
+    then = app_state(ws, APP, Platform.ANDROID, "run-0")["book"]["journeys"][0]
+    assert then["status"] == "blocked"
+    assert then["check"] == ""                           # that was said about another walk
+    assert then["stopped_by"] == ""
+
+
+def test_a_correction_is_remembered_after_it_left_the_feed(ws: Workspace) -> None:
+    space = ws.app(APP, Platform.ANDROID)
+    raw = json.loads(space.book.read_text())
+    raw["journeys"][1]["app_note"] = "the app calls it Appearance"
+    write_json(space.book, raw)
+    space.events.write_text("")                          # long ago: no event is left
+    journeys = app_state(ws, APP, Platform.ANDROID)["book"]["journeys"]
+    assert [j["corrected"] for j in journeys] == [False, True]
+
+
+def test_a_growing_burst_in_the_feed_keeps_when_it_began() -> None:
+    def at(second: int, name: str) -> dict[str, Any]:
+        return {**event("added", name), "at": f"2026-01-01T00:00:0{second}Z"}
+
+    first = digest([at(1, "Search"), at(2, "Save")])
+    more = digest([at(1, "Search"), at(2, "Save"), at(9, "Share")])
+    assert first[0]["since"] == more[0]["since"] == "2026-01-01T00:00:01Z"
+    assert more[0]["at"] == "2026-01-01T00:00:09Z"
+
+
+def test_the_dashboard_answers_only_when_asked_for_by_a_local_name(server: str) -> None:
+    status, body, _ = get_with(f"{server}/api/apps", {"Host": "evil.example:8787"})
+    assert status == 403
+    assert b"127.0.0.1 only" in body
+    port = server.rsplit(":", 1)[1]
+    assert get_with(f"{server}/api/apps", {"Host": f"localhost:{port}"})[0] == 200
+
+
+def test_a_damaged_saved_file_is_said_in_words_not_a_dropped_connection(
+        server: str, ws: Workspace) -> None:
+    space = ws.app(APP, Platform.ANDROID)
+    write_json(space.source, {"app": "wikipedia", "screens": [{"name": "Main"}]})   # half a map
+    status, body, _ = get(f"{server}/api/state?app=wikipedia&platform=android")
+    assert status == 500
+    assert b"A saved file of Wikipedia could not be read" in body
+    assert str(space.root).encode() in body

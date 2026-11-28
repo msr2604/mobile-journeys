@@ -120,11 +120,14 @@ class AnthropicAPILLM:
     def status(self) -> tuple[bool, str]:
         """(ok, why): the SDK is installed and credentials are set. Nothing is sent."""
         try:
-            self._client_or_new()
+            client = self._client_or_new()
         except ConfigError as err:
             return False, str(err)
         except Exception as err:          # the SDK's own "no credentials" error
             return False, f"Anthropic API credentials are missing: {err}"
+        # the SDK builds a client without a key and only fails on the first call
+        if not (getattr(client, "api_key", None) or getattr(client, "auth_token", None)):
+            return False, "Anthropic API credentials are missing: set ANTHROPIC_API_KEY"
         return True, "Anthropic API (billed per call to the key's account)"
 
     # ---- private -------------------------------------------------------------------

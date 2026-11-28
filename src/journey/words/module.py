@@ -15,6 +15,7 @@ from journey.module import (
     Walked,
     not_checked,
     screens,
+    unfinished,
     verdict_of,
 )
 from journey.screen import texts_of
@@ -22,6 +23,8 @@ from journey.words.review import WordsReview, review
 
 NO_SCREENS = ("the walk did not save its screens, so there are no words to read: walk the "
               "journey again")
+NO_WORDS = ("these screens give no words to read (the app draws its text as a picture, or "
+            "does not say it to the system), so nothing was judged")
 
 
 def _result(found: WordsReview, facts: dict[str, object]) -> Result:
@@ -34,10 +37,15 @@ def _result(found: WordsReview, facts: dict[str, object]) -> Result:
 
 
 def _judge(tools: Tools, walked: Walked) -> Result:
+    early = unfinished(walked)
+    if early is not None:
+        return early
     shown = [(step.name, texts_of(step.screen.elements))
              for _, step in screens(walked, pictures=False) if step.screen is not None]
     if not shown:
         return not_checked(NO_SCREENS)
+    if not any(texts for _, texts in shown):
+        return not_checked(NO_WORDS)
     return _result(review(tools.model(), shown), {"screens": len(shown)})
 
 
@@ -45,7 +53,10 @@ def _judge_shot(tools: Tools, shot: Shot) -> Result:
     if shot.screen is None:
         return not_checked("this check reads the screen's words from its elements: give "
                            "them too (--tree)")
-    return _result(review(tools.model(), [(shot.name, texts_of(shot.screen.elements))]), {})
+    texts = texts_of(shot.screen.elements)
+    if not texts:
+        return not_checked(NO_WORDS)
+    return _result(review(tools.model(), [(shot.name, texts)]), {})
 
 
 WORDS = Module(

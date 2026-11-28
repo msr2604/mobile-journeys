@@ -152,8 +152,16 @@ def _dispatch(args: argparse.Namespace) -> int:
         return WORKSPACE_COMMANDS[args.command](settings, workspace, args)
     app = find_app(args.app, workspace.catalog)
     ctx = pipeline.Context(settings, workspace, app, Platform(args.platform))
-    APP_COMMANDS[args.command](ctx, args)
-    return 0
+    return APP_COMMANDS[args.command](ctx, args) or 0
+
+
+def exit_code(stopped: str) -> int:
+    """What a stage's own account of how it ended means for a script: 0 it ran its course
+    (or a person stopped it), 3 it paused at the plan's limit and can be run again later,
+    1 it gave up because the model or the phone kept failing."""
+    if stopped.startswith("paused"):
+        return 3
+    return 1 if "in a row" in stopped else 0
 
 
 # ---- commands about the whole workspace --------------------------------------------
@@ -162,7 +170,7 @@ def _apps(settings: Settings, workspace: Workspace, args: argparse.Namespace) ->
         mine = "  (yours)" if app.own else ""
         print(f"{app.id:16} {app.name:16} {app.framework:22} account: {app.account}{mine}")
     if not workspace.catalog.exists():
-        print(f"\nadd your own apps in {workspace.catalog} (see the README)")
+        print(f"\nadd your own apps in {workspace.catalog} (see docs/APPS.md)")
     return 0
 
 
@@ -180,10 +188,11 @@ def _serve(settings: Settings, workspace: Workspace, args: argparse.Namespace) -
 
 
 # ---- commands about one app ----------------------------------------------------------
-def _research(ctx: pipeline.Context, args: argparse.Namespace) -> None:
+def _research(ctx: pipeline.Context, args: argparse.Namespace) -> int:
     done = pipeline.research(ctx)
     print(f"research: {done.journeys} journeys after {done.rounds} rounds "
           f"({done.probes} probes); {done.stopped}")
+    return exit_code(done.stopped)
 
 
 def _analyze(ctx: pipeline.Context, args: argparse.Namespace) -> None:
@@ -193,9 +202,10 @@ def _analyze(ctx: pipeline.Context, args: argparse.Namespace) -> None:
         print(f"  note: {note}")
 
 
-def _explore(ctx: pipeline.Context, args: argparse.Namespace) -> None:
+def _explore(ctx: pipeline.Context, args: argparse.Namespace) -> int:
     result = pipeline.explore(ctx, args.serial, args.snapshot, args.rewalk)
     print(f"explore: {result.moves} moves; {result.stopped}")
+    return exit_code(result.stopped)
 
 
 def _snapshot(settings: Settings, workspace: Workspace, args: argparse.Namespace) -> int:
@@ -212,15 +222,26 @@ def _snapshot(settings: Settings, workspace: Workspace, args: argparse.Namespace
     return 0
 
 
-def _run(ctx: pipeline.Context, args: argparse.Namespace) -> None:
-    """All three stages, one after the other."""
+def _run(ctx: pipeline.Context, args: argparse.Namespace) -> int:
+    """All three stages, one after the other. On iOS: research and the source count; the
+    walk drives Android only."""
+    walks = ctx.platform is Platform.ANDROID
+    if walks:                            # before research, which is the part that costs
+        pipeline.check_phone(ctx, args.serial, args.snapshot)
     done = pipeline.research(ctx)
     print(f"research: {done.journeys} journeys; {done.stopped}")
     if args.source is None and not ctx.app.repo(ctx.platform):
         print("source: skipped (no repository for this app, so no coverage numbers)")
     else:
         print(_source_line(pipeline.analyze_source(ctx, args.source).summary()))
-    _explore(ctx, args)
+    if exit_code(done.stopped):
+        print("walk: not started, because research did not finish")
+        return exit_code(done.stopped)
+    if not walks:
+        print("walk: skipped (the explorer drives Android today; iOS is counted from "
+              "source only)")
+        return 0
+    return _explore(ctx, args)
 
 
 def _status(ctx: pipeline.Context, args: argparse.Namespace) -> None:
@@ -263,21 +284,25 @@ def _modules(settings: Settings, workspace: Workspace, args: argparse.Namespace)
     return 0
 
 
-def _build(ctx: pipeline.Context, args: argparse.Namespace) -> None:
+def _build(ctx: pipeline.Context, args: argparse.Namespace) -> int:
     names = [n.strip() for n in args.picked.split(",") if n.strip()]
     stages = [n for n in names if n in STAGES]
     rest = ",".join(n for n in names if n not in STAGES)
     # a wrong name fails before any stage; stages alone run no module
     picked = modules.picks(rest) if rest or not stages else []
+    code = 0
     if "research" in stages:
-        _research(ctx, args)
+        code = _research(ctx, args)
     if "source" in stages:
         print(_source_line(pipeline.analyze_source(ctx).summary()))
-    if "walk" in stages:
+    if "walk" in stages and not code:
         result = pipeline.explore(ctx, args.serial, args.snapshot)
         print(f"explore: {result.moves} moves; {result.stopped}")
-    if not picked:
-        return
+        code = exit_code(result.stopped)
+    if code:
+        print("build: stopped here, because a stage before the modules did not finish")
+    if not picked or code:
+        return code
     results = pipeline.build(ctx, picked, tuple(args.journey), args.serial, args.rewalk,
                              walk=not args.no_walk, snapshot=args.snapshot, say=print)
     counts = results["scorecard"]["counts"]
@@ -285,12 +310,13 @@ def _build(ctx: pipeline.Context, args: argparse.Namespace) -> None:
           f"scorecard: {counts['fails']} rules with evidence against them, "
           f"{counts['no problem found']} with no problem found, "
           f"{counts['not checked']} not checked. Saved to {ctx.space.results}")
+    return 0
 
 
 def _scorecard(ctx: pipeline.Context, args: argparse.Namespace) -> None:
     results = builder.read_results(ctx.space)
     if not results.get("journeys"):
-        raise JourneyError(f"no results yet: `journey build {ctx.app.id} --with all` first")
+        raise JourneyError(f"no results yet: `journey build {ctx.app.id}` first")
     card = builder.scorecard(results, modules.rules())
     text = scorecard.markdown(card, f"Accessibility scorecard: {ctx.app.name}")
     if args.save:
@@ -382,6 +408,11 @@ def _fill(ctx: pipeline.Context, path: Path, book: dict[str, Any],
         else:
             print("\nA real journey that is not on the list at all? Name it, or press Enter.")
             while name := ask("  missed: ").strip():
+                if name.lower() in (*NO, *QUIT, *SKIP):
+                    break                    # an answer to the question, not a journey's name
+                if name.lower() in YES:
+                    print("  Type its name, or press Enter.")
+                    continue
                 score.add_missed(path, name)
     except EOFError:
         print()
@@ -451,7 +482,7 @@ def _decide(book: LessonBook, args: argparse.Namespace) -> int:
 WORKSPACE_COMMANDS: dict[str, Callable[[Settings, Workspace, argparse.Namespace], int]] = {
     "apps": _apps, "doctor": _doctor, "serve": _serve, "lessons": _lessons,
     "modules": _modules, "use": _use, "snapshot": _snapshot}
-APP_COMMANDS: dict[str, Callable[[pipeline.Context, argparse.Namespace], None]] = {
+APP_COMMANDS: dict[str, Callable[[pipeline.Context, argparse.Namespace], int | None]] = {
     "research": _research, "analyze": _analyze, "explore": _explore, "run": _run,
     "status": _status, "watch": _watch, "report": _report, "reflect": _reflect,
     "score": _score, "build": _build, "scorecard": _scorecard,
@@ -463,4 +494,6 @@ def _source_line(s: dict[str, int]) -> str:
             f"{s['screens_in_scope']} screens, {s['paths_in_scope']} paths "
             f"({s['screens_sign_in']} screens need sign-in, {s['screens_internal']} internal, "
             f"{s['screens_unlinked']} unlinked, {s.get('screens_safety', 0)} behind a "
-            "safety limit)")
+            "safety limit"
+            + (f", {s['screens_unseen']} Compose screens the referee cannot see"
+               if s.get("screens_unseen") else "") + ")")

@@ -1,6 +1,9 @@
 """Research that can be checked: quotes looked up on the cited page, sightings counted,
 and an estimate of how many journeys were missed."""
 
+import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 from typing import Any
 
@@ -10,7 +13,7 @@ from fakes import FakeClock, FakeLLM
 from journey.book import Book, BookStore, Checked, JourneyOp, Origin
 from journey.catalog import Platform, find_app
 from journey.llm import Request
-from journey.research import Researcher
+from journey.research import Researcher, sources
 from journey.research.estimate import chao1
 from journey.research.lenses import FIRST_ROUND
 from journey.research.sources import (
@@ -90,7 +93,7 @@ def test_every_cited_page_is_opened_once_and_the_verdict_is_recorded(tmp_path: P
     assert saved is not None
     assert [e.checked for e in saved.evidence] == [Checked.FOUND, Checked.NOT_FOUND,
                                                   Checked.UNREACHABLE]
-    assert saved.sources_found == 1
+    assert sum(1 for e in saved.evidence if e.checked is Checked.FOUND) == 1
     assert len(opened) == 3
     assert opened.count("https://help.example/lists") == 1      # two journeys, one fetch
     assert checker.check(book) == 0                              # nothing left to check
@@ -202,3 +205,64 @@ def test_research_records_sightings_checks_sources_and_reports_the_estimate(
     assert result.estimate is not None
     assert result.estimate.found == 2
     assert "found 2 of an estimated 2 journeys" in result.stopped
+
+
+# ---- where the checker may go ---------------------------------------------------------------
+@pytest.mark.parametrize(("address", "public"), [
+    ("93.184.216.34", True), ("2606:2800:220:1::1", True),
+    ("100.64.1.1", False),                 # shared by a carrier: not the public internet
+    ("10.0.0.5", False), ("127.0.0.1", False), ("169.254.169.254", False),
+    ("::ffff:127.0.0.1", False),           # a local address in IPv6 clothing
+    ("224.0.1.1", False), ("fe80::1%en0", False), ("nonsense", False),
+])
+def test_only_addresses_on_the_public_internet_count(address: str, public: bool) -> None:
+    assert sources._public(address) is public
+
+
+def test_a_redirect_to_a_private_address_is_never_asked_for(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sources, "is_public_host", lambda host: host == "example.org")
+    asked: list[str] = []
+
+    def send(request: urllib.request.Request) -> Any:
+        asked.append(request.full_url)
+        raise urllib.error.HTTPError(request.full_url, 302, "Found",
+                                     {"Location": "http://10.0.0.5/admin"}, None)  # type: ignore[arg-type]
+
+    with pytest.raises(ValueError, match="public"):
+        sources._open("https://example.org/page", send)
+    assert asked == ["https://example.org/page"]        # the private address got nothing
+
+
+def test_redirects_are_followed_hop_by_hop_and_not_for_ever(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sources, "is_public_host", lambda host: True)
+    asked: list[str] = []
+
+    def send(request: urllib.request.Request) -> Any:
+        asked.append(request.full_url)
+        if request.full_url.endswith("/old"):
+            raise urllib.error.HTTPError(request.full_url, 301, "Moved",
+                                         {"Location": "/new"}, None)  # type: ignore[arg-type]
+        return "the page"
+
+    assert sources._open("https://example.org/old", send) == "the page"
+    assert asked == ["https://example.org/old", "https://example.org/new"]
+
+    def loop(request: urllib.request.Request) -> Any:
+        raise urllib.error.HTTPError(request.full_url, 302, "Found",
+                                     {"Location": request.full_url + "x"}, None)  # type: ignore[arg-type]
+
+    with pytest.raises(ValueError, match="too many"):
+        sources._open("https://example.org/", loop)
+
+
+def test_page_text_drops_tags_and_scripts_in_one_pass() -> None:
+    page = "<p>Tap <b>Search</b></p><script>var a = '<p>no</p>';</script><style>p{}</style>ok"
+    assert page_text(page).split() == ["Tap", "Search", "ok"]
+    assert page_text("a < b and more") == "a < b and more"       # no tag: all of it is text
+    assert page_text("seen<script>never closed").strip() == "seen"
+    started = time.perf_counter()
+    page_text("<" * 300_000)                 # was quadratic: minutes, not milliseconds
+    page_text("<script " * 50_000)
+    assert time.perf_counter() - started < 2

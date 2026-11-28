@@ -11,6 +11,7 @@ from collections.abc import Callable
 from typing import Any
 
 from journey.module import (
+    MINOR,
     SERIOUS,
     Finding,
     Module,
@@ -45,8 +46,10 @@ def _judge(tools: Tools, walked: Walked) -> Result:
         if found is None:
             continue
         watched += 1
-        findings += [Finding(f["kind"], SERIOUS, step.name, f["detail"])
-                     for f in found.get("findings", [])]
+        # content that will not stop moving is the serious one; a message that went away
+        # by itself is worth a look (was it there long enough?)
+        findings += [Finding(f["kind"], SERIOUS if f["kind"] == "moves" else MINOR, step.name,
+                             f["detail"]) for f in found.get("findings", [])]
     if watched:
         return Result(verdict_of(findings),
                       (f"{len(findings)} findings; " if findings

@@ -99,10 +99,10 @@ def read_results(space: AppSpace) -> dict[str, Any]:
     if not space.results.exists():
         return {}
     try:
-        data: dict[str, Any] = json.loads(space.results.read_text(encoding="utf-8"))
-    except json.JSONDecodeError:
+        data = json.loads(space.results.read_text(encoding="utf-8"))
+    except (OSError, ValueError):                # unreadable or not JSON: start afresh
         return {}
-    return data
+    return data if isinstance(data, dict) and isinstance(data.get("journeys", {}), dict) else {}
 
 
 @contextmanager
@@ -141,15 +141,23 @@ def material(space: AppSpace, walk: str, journey: dict[str, Any]) -> Material | 
     if walk != PLAIN:
         return found
     ordinary = _from_run(space, walk, journey)
-    if ordinary is None or (found is not None and found.usable and found.run > ordinary.run):
+    if ordinary is None:
+        return found
+    # a newer plain walk made for the modules replaces the ordinary run's only when it is a
+    # whole walk: one that was stopped halfway must not stand in for a finished one
+    if found is not None and found.run > ordinary.run and found.usable \
+            and found.walked.finished:
         return found
     return ordinary
 
 
 def _from_run(space: AppSpace, walk: str, journey: dict[str, Any]) -> Material | None:
     """From the ordinary run that walked this journey (the list says which)."""
-    named = space.run(journey["run_id"]) if journey.get("run_id") else None
-    runs = [named] if named is not None and named.root.is_dir() else _runs(space)
+    if journey.get("run_id"):                    # the list says which run walked it:
+        named = space.run(journey["run_id"])     # if that run is gone, no other run's steps
+        runs = [named] if named.root.is_dir() else []    # may borrow its status
+    else:
+        runs = _runs(space)                      # a list from before runs were named
     for run in runs:
         steps = [s for s in read_steps(run) if s.get("journey_id") == journey["id"]]
         if steps:
@@ -295,6 +303,8 @@ def _build(space: AppSpace, journeys: list[dict[str, Any]], picked: Sequence[Pic
     for walk in walks:                           # the plain walk first: others build on it
         missing = [j for j in journeys
                    if rewalk or not _usable(material(space, walk, j))]
+        before = {j["id"]: found.run for j in missing
+                  if (found := material(space, walk, j)) is not None}
         if missing and walker is not None:
             if walk != PLAIN:
                 # a walk that sees a journey another way follows its plain walk, so that
@@ -310,6 +320,15 @@ def _build(space: AppSpace, journeys: list[dict[str, Any]], picked: Sequence[Pic
                 why_not[walk, jid] = why
         for j in journeys:
             have[walk, j["id"]] = material(space, walk, j)
+        if missing and walker is not None:       # a walk that was asked for must be the one
+            for j in missing:                    # that is judged: never an older one in its place
+                found = have[walk, j["id"]]
+                if found is not None and found.run == before.get(j["id"]):
+                    have[walk, j["id"]] = None
+                    why_not.setdefault((walk, j["id"]), "the walk was made again but did not "
+                                                        "reach this journey")
+    for j in journeys:                           # the plain walk, for whoever compares with it
+        have.setdefault((PLAIN, j["id"]), material(space, PLAIN, j))
     results = read_results(space)
     results.setdefault("journeys", {})
     for j in journeys:
@@ -350,7 +369,7 @@ def _judge(p: Picked, found: Material | None, plain: Material | None, tools: Too
             f"this needs a {p.walk} walk of the journey and none is saved: build again "
             "with a phone connected"))
     walked = replace(found.walked, options=p.options,
-                     reference=plain.walked if plain and p.module.reference else None)
+                     reference=plain.walked if plain and p.walk != PLAIN else None)
     if p.module.judge is None:
         return not_checked(f"{p.module.key} judges single screenshots only")
     return p.module.judge(tools, walked)
@@ -380,13 +399,15 @@ def scorecard(results: dict[str, Any], rules: Rules) -> Scorecard:
     ran: set[str] = set()
     for entry in results.get("journeys", {}).values():
         for key, found in entry.get("results", {}).items():
-            if found.get("verdict") == UNKNOWN:
-                continue
+            if not isinstance(found, dict) or found.get("verdict") == UNKNOWN \
+                    or not found.get("module"):
+                continue                         # not judged, or not a result at all
             ran.add(found["module"])
             variant = key.partition(":")[2]
             evidence += [Evidence(kind=f["kind"], check=found["module"],
                                   journey=entry.get("name", ""),
-                                  where=" · ".join(x for x in (variant, f["where"]) if x),
-                                  detail=f["detail"])
-                         for f in found.get("findings", []) if f["severity"] != HINT]
+                                  where=" · ".join(x for x in (variant, f.get("where")) if x),
+                                  detail=f.get("detail", ""))
+                         for f in found.get("findings", [])
+                         if isinstance(f, dict) and f.get("kind") and f.get("severity") != HINT]
     return lay_out(evidence, rules, ran)

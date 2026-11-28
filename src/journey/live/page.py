@@ -48,6 +48,12 @@ def build_page(state: dict[str, Any] | None = None) -> str:
     """The live page, or (with `state`) a frozen report with that state inside it."""
     if state is None:
         return _shell()
-    # "</" must not appear inside a <script>: a journey name could close the tag
-    payload = json.dumps(state, ensure_ascii=False).replace("</", "<\\/")
-    return _shell().replace(_STATE, payload, 1)
+    return _shell().replace(_STATE, script_safe(json.dumps(state, ensure_ascii=False)), 1)
+
+
+def script_safe(payload: str) -> str:
+    """JSON that can sit inside a <script>. A journey name is text from the web: no "<" is
+    left in it (so no "</script>" and no "<!--"), nor the two line separators JavaScript
+    once read as line ends. Each is written as its \\u escape, which JSON reads back."""
+    return (payload.replace("<", "\\u003c").replace("\u2028", "\\u2028")
+            .replace("\u2029", "\\u2029"))

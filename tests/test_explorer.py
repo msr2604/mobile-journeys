@@ -169,7 +169,9 @@ def test_it_looks_around_for_two_quiet_minutes_after_the_list_is_walked(tmp_path
     llm = FakeLLM(answer, clock, seconds=50)
     explorer, _, _ = setup(tmp_path, llm, clock, device, ["Search and read"])
     result = explorer.run()
-    assert len(free_moves) == 3                       # 50 s each: stops once 120 s have passed
+    # 50 s each. The first free move opens Settings, a kind of screen not seen before,
+    # which starts the two quiet minutes again; three more moves find nothing new.
+    assert len(free_moves) == 5
     assert result.stopped.startswith("no new journey or screen for 150 s")
 
 
@@ -595,3 +597,71 @@ def test_each_move_saves_its_screen_and_the_control_that_was_used(tmp_path: Path
     assert saved is not None
     assert next(e for e in saved.elements if e.index == first["target"]).label == tapped.label
     assert (last["kind"], last["target"]) == ("", -1)        # ending a walk uses no control
+
+
+def test_typing_does_not_tap_what_was_drawn_over_the_field() -> None:
+    """Typing starts with a tap on the field. Something over its middle would get that tap."""
+    box = el(0, "", cls="android.widget.EditText", clickable=False, editable=True,
+             resource_id=f"{PACKAGE}:id/search_src_text", bounds=(0, 600, 1080, 1000))
+    plain = FakeScreen("search", [BG, box])
+    covered = FakeScreen("offer", [BG, box, el(1, "Start free trial", bounds=(300, 720, 780, 880))])
+    device = ShiftingPhone(plain, covered)
+    outcome = Executor(device, Guard(PACKAGE), sleep=lambda s: None).run(
+        Action(ActionType.TYPE, element=1, text="moon"), device.observe())
+    assert not outcome.done
+    assert "never pressed" in outcome.detail
+    assert not any(i.startswith("tap") for i in device.inputs)
+    assert device.typed == []
+    clear = ShiftingPhone(plain, plain)
+    done = Executor(clear, Guard(PACKAGE), sleep=lambda s: None).run(
+        Action(ActionType.TYPE, element=1, text="moon"), clear.observe())
+    assert done.done
+    assert clear.typed == ["moon"]
+
+
+def test_a_swipe_is_judged_on_the_screen_as_it_is_when_the_finger_moves() -> None:
+    """The model saw a carousel; by the time it scrolls sideways, rows are there."""
+    carousel = FakeScreen("carousel", [BG, el(0, "One", bounds=(0, 400, 520, 1600)),
+                                       el(1, "Two", bounds=(560, 400, 1080, 1600))])
+    rows = FakeScreen("rows", [BG, el(0, "Moon", bounds=(0, 400, 1080, 1000)),
+                               el(1, "Mars", bounds=(0, 1000, 1080, 1600))])
+    device = ShiftingPhone(carousel, rows)
+    outcome = Executor(device, Guard(PACKAGE), sleep=lambda s: None).run(
+        Action(ActionType.SCROLL, direction="right"), device.observe())
+    assert not outcome.done
+    assert "may delete or archive" in outcome.detail
+    assert not any(i.startswith("swipe") for i in device.inputs)
+    still = ShiftingPhone(carousel, carousel)
+    assert Executor(still, Guard(PACKAGE), sleep=lambda s: None).run(
+        Action(ActionType.SCROLL, direction="right"), still.observe()).done
+
+
+def test_a_refusal_in_one_walk_is_not_blamed_for_the_next_walks_stop(tmp_path: Path) -> None:
+    clock, device = FakeClock(), phone()
+    script = iter([turn(tap(2), screen="Home"),                       # Donate: refused
+                   turn(state="blocked", note="off limits"),
+                   turn(state="blocked", note="nothing to do here")])  # the next journey
+    llm = FakeLLM(lambda request: next(script, turn()), clock, seconds=70)
+    explorer, book, _ = setup(tmp_path, llm, clock, device,
+                              ["Donate to the project", "Change the theme"])
+    explorer.run()
+    assert [j.stopped_by for j in book.journeys] == ["guard", "other"]
+
+
+def test_a_plan_limit_hit_by_the_last_second_look_still_pauses_the_run(tmp_path: Path) -> None:
+    """Nothing is walked after it, so only the end of the run can notice."""
+    clock, device = FakeClock(), phone()
+
+    def answer(request: Request) -> Any:
+        if "check another agent's claim" in request.system:
+            return PlanLimitError("usage limit reached")
+        return turn(state="completed")
+
+    llm = FakeLLM(answer, clock, seconds=10)
+    explorer, book, space = setup(tmp_path, llm, clock, device, ["Search and read"],
+                                  verifier=Verifier(llm), background_checks=True,
+                                  max_free_moves=0)
+    result = explorer.run()
+    assert result.stopped.startswith("paused")
+    assert book.journeys[0].check.startswith("not checked")
+    assert json.loads(space.run("run-1").meta.read_text())["stopped"].startswith("paused")

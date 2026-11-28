@@ -31,7 +31,8 @@ from journey.screen import Element, Observation
 from journey.screenreader.announce import Announcement, announce
 from journey.screenreader.order import jumps
 
-MIN_TARGET = 44              # points: iOS's minimum; Android's guidance is 48
+MIN_TARGET = 24              # points: what WCAG 2.2's 2.5.8 Target Size (Minimum) asks
+GOOD_TARGET = 44             # points: iOS's own minimum; Android's guidance is 48
 SLIVER = 12                  # points: thinner than this, the control is cut off, not small
 PHONE_WIDTH = 400            # points: a typical phone, used when the density is unknown
 # A placeholder a developer left, or a resource name that leaked through. Real words that
@@ -87,12 +88,17 @@ def audit(screen: Observation, points_per_pixel: float | None = None) -> ScreenA
                                     "say what it does"))
         x1, y1, x2, y2 = element.bounds
         width, height = (x2 - x1) * scale, (y2 - y1) * scale
-        small = SLIVER <= min(width, height) < MIN_TARGET
-        if small and not _in_a_sentence(element, screen):
-            findings.append(Finding("small_target", HINDERS, stop.index,
+        size = min(width, height)
+        if SLIVER <= size < GOOD_TARGET and not _in_a_sentence(element, screen):
+            # under 24 breaks the rule; under 44 is merely smaller than the platforms advise
+            kind, need = ("small_target", MIN_TARGET) if size < MIN_TARGET else (
+                "tight_target", GOOD_TARGET)
+            findings.append(Finding(kind, HINDERS, stop.index,
                                     f"\"{stop.label or UNNAMED}\" is about {width:.0f} by "
-                                    f"{height:.0f} points; at least {MIN_TARGET} by "
-                                    f"{MIN_TARGET} is needed to hit it reliably"))
+                                    f"{height:.0f} points; "
+                                    + (f"the rule asks for at least {need} by {need}"
+                                       if kind == "small_target" else
+                                       f"the platforms advise at least {need} by {need}")))
     names = Counter(s.label.lower() for s in stops if s.actionable and s.label)
     for label, count in names.items():
         if count > 1:

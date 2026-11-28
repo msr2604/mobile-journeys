@@ -92,13 +92,33 @@ def screen_from_dict(raw: dict[str, Any], png: bytes = b"") -> Observation:
                        keyboard=bool(raw.get("keyboard", False)))
 
 
+MIN_IDS = 2                  # with fewer distinct ids than this, ids cannot tell screens apart
+GRID = (4, 8)                # where a control sits, coarsely: columns across, rows down
+
+
 def kind_of(elements: list[Element] | tuple[Element, ...]) -> str:
     """A fingerprint of what *kind* of screen this is: which kinds of controls, with which
     ids, ignoring every text. Two articles share one; an article and the settings do not.
     Used to notice a screen not seen before, and to judge each kind of screen once, on any
-    platform, without a model."""
-    parts = sorted({f"{e.cls.rsplit('.', 1)[-1]}|{e.resource_id}" for e in elements
-                    if e.area > 0 and (e.resource_id or e.clickable or e.editable)})
+    platform, without a model.
+
+    Apps built without ids (many Compose, Flutter and React Native screens) would all look
+    alike by that measure. For a screen with fewer than `MIN_IDS` ids the fingerprint
+    also takes in where each control sits, coarsely, and roughly how much text there is.
+    Still no words: the same screen in another language is the same kind."""
+    shown = [e for e in elements if e.area > 0]
+    parts = sorted({f"{e.cls.rsplit('.', 1)[-1]}|{e.resource_id}" for e in shown
+                    if e.resource_id or e.clickable or e.editable})
+    if len({e.resource_id for e in shown if e.resource_id}) < MIN_IDS:
+        right = max((e.bounds[2] for e in shown), default=1) or 1
+        bottom = max((e.bounds[3] for e in shown), default=1) or 1
+        for e in shown:
+            if e.clickable or e.editable or e.checkable:
+                x, y = e.center
+                parts.append(f"{e.cls.rsplit('.', 1)[-1]}@{min(GRID[0] - 1, x * GRID[0] // right)},"
+                             f"{min(GRID[1] - 1, y * GRID[1] // bottom)}")
+        texts = sum(1 for e in shown if e.text.strip() and not e.clickable)
+        parts.append(f"texts~{0 if not texts else 1 if texts <= 3 else 2 if texts <= 10 else 3}")
     return hashlib.sha1("\n".join(parts).encode(), usedforsecurity=False).hexdigest()[:12]
 
 

@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from journey import modules
-from journey.cli import build_parser
+from journey.cli import STAGES, build_parser
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE = ROOT / "src" / "journey"
@@ -70,6 +70,47 @@ def test_every_command_the_documents_name_exists() -> None:
     unknown = {c: page for c, page in named.items() if c not in known | NOT_COMMANDS}
     assert not unknown, f"documents name commands that do not exist: {unknown}"
     assert {"run", "build", "use", "snapshot", "score", "serve"} <= set(named)   # and it looks
+
+
+def commands_shown() -> list[tuple[str, str, str]]:
+    """Every command line the documents show: (page, command, the line without its comment)."""
+    found = []
+    for page in PAGES:
+        for code in CODE.findall(text_of(page)):
+            for line in code.strip("`").splitlines():
+                shown = COMMAND.match(line.strip())
+                if shown:
+                    found.append((page.name, shown.group(1), line.strip().split("  #")[0]))
+    return found
+
+
+def test_every_flag_the_documents_show_belongs_to_its_command() -> None:
+    commands = next(a for a in build_parser()._actions if a.dest == "command").choices
+    checked = 0
+    for page, command, line in commands_shown():
+        if command not in commands:
+            continue
+        known = {flag for action in commands[command]._actions for flag in action.option_strings}
+        for flag in re.findall(r"(?<![\w-])--[a-z][a-z-]*", line):
+            assert flag in known, f"{page}: `{line}` uses {flag}, which `journey {command}` lacks"
+            checked += 1
+    assert checked > 20                                      # and it looks
+
+
+def test_every_pick_the_documents_show_after_with_can_be_picked() -> None:
+    checked = 0
+    made_up = {"crowding"}           # the module docs/WRITING_A_MODULE.md builds as its example
+    for page, command, line in commands_shown():
+        shown = re.search(r"--with[ =]([\w:,.=-]+)", line)
+        if command != "build" or shown is None or page == "CHANGELOG.md":   # history stands
+            continue
+        names = [n for n in shown.group(1).split(",")
+                 if n and n not in STAGES and n not in made_up
+                 and not re.search(r"[A-Z]", n)]                            # CODE, MODULE
+        if names:
+            modules.picks(",".join(names))       # raises on a name that cannot be picked
+            checked += 1
+    assert checked > 5
 
 
 def test_every_module_the_documents_show_can_be_picked() -> None:

@@ -28,7 +28,9 @@ WHO = {"research": "Research", "consolidate": "Tidy-up", "explorer": "Explorer",
 
 
 def digest(events: Iterable[Mapping[str, Any]], limit: int = 30) -> list[dict[str, Any]]:
-    """The newest `limit` rows, oldest first. Each row: at, tone, title, detail, items."""
+    """The newest `limit` rows, oldest first. Each row: at, since, tone, title, detail,
+    items. `since` is when the row began: it stays the same while a burst grows, so a
+    viewer can tell "the same row, longer" from "a new row"."""
     rows: list[dict[str, Any]] = []
     for event in events:
         row = _row(event)
@@ -55,7 +57,8 @@ def _row(event: Mapping[str, Any]) -> dict[str, Any] | None:
     actor = str(event.get("actor", "")).split(":")[0]
     summary = str(event.get("summary", ""))
     data = event.get("data") or {}
-    base = {"at": event.get("at", ""), "detail": "", "items": [], "group": ""}
+    base = {"at": event.get("at", ""), "since": event.get("at", ""), "detail": "",
+            "items": [], "group": ""}
     if kind in VERB and actor in ("research", "consolidate", "journey"):
         # bursts from research and its tidy-up are grouped by who did what
         return {**base, "tone": kind, "title": "", "items": [f"{VERB[kind]}: {summary}"],
