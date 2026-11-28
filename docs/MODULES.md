@@ -106,10 +106,14 @@ read text or focus need it; modules that look at pixels do not.
 
 ![The pick-modules page: every module with a tick box, the command it writes, and each journey against what was run](images/modules-page.png)
 
-Open a journey, then "Full details": its page shows what every module said about it. The
-"pick modules" link opens the builder page: tick the modules you want and the page writes
-the `journey build` command for you to copy. The dashboard is read-only: it shows results
-and writes commands; it never starts a run.
+Open a journey, then "Full details". Its page gives the short answer first: every module's
+verdict in one row, then one sentence per module. The findings are one click away, counted
+by kind in the line that opens them.
+
+The "modules" link opens the page above: the modules in three short groups, by what
+running them takes. Tick the ones you want and the page writes the `journey build` command
+for you to copy. The dashboard is read-only: it shows results and writes commands; it
+never starts a run.
 
 ## How a verdict is reached
 

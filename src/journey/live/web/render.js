@@ -4,6 +4,7 @@
 import { esc, pct, span, localTime, webAddress, plural } from "./format.js";
 import { STATUS, STOPPED, FILTERS, counts, visible, grouped, summaryLine, evidence, timing, shotUrl, journeysOf } from "./model.js";
 
+const FEED_SHOWN = 8;        // changes shown at once; the earlier ones are one click away
 const CHECK_MARK = {found: "quote found", not_found: "quote not on the page",
                     unreachable: "page could not be read"};
 
@@ -19,35 +20,54 @@ const BAR = [["completed", "completed"], ["look", "worth a look"], ["stopped", "
 // The headline: how far the walk is, in one number, with the split underneath.
 export function headline(state) {
   const js = journeysOf(state);
-  if (!state.book) return `<div class="n">No journeys yet</div><div class="l">Run research for ${esc(state.app.name)} to list its user journeys.</div>`;
+  if (!state.book) {
+    return `<div class="n">No journeys yet</div><div class="l">Start by listing what people do in ${esc(state.app.name)}:</div>` +
+      `<div class="l"><code>journey research ${esc(state.app.id)}</code></div>`;
+  }
   const c = counts(js);
   const share = n => (c.inScope ? (100 * n / c.inScope).toFixed(1) : 0);
   return `<div class="n">${c.walked} <small>of ${c.inScope} journeys walked</small></div>` +
     `<div class="bar" role="img" aria-label="${BAR.map(([k, words]) => `${c[k]} ${words}`).join(", ")}">` +
     BAR.filter(([k]) => k !== "todo").map(([k]) => `<i class="${k}" style="width:${share(c[k])}%"></i>`).join("") + `</div>` +
-    `<div class="legend">${BAR.map(([k, words]) => `<span><i class="key ${k}" aria-hidden="true"></i><b>${c[k]}</b> ${words}</span>`).join("")}</div>` +
-    `<div class="legend aside"><span><b>${c.locked}</b> need sign-in, not counted</span><span><b>${c.found}</b> found in the app</span></div>`;
+    `<div class="legend">${BAR.filter(([k]) => c[k]).map(([k, words]) => `<span><i class="key ${k}" aria-hidden="true"></i><b>${c[k]}</b> ${words}</span>`).join("")}</div>` +
+    aside([[c.locked, "need sign-in, not counted"], [c.found, "found in the app"]]);
 }
 
-// What the run's model calls cost, at API list prices. Older runs recorded only tokens.
+// The counts under the bar that say what is left out of it; a zero is not worth a line.
+function aside(pairs) {
+  const shown = pairs.filter(([n]) => n).map(([n, words]) => `<span><b>${n}</b> ${words}</span>`);
+  return shown.length ? `<div class="legend aside">${shown.join("")}</div>` : "";
+}
+
+// What the run's model calls cost: the total and the cost of one move. Older runs
+// recorded only tokens. The tokens and the price basis are in "more numbers".
 export function costRow(run) {
   const sp = run && run.spent;
   if (!sp) return "";
-  const tokens = `${millions(sp.tokens_in)} tokens in · ${millions(sp.tokens_out)} out`;
-  if (sp.cost_usd === null || sp.cost_usd === undefined) {
-    return `<small>not recorded for this run · ${tokens}</small>`;
-  }
-  const per = sp.costed_moves ? ` · $${(sp.cost_usd / sp.costed_moves).toFixed(3)} per move` : "";
+  if (sp.cost_usd === null || sp.cost_usd === undefined) return `<small>not recorded for this run</small>`;
+  const per = sp.costed_moves ? `$${(sp.cost_usd / sp.costed_moves).toFixed(3)} per move` : "";
   const part = sp.costed_moves < run.moves ? ` · from ${sp.costed_moves} of ${run.moves} moves` : "";
-  return `<b>$${sp.cost_usd.toFixed(2)}</b> <small>at API list prices${per}${part} · ${tokens}</small>`;
+  return `<b>$${sp.cost_usd.toFixed(2)}</b> <small>${per}${part}</small>`;
+}
+
+// The numbers most people do not need at a glance: where a move's time goes, the tokens.
+export function moreNumbers(state, now) {
+  const out = [], run = state.run, t = run ? timing(state, now) : null, sp = run && run.spent;
+  if (t && t.split) out.push(`Each move: look ${t.split.look_s} s · model ${t.split.model_s} s · act ${t.split.act_s} s`);
+  if (sp) out.push(`Model: ${millions(sp.tokens_in)} tokens in · ${millions(sp.tokens_out)} out` +
+    (sp.cost_usd === null || sp.cost_usd === undefined ? "" : " · cost at API list prices"));
+  const est = state.estimate;
+  if (est) out.push(`Research: ${est.once} journeys were found by one search only`);
+  return out;
 }
 
 function millions(n) {
   return n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n);
 }
 
-// The supporting numbers, as a quiet list beside the headline.
-export function metrics(state, now) {
+// The supporting numbers, as a quiet list beside the headline: one short line each. What
+// only some readers want sits behind "more numbers". `open`: the folds that are open.
+export function metrics(state, now, open) {
   const rows = [];
   const src = state.source, cov = state.coverage, run = state.run, est = state.estimate;
   if (src) {
@@ -57,7 +77,7 @@ export function metrics(state, now) {
   } else {
     rows.push(["Coverage", `<small>source not analysed: run <code>journey analyze</code></small>`]);
   }
-  if (est) rows.push(["Journeys found", `<b>${est.found} of about ${Math.round(est.estimated)}</b> <small>estimated · ${est.once} found by one search only</small>`]);
+  if (est) rows.push(["Journeys found", `<b>${est.found} of about ${Math.round(est.estimated)}</b> <small>estimated</small>`]);
   if (run) {
     rows.push(["Moves", `<b>${esc(run.moves)}</b> <small>${esc(run.refused)} refused by the guard` +
       (run.missed ? ` · ${esc(run.missed)} did not work` : "") + `</small>`]);
@@ -66,32 +86,39 @@ export function metrics(state, now) {
       const bits = [];
       if (t.perMoveMs) bits.push(`${Math.round(t.perMoveMs / 1000)} s per move`);
       if (t.leftMs) bits.push(`about ${span(t.leftMs)} left`);
-      const split = t.split ? `<small class="sub">each move: look ${t.split.look_s} s · model ${t.split.model_s} s · act ${t.split.act_s} s</small>` : "";
-      rows.push([t.finished ? "Run time" : "Running for", `<b id="elapsed">${span(t.elapsedMs)}</b> <small>${bits.join(" · ")}</small>${split}`]);
+      rows.push([t.finished ? "Run time" : "Running for", `<b id="elapsed">${span(t.elapsedMs)}</b> <small>${bits.join(" · ")}</small>`]);
     }
     const cost = costRow(run);
     if (cost) rows.push(["Model cost", cost]);
   }
   const results = state.results, card = results && results.scorecard;
   if (card) {
-    rows.push(["Modules", `<b>${esc(Object.keys(results.journeys).length)}</b> <small>journeys have results · accessibility: ` +
-      `${esc(card.counts.fails)} WCAG rules with evidence against them, ${esc(card.counts["no problem found"])} with no problem found</small> ` +
-      `<a class="link" href="#build">pick modules</a> <a class="link" href="#scorecard">open the scorecard</a>`]);
-  } else if ((state.modules || []).length) {
-    rows.push(["Modules", `<b>${esc(state.modules.length)}</b> <small>to pick from: screen reader, colours, large text, another language... none run yet</small> ` +
-      `<a class="link" href="#build">pick modules</a>`]);
+    const judged = Object.keys(results.journeys).length;
+    rows.push(["Modules", `<b>${esc(judged)}</b> <small>${plural(judged, "journey").replace(/^\d+ /, "")} judged · ` +
+      `${esc(card.counts.fails)} accessibility rules with findings</small> ` +
+      `<a class="link" href="#build">modules</a> <a class="link" href="#scorecard">scorecard</a>`]);
+  } else if (state.book && (state.modules || []).length) {
+    rows.push(["Modules", `<small>none run yet</small> <a class="link" href="#build">pick modules</a>`]);
   }
   const lessons = state.lessons;
-  if (lessons && lessons.to_review) {
-    rows.push(["Lessons", `<b>${esc(lessons.to_review)}</b> <small>to review: suggested changes to journey itself · run <code>journey lessons</code></small>` +
-      `<details><summary>show them</summary><ul>${lessonItems(lessons).join("")}</ul></details>`]);
+  if (state.book && lessons && lessons.to_review) {
+    rows.push(["Lessons", `<b>${esc(lessons.to_review)}</b> <small>suggested changes to journey itself</small>` +
+      `<details data-key="lessons"${open && open.has("lessons") ? " open" : ""}><summary>show them</summary><ul>${lessonItems(lessons).join("")}</ul></details>`]);
+  }
+  const more = moreNumbers(state, now);
+  if (more.length) {
+    rows.push(["", `<details data-key="more"${open && open.has("more") ? " open" : ""}><summary>more numbers</summary>` +
+      `<ul>${more.map(line => `<li>${esc(line)}</li>`).join("")}</ul></details>`]);
   }
   return rows.map(([name, value]) => `<dt>${esc(name)}</dt><dd>${value}</dd>`).join("");
 }
 
+// The filters that would show something (and the one in use). With no journeys, none.
 export function filterBar(journeys, active) {
+  if (!journeys.length) return "";
   return FILTERS.map(f => {
     const n = journeys.filter(f.keep).length;
+    if (!n && f.key !== "all" && f.key !== active) return "";
     return `<button type="button" class="filter" role="tab" data-filter="${f.key}" aria-selected="${f.key === active}">${esc(f.label)} ${n}</button>`;
   }).join("");
 }
@@ -182,14 +209,18 @@ export function feed(state, everyEvent, openGroups) {
     html = (state.events || []).slice().reverse().map(e =>
       `<div class="ev">${time(e.at)}<span class="k">${esc(e.kind)}</span> ${esc(e.summary)} · ${esc(e.actor)}</div>`).join("");
   } else {
-    html = (state.feed || []).slice().reverse().map(row => {
+    const rows = (state.feed || []).slice().reverse().map(row => {
       const key = row.at + row.title;
       const items = (row.items || []).length
         ? `<details data-key="${esc(key)}"${openGroups.has(key) ? " open" : ""}><summary>show them</summary>` +
           `<ul>${row.items.map(i => `<li>${esc(i)}</li>`).join("")}</ul></details>` : "";
       return `<div class="ev">${time(row.at)}<span class="k">${esc(row.title)}</span>` +
         (row.detail ? `<div class="why">${esc(row.detail)}</div>` : "") + items + `</div>`;
-    }).join("");
+    });
+    const earlier = rows.slice(FEED_SHOWN);
+    html = rows.slice(0, FEED_SHOWN).join("") + (earlier.length
+      ? `<details class="earlier" data-key="earlier"${openGroups.has("earlier") ? " open" : ""}>` +
+        `<summary>${earlier.length} earlier changes</summary>${earlier.join("")}</details>` : "");
   }
   return html || `<div class="empty">Nothing yet.</div>`;
 }
@@ -216,6 +247,16 @@ export function runOptions(state) {
     return `<option value="${esc(r.run_id)}"${r.run_id === picked ? " selected" : ""}>` +
       `${i === 0 ? "Latest run" : "Run"} · ${esc(when)} · ${esc(r.moves)} moves</option>`;
   }).join("") || `<option value="">no runs yet</option>`;
+}
+
+// The stage the app is in, in plain words. While something runs, what it is doing right
+// now is shown; once it is done, why it stopped is kept as a tooltip and not spelled out.
+const PHASE = {"": "Idle", "idle": "Idle", "research": "Researching", "research done": "Research finished",
+               "explore": "Walking the app", "explore done": "Walk finished"};
+export function phaseWords(book) {
+  if (!book) return {label: "No journeys yet", detail: "", why: ""};
+  const phase = book.phase || "", done = phase.endsWith("done"), detail = book.phase_detail || "";
+  return {label: PHASE[phase] || phase, detail: done ? "" : detail, why: done ? detail : ""};
 }
 
 export function freshnessText(f) {

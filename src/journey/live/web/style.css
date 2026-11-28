@@ -239,3 +239,16 @@ main.onpage > .top, main.onpage > .list, main.onpage > .feed { display: none; }
 .cmd button { font: inherit; font-size: var(--t-meta); padding: 3px 12px; border-radius: 999px;
   border: 1px solid var(--line); background: transparent; color: inherit; cursor: pointer; }
 .cmd button:disabled { opacity: .45; cursor: default; }
+
+/* short first: folds that hold the rest, and a page that reads top-down */
+.page details { margin-top: 8px; }
+.page details > summary { cursor: pointer; color: var(--accent); font-size: var(--t-meta); }
+.page details.section > summary { color: inherit; font-size: inherit; list-style-position: outside; }
+.page details.section > summary h2 { display: inline; font-size: var(--t-title); }
+.page h4 { font-size: var(--t-meta); font-weight: 600; margin: 10px 0 0; }
+.page h4 small { font-weight: 400; color: var(--muted); }
+.glance { margin: 8px 0 4px; }
+.pickgroup { color: var(--muted); font-weight: 500; font-size: var(--t-meta); margin-top: 14px; }
+.card.grid td:first-child { min-width: 200px; }
+.card tr.bad td:first-child { font-weight: 500; }
+.earlier > summary { cursor: pointer; color: var(--accent); font-size: var(--t-meta); margin-top: 8px; }

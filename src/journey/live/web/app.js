@@ -2,7 +2,7 @@
 // All the thinking is in model.js and render.js; this file only touches the DOM.
 import { span } from "./format.js";
 import { isRunning, journeysOf, shotUrl, freshness } from "./model.js";
-import { headline, metrics, filterBar, journeyList, feed, coverageSheet, runOptions, freshnessText } from "./render.js";
+import { headline, metrics, filterBar, journeyList, feed, coverageSheet, runOptions, freshnessText, phaseWords } from "./render.js";
 import { buildCommand, buildPage, journeyPage, scorecardPage } from "./pages.js";
 
 // While a stage is running the page checks every 2 s. With nothing running it only needs
@@ -15,8 +15,8 @@ let state = null;            // the picture being shown
 let etag = "";               // its fingerprint, sent back so unchanged answers are empty
 let checkedAt = 0, reachable = true, everyEvent = false, timer = 0;
 const ui = {filter: "all", query: "", open: new Set(), closed: new Set(["stopped", "locked"])};
-const build = {picks: new Set(), value: ""};     // what is ticked in the builder
 const openGroups = new Set();
+const build = {picks: new Set(), value: "", open: openGroups};   // the builder's ticks, and which folds are open
 const view = {journey: "", index: 0};
 
 function remember(key, fallback) {
@@ -66,7 +66,7 @@ function renderPage() {
   main.classList.toggle("onpage", !!where.page);
   $("page").hidden = !where.page;
   if (!where.page) return false;
-  put("page", where.page === "scorecard" ? scorecardPage(state)
+  put("page", where.page === "scorecard" ? scorecardPage(state, build)
             : where.page === "build" ? buildPage(state, build)
             : journeyPage(state, where.id, !!EMBEDDED, build));
   return true;
@@ -85,14 +85,17 @@ function tick() {            // every second: freshness and the running clock, n
 
 function render() {
   const book = state.book, src = state.source, run = state.run;
+  const stage = phaseWords(book);
   $("phase").innerHTML = "";
+  $("phase").title = stage.why;                 // why it stopped: there for whoever hovers
   const strong = document.createElement("b");
-  strong.textContent = book ? (book.phase || "idle") : "no journeys yet";
-  $("phase").append(strong, " " + (book ? (book.phase_detail || "") : ""));
+  strong.textContent = stage.label;
+  $("phase").append(strong, stage.detail ? " " + stage.detail : "");
   if (put("run", runOptions(state))) $("run").disabled = !!EMBEDDED || (state.runs || []).length < 2;
   put("headline", headline(state));
-  put("metrics", metrics(state, Date.now()));
+  put("metrics", metrics(state, Date.now(), openGroups));
   put("filters", filterBar(journeysOf(state), ui.filter));
+  $("search").hidden = !journeysOf(state).length;
   $("note").textContent = (src
     ? `Source: ${src.screens} screens and ${src.paths} paths in the code. Out of scope: ${src.screens_sign_in} need sign-in` +
       (src.screens_safety ? `, ${src.screens_safety} open only past a safety limit (paying, donating, publishing)` : "") + `. `

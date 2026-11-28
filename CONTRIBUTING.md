@@ -59,6 +59,9 @@ carries a `VERSION` like the others.
 - Every part has a `README.md` next to its code: what it does, what it takes in, what
   it gives back, how to use it alone. A new part comes with one.
 - Prefer a diagram or a table where it is clearer than a paragraph.
+- The dashboard shows the short answer first and folds the rest: a number or a verdict
+  and one line, with detail one click away. A count of zero is not shown. Before adding
+  a line to a view, ask whether every reader needs it at a glance.
 - `tests/test_docs.py` fails when a link points nowhere, when a page names a command
   or a file that does not exist, or when the README grows past its limit.
 

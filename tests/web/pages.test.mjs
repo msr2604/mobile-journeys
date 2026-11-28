@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildCommand, buildPage, builderPanel, choices, journeyPage, resultBlock, scorecardPage } from "../../src/journey/live/web/pages.js";
+import { buildCommand, buildPage, builderPanel, byKind, choices, journeyPage, resultBlock, scorecardPage } from "../../src/journey/live/web/pages.js";
 import { journeyRow, metrics } from "../../src/journey/live/web/render.js";
 import { journey, state } from "./fixtures.mjs";
 
@@ -39,19 +39,47 @@ const RESULTS = {
   },
 };
 
-test("a journey's page shows the walk and whatever the modules said, known or new", () => {
+const OPEN = {picks: new Set(), value: "", open: new Set()};
+
+test("a journey's page gives the short answer first and folds the rest", () => {
   const s = state([journey("a", "completed", {name: "Save an article", steps: ["open", "save"], done_when: "it is saved"})],
                   {results: RESULTS, modules: MODULES});
-  const html = journeyPage(s, "a", true);
-  for (const text of ["← All journeys", "Save an article", "The walk", "Expected steps", "Done when:",
-                      "What the modules found", "Screen reader, replayed", "blocked at step 2 (Home): no name",
-                      "<b>lost</b> · step 2 · Home: nothing mentions &lt;b&gt;tabs&lt;/b&gt;", "<b>small target</b>",
-                      "a button with no &lt;name&gt;", "steps: 2", "model cost $0.12", "walk: plain",
-                      "Colour and contrast (dark)", "1 places to look", "Something new", "all good",
-                      "tone-stop", "tone-warn", "tone-ok", "Run modules on this journey"])
+  const html = journeyPage(s, "a", true, OPEN);
+  for (const text of ["← All journeys", "Save an article", "The walk", "What the modules found",
+                      "Screen reader, replayed", "blocked at step 2 (Home): no name",
+                      "Colour and contrast (dark)", "Something new", "all good",
+                      "tone-stop", "tone-warn", "tone-ok", "Run more modules on this journey"])
     assert.ok(html.includes(text), `missing: ${text}`);
+  // every verdict at a glance, the ones that need attention first
+  const glance = html.slice(html.indexOf('class="chips glance"'), html.indexOf("</div>", html.indexOf('class="chips glance"')));
+  assert.ok(glance.indexOf("Screen reader, replayed: fails") < glance.indexOf("Colour and contrast (dark): check"));
+  assert.ok(glance.indexOf("Colour and contrast (dark): check") < glance.indexOf("Something new: passes"));
+  assert.ok(glance.indexOf("Something new: passes") < glance.indexOf("Keyboard and switch: not checked"));
+  // findings are counted in the line that opens them, and closed until asked for
+  assert.match(html, /<details data-key="result:a:reader"><summary>lost \(1\) · small target \(1\)<\/summary>/);
+  assert.match(html, /<h4>lost <small>blocks<\/small><\/h4>.*<b>step 2 · Home<\/b>: nothing mentions &lt;b&gt;tabs&lt;\/b&gt;/s);
+  assert.match(html, /<h4>may look <small>a place to look<\/small><\/h4>/);
+  assert.ok(html.includes("a button with no &lt;name&gt;"));
+  assert.ok(html.includes("steps: 2") && html.includes("model cost $0.12") && html.includes("walk: plain"));
   assert.ok(!html.includes("stops:"), "facts that are lists are not shown");
-  assert.match(journeyPage(s, "gone", true), /not on the list/);
+  // the plan and the builder are folded too
+  assert.match(html, /<details data-key="plan:a"><summary>Expected steps and sources<\/summary>/);
+  assert.match(html, /<details class="section" data-key="builder:a">/);
+  // a fold a person opened stays open
+  const opened = journeyPage(s, "a", true, {...OPEN, open: new Set(["result:a:reader", "builder:a"])});
+  assert.match(opened, /data-key="result:a:reader" open/);
+  assert.match(opened, /data-key="builder:a" open/);
+  assert.match(journeyPage(s, "gone", true, OPEN), /not on the list/);
+});
+
+test("findings of one kind are shown together, the kinds that matter most first", () => {
+  const groups = byKind([{kind: "small_target", severity: "minor", where: "a", detail: "1"},
+                         {kind: "lost", severity: "blocks", where: "b", detail: "2"},
+                         {kind: "small_target", severity: "minor", where: "c", detail: "3"},
+                         {kind: "tip", severity: "hint", where: "d", detail: "4"}]);
+  assert.deepEqual(groups.map(g => [g.kind, g.severity, g.items.length]),
+                   [["lost", "blocks", 1], ["small_target", "minor", 2], ["tip", "hint", 1]]);
+  assert.deepEqual(byKind(undefined), []);
 });
 
 test("a journey no module has judged says so and offers the builder", () => {
@@ -59,7 +87,7 @@ test("a journey no module has judged says so and offers the builder", () => {
   const html = journeyPage(s, "a", true);
   assert.ok(html.includes("No module has been run on this journey yet"));
   assert.ok(html.includes(`data-pick="reader"`));
-  assert.ok(!journeyPage(state([journey("a", "completed")], {results: null}), "a", true).includes("Run modules"));
+  assert.ok(!journeyPage(state([journey("a", "completed")], {results: null}), "a", true).includes("Run more modules"));
 });
 
 test("every module can be picked, on each walk it can judge", () => {
@@ -80,9 +108,14 @@ test("the builder writes the command and starts nothing", () => {
   assert.match(panel, /data-pick="reader">/);
   assert.match(panel, /data-pickvalue size="6" value="de"/);
   assert.ok(panel.includes("journey build demo --with keys --journey a"));
-  assert.ok(panel.includes("judged in code"));
   assert.ok(panel.includes("it starts nothing"));
-  assert.ok(panel.includes("opt-in: runs only when named"));
+  // three short groups by what running them takes; one line about each module
+  const order = ["Quick: judged from the walk you already have", "Needs one more walk on the emulator", "Only when you ask for it"];
+  assert.deepEqual(order.map(t => panel.indexOf(t)).map((at, i, all) => at > (all[i - 1] ?? -1)), [true, true, true]);
+  assert.ok(panel.indexOf(`data-pick="colours:dark"`) > panel.indexOf(order[1]));
+  assert.ok(panel.indexOf(`data-pick="localization"`) > panel.indexOf(order[2]));
+  assert.match(panel, /title="For blind people"/);          // who it helps: there for whoever hovers
+  assert.doesNotMatch(panel, /Walk: plain|judged in code/);
   assert.ok(!/<form|method=|fetch\(/.test(panel), "nothing in the panel can send anything");
   assert.match(builderPanel(s, {picks: new Set(), value: ""}, ""), /tick at least one module.*disabled/);
 });
@@ -90,25 +123,32 @@ test("the builder writes the command and starts nothing", () => {
 test("the build page lists the picks and every journey against what was run", () => {
   const s = state([journey("a", "completed")], {results: RESULTS, modules: MODULES});
   const html = buildPage(s, {picks: new Set(), value: ""});
-  for (const text of ["Modules: Demo", "Pick modules", "journey use MODULE --png FILE", "Journey by journey",
+  for (const text of ["Modules: Demo", "Pick modules", "Journey by journey",
                       `href="#journey/a"`, "<th>Colour and contrast (dark)</th>", "<th>Something new</th>"])
     assert.ok(html.includes(text), `missing: ${text}`);
   assert.match(buildPage(state([], {results: null}), null), /journey modules/);
 });
 
-test("one result is a verdict, a summary and its findings", () => {
-  const html = resultBlock("x", {verdict: "passes", summary: "", findings: [], facts: {}});
+test("one result is a verdict and a sentence; with nothing found there is nothing to open", () => {
+  const html = resultBlock("x", {verdict: "passes", summary: "all good", findings: [], facts: {steps: 3}});
   assert.ok(html.includes("<h3>x "));
-  assert.ok(!html.includes("<ul"));
+  assert.ok(html.includes("all good"));
+  assert.ok(!html.includes("<details") && !html.includes("<ul"));
 });
 
-test("the scorecard page lists the rules and says which module covers an unchecked one", () => {
+test("the scorecard shows the rules with findings and folds the rest", () => {
   const s = state([journey("a", "completed")], {results: RESULTS, modules: MODULES});
-  const html = scorecardPage(s);
-  for (const text of ["Accessibility scorecard: Demo", "<b>2</b> rules with evidence against them", "<b>4.1.2</b> Name, Role, Value",
-                      "2 in 1 journeys", "no &lt;name&gt;", "Journey by journey", `href="#journey/a"`, "Evidence, not a claim.",
-                      "covered by: keys"])
+  const html = scorecardPage(s, OPEN);
+  for (const text of ["Accessibility scorecard: Demo", "<b>1</b> rules with findings", "Rules with findings",
+                      "controls have names", "4.1.2 Name, Role, Value · level A", "2 in 1 journey",
+                      "no &lt;name&gt;", "Journey by journey", `href="#journey/a"`, "Evidence, not a claim."])
     assert.ok(html.includes(text), `missing: ${text}`);
+  // what the rule asks, in plain words, comes before its number
+  assert.ok(html.indexOf("controls have names") < html.indexOf("4.1.2 Name, Role, Value"));
+  assert.match(html, /<details data-key="card:unchecked"><summary>1 rule not checked yet<\/summary>/);
+  assert.ok(html.indexOf("keys work") > html.indexOf("card:unchecked"));     // folded, not in the main table
+  assert.ok(html.includes("run: keys"));
+  assert.match(scorecardPage(s, {...OPEN, open: new Set(["card:unchecked"])}), /data-key="card:unchecked" open/);
   assert.match(scorecardPage(state([], {results: null})), /No module has been run yet/);
 });
 
@@ -120,6 +160,7 @@ test("the list stays short: a row links to the page, the top links to the builde
   assert.ok(!row.includes("a long step that belongs on the page"));
   assert.match(metrics(s, 0), /href="#scorecard"/);
   assert.match(metrics(s, 0), /href="#build"/);
+  assert.match(metrics(s, 0), /<b>1<\/b> <small>journey judged · 2 accessibility rules with findings/);
   const fresh = metrics(state([journey("a", "completed")], {results: null, modules: MODULES}), 0);
   assert.match(fresh, /none run yet.*href="#build"/);
 });

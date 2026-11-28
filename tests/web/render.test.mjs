@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { costRow, coverageSheet, feed, filterBar, freshnessText, headline, journeyList, journeyRow, metrics, statusPill } from "../../src/journey/live/web/render.js";
+import { costRow, coverageSheet, feed, filterBar, freshnessText, headline, journeyList, journeyRow, metrics, moreNumbers, phaseWords, statusPill } from "../../src/journey/live/web/render.js";
 import { journeyPage } from "../../src/journey/live/web/pages.js";
 import { journey, state } from "./fixtures.mjs";
 
@@ -109,13 +109,19 @@ test("the supporting numbers show coverage, the estimate, moves and time", () =>
     estimate: {found: 48, estimated: 55.4, once: 9, twice: 6, share: 0.87}});
   const html = metrics(s, 0);
   for (const text of ["<b>24%</b>", "28 of 116 in scope", "data-open=\"coverage\"",
-                      "<b>48 of about 55</b>", "9 found by one search only", "1 refused by the guard",
+                      "<b>48 of about 55</b>", "1 refused by the guard",
                       "Run time", "10 min", "30 s per move"])
     assert.ok(html.includes(text), `missing: ${text}`);
+  // what few readers need is one click away, not in the row
+  assert.match(html, /<details data-key="more"><summary>more numbers<\/summary>.*9 journeys were found by one search only/);
   assert.match(metrics(state([]), 0), /source not analysed/);
   assert.doesNotMatch(html, /Lessons/);
   const waiting = metrics(state([], {lessons: {to_review: 2, titles: ["Wait for the screen <b>", "x"]}}), 0);
-  assert.match(waiting, /<b>2<\/b> <small>to review: suggested changes to journey itself/);
+  assert.match(waiting, /<b>2<\/b> <small>suggested changes to journey itself/);
+  assert.match(metrics(state([], {lessons: {to_review: 2, titles: ["x"]}}), 0, new Set(["lessons"])),
+    /<details data-key="lessons" open>/);            // a fold stays open when the page is drawn again
+  const none = {...state([]), book: null, lessons: {to_review: 2, titles: ["x"]}, modules: [{key: "a"}]};
+  assert.doesNotMatch(metrics(none, 0), /Lessons|Modules/);   // an app with no journeys: nothing to distract
   assert.match(waiting, /Wait for the screen &lt;b&gt;/);
   const general = metrics(state([], {lessons: {to_review: 1, titles: ["x"], items: [
     {title: "Dismiss tips <first>", confidence: "medium", reach: "seen in 1 app only so far (demo)", apps: 1,
@@ -134,12 +140,15 @@ test("the freshness note says what is going on in plain words", () => {
 test("the run's model cost is shown, or says it was not recorded", () => {
   const run = {moves: 260, spent: {tokens_in: 4_100_000, tokens_out: 120_000, cost_usd: 31.2, costed_moves: 260}};
   const html = costRow(run);
-  for (const text of ["<b>$31.20</b>", "at API list prices", "$0.120 per move", "4.1M tokens in", "120k out"])
+  for (const text of ["<b>$31.20</b>", "$0.120 per move"])
     assert.ok(html.includes(text), `missing: ${text}`);
+  assert.doesNotMatch(html, /tokens|list prices/);       // the row is the total and one move
   assert.doesNotMatch(html, /from \d+ of/);
   assert.match(costRow({...run, moves: 300}), /from 260 of 300 moves/);
   assert.match(costRow({moves: 3, spent: {tokens_in: 900, tokens_out: 10, cost_usd: null, costed_moves: 0}}),
-               /not recorded for this run · 900 tokens in/);
+               /not recorded for this run/);
+  const more = moreNumbers(state([], {run: {...run, refused: 0, missed: 0}}), 0).join(" | ");
+  assert.match(more, /4\.1M tokens in · 120k out · cost at API list prices/);
   assert.equal(costRow({moves: 0, spent: null}), "");
   assert.match(metrics(state([], {run: {...run, refused: 0, missed: 0}}), 0), /Model cost/);
 });
@@ -147,19 +156,52 @@ test("the run's model cost is shown, or says it was not recorded", () => {
 test("each count in the headline has a key in its bar colour", () => {
   const html = headline(state([journey("a", "completed"), journey("b", "unverified"),
                                journey("c", "blocked"), journey("d", "proposed")]));
-  for (const k of ["completed", "look", "stopped", "absent", "todo"])
+  for (const k of ["completed", "look", "stopped", "todo"])
     assert.match(html, new RegExp(`<i class="key ${k}"`));
+  assert.doesNotMatch(html, /<i class="key absent"/);    // a count of zero is not worth a line
+  assert.doesNotMatch(html, /need sign-in|found in the app/);
+  assert.match(html, /aria-label="1 completed, 1 worth a look, 1 stopped at a safety limit, 0 not in the app/);
+  const fresh = headline({...state([]), book: null});
+  assert.match(fresh, /<code>journey research demo<\/code>/);   // the next step, as a command
   assert.match(html, /<b>1<\/b> worth a look/);
   assert.match(html, /<b>1<\/b> stopped at a safety limit/);
   assert.match(html, /<i class="stopped" style="width:25.0%">/);
 });
 
-test("the run time names the time per move, and the split on its own line", () => {
+test("the run time names the time per move, and the split is one click away", () => {
   const base = state([]);
   const s = {...base, run: {...base.run, stopped: "no new journey",
                             timing: {look_s: 3.4, model_s: 7.4, act_s: 1.2, total_s: 12}}};
   const html = metrics(s, 0);
   assert.match(html, /Run time/);
-  assert.match(html, /class="sub">each move: look 3.4 s · model 7.4 s · act 1.2 s/);
+  assert.match(html, /more numbers.*Each move: look 3.4 s · model 7.4 s · act 1.2 s/);
   assert.doesNotMatch(html, /no new journey/);           // already said in the header
+});
+
+test("only the filters that would show something are offered", () => {
+  const js = [journey("a", "completed"), journey("b", "completed")];
+  const bar = filterBar(js, "all");
+  assert.match(bar, /data-filter="all"[^>]*>All 2</);
+  assert.doesNotMatch(bar, /To walk 0|Needs sign-in 0/);
+  assert.match(filterBar(js, "todo"), /data-filter="todo"/);   // the one in use stays, even at zero
+  assert.equal(filterBar([], "all"), "");
+});
+
+test("the feed shows the latest changes and folds the earlier ones", () => {
+  const rows = Array.from({length: 11}, (_, i) => ({at: `2026-01-01T00:${String(i).padStart(2, "0")}:00Z`, title: `change ${i}`}));
+  const html = feed(state([], {feed: rows}), false, new Set());
+  assert.match(html, /<details class="earlier" data-key="earlier"><summary>3 earlier changes<\/summary>/);
+  assert.ok(html.indexOf("change 10") < html.indexOf("earlier changes"));     // newest first, in view
+  assert.ok(html.indexOf("change 0<") > html.indexOf("earlier changes"));      // oldest, folded
+  assert.match(feed(state([], {feed: rows}), false, new Set(["earlier"])), /data-key="earlier" open/);
+  assert.doesNotMatch(feed(state([], {feed: rows.slice(0, 5)}), false, new Set()), /earlier changes/);
+});
+
+test("the stage is said in plain words, and why it stopped is kept out of the way", () => {
+  assert.deepEqual(phaseWords(null), {label: "No journeys yet", detail: "", why: ""});
+  assert.deepEqual(phaseWords({phase: "explore", phase_detail: "walking: Save an article"}),
+    {label: "Walking the app", detail: "walking: Save an article", why: ""});
+  assert.deepEqual(phaseWords({phase: "explore done", phase_detail: "no new journey or screen for 123 s (rule: 120 s)"}),
+    {label: "Walk finished", detail: "", why: "no new journey or screen for 123 s (rule: 120 s)"});
+  assert.equal(phaseWords({phase: "something new"}).label, "something new");
 });
