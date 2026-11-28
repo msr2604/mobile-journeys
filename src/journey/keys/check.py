@@ -1,0 +1,126 @@
+"""Can a journey be done without touching the screen?
+
+Some people cannot use a touch screen: they use a keyboard, a switch (one or two buttons
+that step through the screen and select), or voice control. All of these work the same
+way underneath: focus moves from one control to the next, and the focused control is
+activated. WCAG 2.2 asks for it in 2.1.1 Keyboard, and in 2.5.1 Pointer Gestures that
+nothing needs a gesture a single press cannot replace.
+
+For each step of a journey, with the screen's elements and the control that was used:
+
+- the control must be able to take focus. If it cannot, no key or switch gets to it.
+- a long press, a drag or a sideways swipe needs another way to do the same thing.
+
+The check reads what each screen says about itself, so it finds controls that cannot take
+focus at all. It does not press keys on a live phone: stepping through a screen with
+Tab moves focus and scrolls the page, which a walk that has to go on cannot afford.
+
+All of this is code, with no model.
+"""
+
+from dataclasses import asdict, dataclass, field
+from typing import Any
+
+from journey.screen import Element, Observation
+
+CAN, HARD, BLOCKED, UNKNOWN = "can be done", "hard", "blocked", "not checked"
+OK, UNREACHABLE, GESTURE, SKIPPED = "ok", "unreachable", "gesture", "skipped"
+PRESSES = ("tap", "type")
+
+
+@dataclass(frozen=True, slots=True)
+class Step:
+    """One step of a walked journey, as input."""
+
+    screen: Observation
+    kind: str                            # tap, long_press, type, scroll, back, ...
+    target: int = -1                     # the element that was used
+    name: str = ""                       # what this screen is
+    direction: str = ""                  # for a scroll: down, up, left, right
+
+
+@dataclass(frozen=True, slots=True)
+class StepResult:
+    number: int
+    screen: str
+    outcome: str                         # ok, unreachable, gesture, skipped
+    control: str                         # the control's name
+    why: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass(frozen=True, slots=True)
+class KeysResult:
+    verdict: str                         # can be done, hard, blocked, not checked
+    summary: str
+    steps: list[StepResult] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"verdict": self.verdict, "summary": self.summary,
+                "steps": [s.to_dict() for s in self.steps]}
+
+
+def check(steps: list[Step]) -> KeysResult:
+    """Can this journey be done with a keyboard or a switch?"""
+    results = [_step(number, step) for number, step in enumerate(steps, 1)]
+    judged = [r for r in results if r.outcome != SKIPPED]
+    if not judged:
+        return KeysResult(UNKNOWN, "the screens of this walk do not say which controls can "
+                                   "take focus, so nothing could be checked", results)
+    stuck = [r for r in judged if r.outcome == UNREACHABLE]
+    gestures = [r for r in judged if r.outcome == GESTURE]
+    if stuck:
+        first = stuck[0]
+        return KeysResult(BLOCKED, f"blocked at step {first.number} "
+                          f"({first.screen or 'a screen'}): {first.why}", results)
+    if gestures:
+        first = gestures[0]
+        return KeysResult(HARD, f"{len(gestures)} of {len(judged)} steps need a gesture, "
+                          f"first at step {first.number}: {first.why}", results)
+    return KeysResult(CAN, f"all {len(judged)} controls this journey uses can take focus",
+                      results)
+
+
+def _step(number: int, step: Step) -> StepResult:
+    def result(outcome: str, control: str, why: str) -> StepResult:
+        return StepResult(number=number, screen=step.name, outcome=outcome, control=control,
+                          why=why)
+
+    if step.kind == "long_press":
+        return result(GESTURE, _control(step), "it was done with a long press; a keyboard "
+                      "or a switch needs another way to do the same")
+    if step.kind == "scroll" and step.direction in ("left", "right"):
+        return result(GESTURE, "", "it was done with a sideways swipe; there must be "
+                      "buttons or another way to move the same content")
+    target = next((e for e in step.screen.elements if e.index == step.target), None)
+    if step.kind not in PRESSES or target is None:
+        return result(SKIPPED, "", "this step needs no single control")
+    name = _name(target)
+    if not any(e.focusable for e in step.screen.elements):
+        return result(SKIPPED, name, "this screen does not say which controls can take focus")
+    return result(OK, name, "") if _focus_holder(target, step.screen) else result(
+        UNREACHABLE, name, f"\"{name}\" cannot take focus, so a keyboard or a switch cannot "
+                           "get to it")
+
+
+def _focus_holder(target: Element, screen: Observation) -> bool:
+    """The control itself, the smallest control around it, or (for a row) its list can
+    take focus."""
+    if target.focusable:
+        return True
+    around = [e for e in screen.elements if e is not target and e.area > 0
+              and e.contains(*target.center) and (e.clickable or e.focusable)]
+    if target.in_list and any(e.focusable and e.scrollable for e in around):
+        return True          # a row of a list: the list takes focus, arrow keys pick the row
+    return bool(around) and min(around, key=lambda e: e.area).focusable
+
+
+def _control(step: Step) -> str:
+    target = next((e for e in step.screen.elements if e.index == step.target), None)
+    return _name(target) if target else ""
+
+
+def _name(e: Element) -> str:
+    return " ".join(e.label.split())[:60] or "a control with no name"

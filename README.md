@@ -1,6 +1,9 @@
-# journey
+# mobile-journeys
 
 *Created by Mayuresh Raut · [Apache-2.0](LICENSE) · [how to cite](#citing-journey)*
+
+The project is **mobile-journeys**; the command you type is `journey`, and this page calls
+the tool journey for short.
 
 Give journey a mobile app. It works out what people use the app for, walks each of those
 **user journeys** in the real app with an AI agent, and hands back a strip of screenshots
@@ -12,7 +15,7 @@ per journey, plus an honest number for how much of the app the walk covered.
 
 **Contents:** [How it works](#how-it-works) · [Get started](#get-started) ·
 [Commands](#commands) · [What you get](#what-you-get) · [Is the result right?](#is-the-result-right) ·
-[Safety](#safety) · [Settings](#settings) · [Apps](#apps) · [Add your own app](#add-your-own-app) ·
+[Accessibility](#accessibility) · [Safety](#safety) · [Settings](#settings) · [Apps](#apps) · [Add your own app](#add-your-own-app) ·
 [Troubleshooting](#troubleshooting) · [For developers](#for-developers) ·
 [Glossary](#glossary) · [Citing journey](#citing-journey)
 
@@ -116,14 +119,14 @@ removed before Claude Code starts, so nothing is billed by surprise.
 ### 2. Install journey
 
 ```bash
-git clone https://github.com/msr2604/journey && cd journey
+git clone https://github.com/msr2604/mobile-journeys && cd mobile-journeys
 make setup                       # a .venv with journey and its dev tools
 source .venv/bin/activate
 pip install -e ".[fast]"         # recommended: reads the screen faster, sends smaller screenshots
 pip install -e ".[api]"          # only if you use the Anthropic API
 ```
 
-(Without cloning: `pipx install "git+https://github.com/msr2604/journey"`.)
+(Without cloning: `pipx install "git+https://github.com/msr2604/mobile-journeys"`.)
 
 ### 3. Get the emulator and the app ready
 
@@ -160,15 +163,19 @@ yours from `apps.toml`. Add `--platform ios` where it applies.
 |---|---|
 | `journey apps` | list the apps journey knows: built-in and yours |
 | `journey doctor` | check that this machine is ready |
-| `journey run APP [--snapshot NAME] [--rewalk]` | all three stages, then coverage and the report |
+| `journey run APP [--snapshot NAME] [--rewalk] [--serial ID] [--source FOLDER]` | all three stages, then coverage and the report |
 | `journey research APP` | stage 1: journeys from public information |
-| `journey analyze APP [--platform ios] [--source FOLDER]` | stage 2: screens and paths from the source code (cloned, or a folder you name) |
+| `journey analyze APP [--platform ios] [--source FOLDER] [--version-tag V]` | stage 2: screens and paths from the source code (cloned, or a folder you name; with `--version-tag`, cloned at the tag for that app version) |
 | `journey explore APP [--snapshot NAME] [--rewalk] [--serial ID]` | stage 3: the agent walks the journeys; `--rewalk` walks every journey again, not only new ones |
 | `journey serve [--port 8787]` | the live dashboard |
 | `journey status APP` / `journey watch APP` | the journey list in the terminal, once or live |
 | `journey stop APP` | ask the running stage to stop after its current step |
 | `journey report APP` | rebuild coverage and the report of the latest run |
 | `journey score APP [--init] [--json]` | how right the run was, against an answer key you fill in |
+| `journey access APP [--journey ID] [--only CHECK] [--run RUN]` | accessibility checks from what a walk saved: `reader`, `colours`, `keys`, `words`, `motion` |
+| `journey access-walk APP MODE [--journey ID] [--serial ID]` | walk again on the phone under a condition: `blind`, `large-text`, `dark`, `high-contrast`, `motion` |
+| `journey scorecard APP [--json] [--save FILE]` | the findings against the WCAG 2.2 rules |
+| `journey screen PNG [--tree JSON] [--want TEXT] [--large-text] [--json]` | the checks that work on one screenshot |
 | `journey reflect APP` | suggest changes to journey itself from the latest run |
 | `journey lessons [accept\|reject\|done ID --note "..."]` | read those suggestions and decide on them |
 
@@ -183,15 +190,19 @@ workspace/apps/wikipedia/android/
   research/            the raw research answers, for audit
   source.json          screens and paths counted from the source code
   answer_key.json      your answer key, once you start one (journey score)
-workspace/apps.toml    your own apps (optional)
-workspace/sources/     source checkouts, one folder per repository
+  access.json          what the accessibility checks said, per journey, and the scorecard
+  access/<walk>/       walks made under a condition (by ear, large text...): their own
+                       copy of the list and their own runs
   runs/<run>/
     report.html        the dashboard frozen at the end of the run: open it, no server needed
-    shots/  thumbs/    every screenshot, full size and small
+    shots/  thumbs/    every screenshot, full size and small; shots/0001.json is the same
+                       screen as a screen reader gets it
     steps.jsonl        every move: what the agent saw, thought and did, timing, cost
     coverage.json      which in-scope screens were reached and which paths were taken
     run.json           the run's settings and how it ended
 workspace/lessons.json suggested changes to journey itself
+workspace/apps.toml    your own apps (optional)
+workspace/sources/     source checkouts, one folder per repository
 ```
 
 On the dashboard you see, live: how many journeys are walked and how each ended, coverage
@@ -225,6 +236,60 @@ were really showing ([docs/COVERAGE.md](docs/COVERAGE.md)). Screens that need an
 debug screens, and screens that only open after paying, donating or publishing are left
 out of scope, each with a written reason.
 
+## Accessibility
+
+journey can check every journey for the people most often shut out of apps. Each check is
+a part of its own, takes plain data (a screen, or a journey's saved screens) and returns a
+result, so each also works on its own on one screenshot or one journey.
+
+| Check | Who it is for | How it works | Needs |
+|---|---|---|---|
+| **Screen reader, replayed** | blind people | Code builds what a screen reader says on each screen. At each step the model hears only that and picks; code compares its pick with the control the walk used | saved screens |
+| **Walked by ear** | blind people | The agent walks the journey again with no picture at all, only what a screen reader says, finding its own way | the phone |
+| **Focus order** | blind people | Code finds where the reading order goes back up the screen (part of the screen-reader check) | saved screens |
+| **Keyboard and switch** | people who cannot use touch | Code checks that each control a step used says it can take focus, and flags long presses and sideways swipes with no other way. It does not press keys on the phone | saved screens |
+| **Colour and contrast** | colour-blind and low-vision people | Code measures each text's contrast from the pixels and renders the screen for red-weak, green-weak, blue-weak and no-colour vision; the model reports what stops working | screenshots |
+| **Dark mode**, **high-contrast text** | people who use those settings | The journey is walked with the phone set that way, then colour and contrast are reviewed | the phone |
+| **Largest text** | low-vision people | The journey is walked with text at 200%; the model looks for text cut off, clipped or overlapping, and controls out of reach | the phone |
+| **Motion and time** | screen-reader, magnifier and slow readers | Each new screen is watched without touching it: content that keeps moving with no pause, messages that vanish | the phone |
+| **Plain words** | people with cognitive disabilities, second-language readers | Code measures the reading level; the model judges only the app's own words for jargon, unclear buttons and errors | saved screens |
+| **Scorecard** | whoever must act on it | Every finding laid against the WCAG 2.2 rules: fails, no problem found, or not checked | results |
+
+```bash
+# from what a walk saved: no phone needed
+journey access wikipedia                          # every check, every journey of the latest run
+journey access wikipedia --journey ID --only reader --only keys
+
+# walks made on the phone under one condition (the phone is put back afterwards)
+journey access-walk wikipedia blind               # by ear only
+journey access-walk wikipedia large-text          # also: dark, high-contrast, motion
+journey access-walk wikipedia dark --journey ID   # one journey (default: every completed one)
+
+journey scorecard wikipedia                       # the WCAG 2.2 table; --save card.md, --json
+journey screen shot.png --tree shot.json --want "my open tabs" --large-text    # one screenshot
+```
+
+The same rule as everywhere in journey: **code measures and compares, the model
+perceives.** The model picks an item by ear, or reports what it sees in a picture and how
+serious it is. Code does the rest: it compares the pick with what the walk did, measures
+the contrast, and sets pass, check or fail from the measurements and from whether the
+model called a finding serious. A walk by ear counts as done only when the separate
+second look confirms it from the screenshots.
+
+Walks under a condition run on a scratch copy of the journey list in their own folder, so
+your real list, its statuses and its runs are never touched; only `access.json` is
+written. The dashboard shows the results on each journey's own page (open a journey, then
+"Full details and accessibility") and on a scorecard page for the whole app.
+
+The checks use the same model as the rest (Claude Opus 5.5) at medium effort
+(`JOURNEY_ACCESS_EFFORT`). On Wikipedia a step by ear cost about $0.01, a screen's colour
+or large-text review about $0.04, and a walk of one journey under a condition one to two
+minutes.
+
+What this is not: a replacement for testing with people who use these tools every day, or
+a statement that an app conforms to WCAG. A machine can show that a rule is broken; it
+cannot show that a rule is met. The scorecard says "no problem found", never "passes".
+
 ## Safety
 
 The agent acts inside a real app, so every action passes a guard written in code
@@ -248,6 +313,7 @@ All optional, as environment variables:
 | `JOURNEY_MODEL` | `claude-opus-5-5` | the model for every call |
 | `JOURNEY_EFFORT` | `high` | effort for research, lessons and the second look |
 | `JOURNEY_EXPLORE_EFFORT` | `medium` | effort for the agent's moves (hundreds of calls) |
+| `JOURNEY_ACCESS_EFFORT` | `medium` | effort for the accessibility checks |
 | `JOURNEY_QUIET_SECONDS` | `120` | the stop rule: how long "nothing new" lasts |
 | `JOURNEY_RESEARCH_PARALLEL` | `4` | research searches run at once |
 | `JOURNEY_MAX_MOVES` | `30` | most moves for one journey (a safety valve, not a goal) |
@@ -354,6 +420,7 @@ flowchart TB
         coverage["coverage"]
         lessons["lessons"]
         score["score"]
+        access["access<br/>screenreader · colors · layout<br/>keys · motion · words · scorecard"]
     end
     subgraph tools["Tools behind interfaces"]
         llm["llm<br/>Claude plan or API"]
@@ -365,13 +432,14 @@ flowchart TB
         screen["screen<br/>screen types"]
         stopping["stopping"]
     end
-    cli --> views & research & explore & source & lessons & score
+    cli --> views & research & explore & source & lessons & score & access
     views --> book & coverage
     research --> llm & book & stopping
     explore --> llm & device & safety & book & stopping
     coverage --> source
     lessons --> llm & book
     score --> book
+    access --> llm & screen
     device --> screen
     safety --> screen
 ```
@@ -388,6 +456,14 @@ src/journey/
   llm/        the model interface: Claude Code on a plan, or the Anthropic API
   coverage/   the measure: screens reached and paths taken, against the source map
   live/       dashboard server, terminal view, and the page (live/web)
+  screenreader/  what a screen reader says, an audit, the reading order, a walk by ear
+  colors/     measured contrast, colour-vision views, a review of one screenshot
+  layout/     does it still fit with the largest text
+  keys/       can it be done with a keyboard or a switch
+  motion/     does a screen move by itself or show messages that vanish
+  words/      are the app's own words plain
+  scorecard/  findings laid against the WCAG 2.2 rules
+  access.py   feeds those checks from what walks saved, and records walks under a condition
   lessons/    what a run says about journey itself
   score.py    precision, recall and the second look, against an answer key
   stopping.py the shared "nothing new for two minutes" rule
@@ -422,6 +498,8 @@ accepts or rejects it, and a developer carries it out with a test.
 | **run** | one exploration: its screenshots, moves, coverage and report |
 | **snapshot** | a saved emulator state each run can start from |
 | **lesson** | a suggested change to journey itself, for a person to decide |
+| **stop** | one item a screen reader reads out: its name, its kind, its state |
+| **by ear** | judged only from what a screen reader says, without seeing the screen |
 
 ## Citing journey
 
@@ -430,12 +508,12 @@ If you use it in research or build on it, please cite it; GitHub's "Cite this re
 button gives the entry from [CITATION.cff](CITATION.cff):
 
 ```bibtex
-@software{raut_journey_2026,
+@software{raut_mobile_journeys_2026,
   author  = {Raut, Mayuresh},
-  title   = {journey: finding and walking the user journeys of mobile apps with an AI agent},
+  title   = {mobile-journeys: finding and walking the user journeys of mobile apps with an AI agent},
   year    = {2026},
   version = {0.1.0},
-  url     = {https://github.com/msr2604/journey},
+  url     = {https://github.com/msr2604/mobile-journeys},
   license = {Apache-2.0}
 }
 ```

@@ -117,3 +117,21 @@ def test_a_changing_screen_is_watched_with_glances_and_photographed_once() -> No
     assert phone.looks == 1                          # one screenshot, at rest
     assert look.obs.elements[0].label == "Moon"
     assert look.relooks == 3
+
+
+def test_a_screen_with_the_keyboard_up_still_settles() -> None:
+    """A glance does not read the keyboard; a full look does. That alone is not a change."""
+
+    class TypingPhone:
+        looks = 0
+
+        def observe(self, screenshot: bool = True) -> Observation:
+            self.looks += screenshot
+            return Observation(png=PNG if screenshot else b"", elements=(el(0, "Search"),),
+                               foreground="com.example", size=(1080, 2400),
+                               keyboard=screenshot)          # as the real phone reports it
+
+    phone = TypingPhone()
+    waits = Waits()
+    look = settled_look(phone, waits.sleep, limit=3.0, now=waits.clock)
+    assert (look.settled, look.relooks, phone.looks) == (True, 0, 1)

@@ -82,6 +82,10 @@ class AndroidDevice:
                  reader: TreeReader | None = None) -> None:
         self._adb = adb or Adb()
         self.serial = serial or self._adb.serial or pick_serial(self._adb, allow_physical)
+        if not allow_physical and not self.serial.startswith("emulator-"):
+            raise ConfigError(f"{self.serial} is not an emulator. journey drives emulators "
+                              "only: it taps for real, and walks made for accessibility "
+                              "change the phone's text size and dark mode")
         self._adb.serial = self.serial
         self._sleep = sleep
         self._clock = clock
@@ -166,6 +170,28 @@ class AndroidDevice:
     def press_enter(self) -> None:
         self._input("keyevent", "66")
 
+    # ---- system settings a walk can be made under (journey.device.conditions) -------
+    def get_setting(self, namespace: str, key: str) -> str:
+        """A system setting's value; "" when it is not set."""
+        value = self._adb.text("shell", "settings", "get", namespace, key).strip()
+        return "" if value == "null" else value
+
+    def put_setting(self, namespace: str, key: str, value: str) -> None:
+        """Set a system setting; "" puts it back to "not set"."""
+        if value == "":
+            self._adb.text("shell", "settings", "delete", namespace, key)
+        else:
+            self._adb.text("shell", "settings", "put", namespace, key, value)
+
+    def night_mode(self) -> str:
+        """Dark mode: "yes", "no" or "auto"."""
+        out = self._adb.text("shell", "cmd", "uimode", "night")
+        m = re.search(r"Night mode:\s*(\w+)", out)
+        return m.group(1).lower() if m else ""
+
+    def set_night_mode(self, value: str) -> None:
+        self._adb.text("shell", "cmd", "uimode", "night", value)
+
     def hide_keyboard(self) -> bool:
         """The keyboard covers the lower half: a swipe there lands on keys, not the list."""
         if not self.keyboard_shown():
@@ -190,12 +216,6 @@ class AndroidDevice:
         out = self._adb.text("shell", "dumpsys", "package", package)
         m = re.search(r"versionName=(\S+)", out)
         return m.group(1) if m else ""
-
-    def responsive(self) -> bool:
-        try:
-            return self._adb.text("shell", "echo", "ok", timeout=15).strip() == "ok"
-        except DeviceError:
-            return False
 
     # ---- emulator snapshots: every run can start from the same clean state -----------
     def load_snapshot(self, name: str) -> None:

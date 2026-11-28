@@ -152,11 +152,12 @@ def turn_parts(app: App, platform: Platform, obs: Observation, journeys: list[Jo
                focus: Journey | None, moves_used: int, moves_max: int,
                history: list[str], notices: list[str],
                removed: list[Journey] | None = None, setup: bool = False,
-               visited: list[str] | None = None) -> tuple[str, str]:
+               visited: list[str] | None = None, screen: str | None = None) -> tuple[str, str]:
     """One move's prompt in two parts: what rarely changes between moves (the app, the
     journey list), sent first so it is read from the cache, then what changes every move.
     `visited`: the agent's own names for the screens it has been to, most visited first,
-    shown while it looks around so it goes somewhere new."""
+    shown while it looks around so it goes somewhere new. `screen`: the screen as text,
+    when the walk perceives it another way than by sight (journey.explore.view)."""
     stable = [f"App: {app.name} on {platform.label}. Signed out.",
               "== All journeys ==\n" + "\n".join(
                   f"- [{j.id}] {j.name} ({j.status.value})" for j in journeys)]
@@ -180,7 +181,7 @@ def turn_parts(app: App, platform: Platform, obs: Observation, journeys: list[Jo
         parts.append("== Your last moves ==\n" + "\n".join(f"- {h}" for h in history))
     if notices:
         parts.append("== Notices ==\n" + "\n".join(f"- {n}" for n in notices))
-    parts.append(_screen_block(obs))
+    parts.append(screen_block(obs) if screen is None else screen)
     return "\n\n".join(stable), "\n\n".join(parts)
 
 
@@ -199,7 +200,7 @@ def _shot_line(shot: Shot) -> str:
     return f"  {shot.seq}. {shot.screen} -> {shot.action}"
 
 
-def _screen_block(obs: Observation) -> str:
+def screen_block(obs: Observation) -> str:
     lines = [element_line(e) for e in obs.elements if _worth_listing(e)]
     more = ""
     if len(lines) > MAX_ELEMENTS:

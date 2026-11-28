@@ -2,7 +2,7 @@
 
 Opt-in only: set JOURNEY_BACKEND=api. Every call is billed to the API key's account, which
 is why the default stays the Claude plan (journey.llm.claude_code) and why this adapter
-never starts by itself. Needs the SDK: `pip install "appjourney[api]"`.
+never starts by itself. Needs the SDK: `pip install "mobile-journeys[api]"`.
 
 Each call is one Messages request, boxed in the same way as a plan call:
 
@@ -43,7 +43,7 @@ def load_sdk() -> ModuleType:
         return importlib.import_module("anthropic")
     except ImportError:
         raise ConfigError('JOURNEY_BACKEND=api needs the Anthropic SDK: '
-                          'pip install "appjourney[api]"') from None
+                          'pip install "mobile-journeys[api]"') from None
 
 
 class AnthropicAPILLM:

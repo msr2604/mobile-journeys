@@ -33,6 +33,7 @@ class Outcome:
     done: bool               # the action reached the phone
     detail: str              # what happened, for the model and the step log
     label: str = ""          # the label of what was acted on, if any
+    target: int = -1         # its index among the screen's elements, when there is one
 
 
 class Executor:
@@ -86,20 +87,21 @@ class Executor:
         if point is None:
             return Outcome(False, "refused: give an element index or x,y in 0..1000")
         label = el.label if el else _label_at(obs, *point)
+        target = el.index if el else _index_at(obs, *point)
         verdict = self._guard.check_tap(obs, *point)      # what the model saw
         if not verdict.ok:
-            return Outcome(False, f"refused by the guard: {verdict.reason}", label)
+            return Outcome(False, f"refused by the guard: {verdict.reason}", label, target)
         now = self._device.observe(screenshot=False)      # what is there now
         if not _same_target(obs, now, point):
-            return Outcome(False, CHANGED, label)
+            return Outcome(False, CHANGED, label, target)
         verdict = self._guard.check_tap(now, *point)
         if not verdict.ok:
-            return Outcome(False, f"refused by the guard: {verdict.reason}", label)
+            return Outcome(False, f"refused by the guard: {verdict.reason}", label, target)
         if action.type is ActionType.LONG_PRESS:
             self._device.long_press(*point)
-            return Outcome(True, f"long-pressed {label!r}", label)
+            return Outcome(True, f"long-pressed {label!r}", label, target)
         self._device.tap(*point)
-        return Outcome(True, f"tapped {label!r}", label)
+        return Outcome(True, f"tapped {label!r}", label, target)
 
     def _type(self, action: Action, obs: Observation) -> Outcome:
         el = _element(obs, action.element)
@@ -121,7 +123,7 @@ class Executor:
         if action.submit:
             self._device.press_enter()
         return Outcome(True, f"typed {action.text!r}" + (" and pressed Enter" if action.submit
-                                                        else ""), el.label)
+                                                        else ""), el.label, el.index)
 
     def _scroll(self, action: Action, obs: Observation) -> Outcome:
         direction = action.direction or "down"
@@ -164,6 +166,15 @@ def _point(obs: Observation, x: int, y: int) -> tuple[int, int] | None:
     if not (0 <= x <= COORD_MAX and 0 <= y <= COORD_MAX):
         return None
     return x * obs.size[0] // COORD_MAX, y * obs.size[1] // COORD_MAX
+
+
+def _index_at(obs: Observation, x: int, y: int) -> int:
+    """The element a touch at (x, y) lands on: the smallest one there that can be pressed,
+    else the smallest one with a label. -1 when nothing is there."""
+    under = [e for e in obs.elements if e.contains(x, y) and e.area > 0]
+    pressable = [e for e in under if e.clickable or e.long_clickable]
+    named = pressable or [e for e in under if e.label]
+    return min(named, key=lambda e: e.area).index if named else -1
 
 
 def _label_at(obs: Observation, x: int, y: int) -> str:

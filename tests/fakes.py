@@ -89,6 +89,9 @@ class FakePhone:
         self.typed: list[str] = []
         self.keyboard = False
         self.looks_with_picture = 0
+        self.settings: dict[tuple[str, str], str] = {}
+        self.setting_log: list[tuple[str, str, str]] = []
+        self.night = "no"
 
     # ---- Device -------------------------------------------------------------------
     def observe(self, screenshot: bool = True) -> Observation:
@@ -96,7 +99,8 @@ class FakePhone:
         screen = self.screens[self.current]
         return Observation(png=PNG if screenshot else b"", elements=tuple(screen.elements),
                            foreground=screen.foreground, size=(1080, 2400),
-                           keyboard=self.keyboard)
+                           # like the real phone: only a full look reads the keyboard
+                           keyboard=self.keyboard if screenshot else False)
 
     def tap(self, x: int, y: int) -> None:
         self.inputs.append(f"tap {x},{y}")
@@ -150,6 +154,30 @@ class FakePhone:
             lines += [f"      {name}{{abc123}} (id)", "        mState=7 mHidden=false",
                       "        mView=android.widget.FrameLayout{abc V.E...}"]
         return "\n".join(lines)
+
+    # ---- what live accessibility walks ask of a phone --------------------------------
+    def get_setting(self, namespace: str, key: str) -> str:
+        return self.settings.get((namespace, key), "")
+
+    def put_setting(self, namespace: str, key: str, value: str) -> None:
+        self.setting_log.append((namespace, key, value))
+        self.settings[namespace, key] = value
+
+    def night_mode(self) -> str:
+        return self.night
+
+    def set_night_mode(self, value: str) -> None:
+        self.setting_log.append(("night", "", value))
+        self.night = value
+
+    def installed(self, package: str) -> bool:
+        return package == self.package
+
+    def app_version(self, package: str) -> str:
+        return "1.0"
+
+    def close(self) -> None:
+        self.inputs.append("close")
 
     # ---- helpers ------------------------------------------------------------------
     def _go(self, name: str) -> None:

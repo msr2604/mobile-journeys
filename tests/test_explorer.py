@@ -12,7 +12,15 @@ from fakes import FakeClock, FakeLLM, FakePhone, FakeScreen, el, failing
 from journey.book import Book, BookStore, Journey, JourneyOp, Origin, Status
 from journey.catalog import Platform, find_app
 from journey.errors import PlanLimitError
-from journey.explore import Explorer, Recorder, RunRecord, Verifier, prompts, read_steps
+from journey.explore import (
+    Explorer,
+    Recorder,
+    RunRecord,
+    Verifier,
+    prompts,
+    read_steps,
+    read_tree,
+)
 from journey.explore.executor import Executor
 from journey.explore.prompts import SYSTEM
 from journey.explore.turn import Action, ActionType
@@ -569,3 +577,21 @@ def test_the_second_look_judges_the_main_result_as_the_user_would() -> None:
     journey = Journey(id="g", name="Gallery", goal="See and save pictures", steps=(),
                       importance=0.5, origin=Origin.RESEARCH)
     assert "not written" in prompts.verify_prompt(journey, ["full-screen image"])
+
+
+def test_each_move_saves_its_screen_and_the_control_that_was_used(tmp_path: Path) -> None:
+    """What the accessibility checks replay: the elements, the kind of action, the target."""
+    clock, device = FakeClock(), phone()
+    script = iter([turn(tap(1), screen="Home"), turn(state="completed", screen="Search")])
+    llm = FakeLLM(lambda request: next(script, turn()), clock, seconds=10)
+    explorer, _, space = setup(tmp_path, llm, clock, device, ["Search and read"])
+    explorer.run()
+    run = space.run("run-1")
+    first, last = read_steps(run)[:2]
+    tapped = device.screens["home"].elements[1]
+    assert (first["kind"], first["target"]) == ("tap", tapped.index)
+    assert first["tree"] == "shots/0001.json"
+    saved = read_tree(run, first["tree"])
+    assert saved is not None
+    assert next(e for e in saved.elements if e.index == first["target"]).label == tapped.label
+    assert (last["kind"], last["target"]) == ("", -1)        # ending a walk uses no control

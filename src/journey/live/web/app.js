@@ -3,6 +3,7 @@
 import { span } from "./format.js";
 import { isRunning, journeysOf, shotUrl, freshness } from "./model.js";
 import { headline, metrics, filterBar, journeyList, feed, coverageSheet, runOptions, freshnessText } from "./render.js";
+import { journeyPage, scorecardPage } from "./pages.js";
 
 // While a stage is running the page checks every 2 s. With nothing running it only needs
 // to notice a run starting, so it checks every 15 s, and not at all while the tab is hidden.
@@ -46,6 +47,27 @@ function renderList() {
   }
 }
 
+// Which page is showing: the list (no hash), one journey (#journey/ID) or the scorecard.
+function route() {
+  const hash = location.hash.replace(/^#/, "");
+  if (hash === "scorecard") return {page: "scorecard"};
+  if (hash.startsWith("journey/")) {
+    try { return {page: "journey", id: decodeURIComponent(hash.slice(8))}; }
+    catch { return {page: "journey", id: ""}; }          // a mangled address: "not on the list"
+  }
+  return {page: ""};
+}
+
+function renderPage() {
+  const where = route(), main = document.querySelector("main");
+  main.classList.toggle("onpage", !!where.page);
+  $("page").hidden = !where.page;
+  if (!where.page) return false;
+  put("page", where.page === "scorecard" ? scorecardPage(state)
+                                         : journeyPage(state, where.id, !!EMBEDDED));
+  return true;
+}
+
 function tick() {            // every second: freshness and the running clock, nothing else
   if (!state) return;
   const f = freshness(state, Date.now(), checkedAt, reachable, !!EMBEDDED, STALE_MS);
@@ -71,6 +93,7 @@ function render() {
     ? `Source: ${src.screens} screens and ${src.paths} paths in the code. Out of scope: ${src.screens_sign_in} need sign-in` +
       (src.screens_safety ? `, ${src.screens_safety} open only past a safety limit (paying, donating, publishing)` : "") + `. `
     : "") + (run && !run.is_latest ? "Showing an earlier run: journeys it did not walk are greyed out." : "");
+  renderPage();
   renderList();
   put("events", feed(state, everyEvent, openGroups));
   $("mode").textContent = everyEvent ? "show what changed" : "show every event";
@@ -134,6 +157,13 @@ document.addEventListener("keydown", e => {
   if (!$("viewer").classList.contains("open")) return;
   if (e.key === "ArrowLeft") { view.index -= 1; showShot(); }
   if (e.key === "ArrowRight") { view.index += 1; showShot(); }
+});
+
+window.addEventListener("hashchange", () => {
+  if (!state) return;
+  closeOverlays();
+  renderPage();
+  window.scrollTo(0, 0);
 });
 
 $("search").addEventListener("input", e => { ui.query = e.target.value; if (state) renderList(); });

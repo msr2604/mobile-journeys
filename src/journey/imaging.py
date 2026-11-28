@@ -19,10 +19,6 @@ log = logging.getLogger(__name__)
 JPEG_QUALITY = 80
 
 
-def can_shrink() -> bool:
-    return _has_pillow() or shutil.which("sips") is not None
-
-
 def shrink_to_jpeg(png: bytes, max_side: int) -> bytes | None:
     """`png` as a JPEG whose longest side is at most `max_side` pixels. None when it is
     already that small, when `max_side` is 0, or when it cannot be shrunk here."""

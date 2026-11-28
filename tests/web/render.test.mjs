@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { costRow, coverageSheet, feed, filterBar, freshnessText, headline, journeyList, journeyRow, metrics, statusPill } from "../../src/journey/live/web/render.js";
+import { journeyPage } from "../../src/journey/live/web/pages.js";
 import { journey, state } from "./fixtures.mjs";
 
 const HOSTILE = `</script><img src=x onerror=alert(1)>`;
@@ -24,7 +25,7 @@ test("the headline leads with one number and splits it underneath", () => {
   assert.match(headline(state([], {book: null})), /No journeys yet/);
 });
 
-test("a closed journey is one line; an open one shows everything", () => {
+test("a closed journey is one line; an open one shows the outcome and the screenshots", () => {
   const j = journey("save", "blocked", {
     name: "Save an article", stopped_by: "sign_in", outcome: "a sign-in screen", corrected: true,
     done_when: "the article is in Saved", seen_by: ["r1:purpose", "r2:gaps"],
@@ -39,12 +40,18 @@ test("a closed journey is one line; an open one shows everything", () => {
   assert.doesNotMatch(closed, /class="body"/);
   assert.doesNotMatch(closed, /<img/);                      // no pictures loaded until opened
   const open = journeyRow(s, j, true, false);
-  assert.match(open, /<b>Needed first:<\/b> an article is open/);
-  assert.match(open, /<b>What the app showed:<\/b> the app calls it &lt;Saved&gt;/);
-  for (const text of ["Expected steps", "the article is in Saved", "changed by the walk",
-                      "found by 2 searches", "1 of 1 source confirmed", "thin evidence",
-                      "quote found", "Tap the bookmark", "/thumbs/demo/android/runs/run-1/shots/0001.jpg"])
+  for (const text of ["a sign-in screen", "changed by the walk", "found by 2 searches",
+                      "1 of 1 source confirmed", "thin evidence", `href="#journey/save"`,
+                      "/thumbs/demo/android/runs/run-1/shots/0001.jpg"])
     assert.ok(open.includes(text), `missing: ${text}`);
+  // the rest is on the journey's own page, not in the row
+  for (const text of ["Expected steps", "Needed first", "Tap the bookmark"])
+    assert.ok(!open.includes(text), `should be on the page, not the row: ${text}`);
+  const page = journeyPage(s, "save", false);
+  assert.match(page, /<b>Needed first:<\/b> an article is open/);
+  assert.match(page, /<b>What the app showed:<\/b> the app calls it &lt;Saved&gt;/);
+  for (const text of ["Expected steps", "the article is in Saved", "quote found", "Tap the bookmark"])
+    assert.ok(page.includes(text), `missing on the page: ${text}`);
 });
 
 test("the list groups, filters, searches, and opens only what was asked for", () => {

@@ -20,6 +20,3 @@ class PlanLimitError(LLMError):
 class DeviceError(JourneyError):
     """The device did not do what was asked (adb failed, no screen, frozen emulator)."""
 
-
-class Blocked(JourneyError):
-    """The safety guard refused an action. The agent picks another one."""

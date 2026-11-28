@@ -1,0 +1,137 @@
+"""What stands in a screen-reader user's way on one screen, found by code.
+
+Five checks, each the same for any app on Android or iOS, each tied to a published rule
+(WCAG 2.2: 4.1.2 Name, Role, Value; 2.4.6 Headings and Labels; 2.5.8 Target Size, and the
+platforms' own guidance of 48 dp on Android and 44 pt on iOS):
+
+- unlabeled: a control with no name. The screen reader says only "button": the person
+  cannot know what it does. This blocks.
+- vague label: a name that says nothing: a placeholder ("button", "image"), a resource
+  name that leaked through ("ic_more_24"), or only a number ("7") on a screen that is not
+  a keypad or a row of page numbers. This hinders.
+- same label: several controls with the same name ("More options" five times). The person
+  cannot tell which is which without exploring around each. This hinders.
+- small target: a control smaller than 44 by 44 points. Hard to hit for people with low
+  vision or a tremor, and for anyone exploring by touch. This hinders. Two things are not
+  counted, as the rule itself says: a link inside a sentence (it is as tall as its line),
+  and a control of which only a sliver is on screen (it is scrolled half out of view).
+- order jump: the screen reader goes back up the screen (journey.screenreader.order), so
+  the screen is heard out of order. This hinders.
+
+Sizes are in points (dp on Android, pt on iOS). When the screen's density is not given it
+is estimated from the screen's width, which is right to within a few points on phones.
+"""
+
+import re
+from collections import Counter
+from dataclasses import asdict, dataclass
+from typing import Any
+
+from journey.screen import Element, Observation
+from journey.screenreader.announce import Announcement, announce
+from journey.screenreader.order import jumps
+
+MIN_TARGET = 44              # points: iOS's minimum; Android's guidance is 48
+SLIVER = 12                  # points: thinner than this, the control is cut off, not small
+PHONE_WIDTH = 400            # points: a typical phone, used when the density is unknown
+# A placeholder a developer left, or a resource name that leaked through. Real words that
+# happen to be short ("None", "View", "Item") are names like any other.
+VAGUE = re.compile(r"(?i)^(button|btn|image|img|imageview|imagebutton|unlabeled|untitled|"
+                   r"null|todo|[a-z]+(_[a-z0-9]+)+)$")
+NUMBER = re.compile(r"^\d+$")
+KEYPAD = 3                   # this many number-only controls: a keypad or page numbers
+BLOCKS, HINDERS = "blocks", "hinders"
+
+
+@dataclass(frozen=True, slots=True)
+class Finding:
+    kind: str                # unlabeled, vague_label, same_label, small_target, order_jump
+    severity: str            # "blocks" or "hinders"
+    index: int               # the element (the first one, for same_label)
+    detail: str              # in plain words
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass(frozen=True, slots=True)
+class ScreenAudit:
+    stops: list[Announcement]
+    findings: list[Finding]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"stops": [s.to_dict() for s in self.stops],
+                "findings": [f.to_dict() for f in self.findings]}
+
+
+def audit(screen: Observation, points_per_pixel: float | None = None) -> ScreenAudit:
+    """Every stop of the screen reader on `screen`, and what is wrong with them."""
+    stops = announce(screen.elements)
+    scale = points_per_pixel or (PHONE_WIDTH / screen.size[0] if screen.size[0] else 1.0)
+    by_index = {e.index: e for e in screen.elements}
+    numbers = sum(1 for s in stops if s.actionable and NUMBER.match(s.label))
+    findings = []
+    for stop in stops:
+        if not stop.actionable or "disabled" in stop.state:
+            continue
+        element = by_index[stop.index]
+        what = stop.role or "control"
+        if not stop.label:
+            findings.append(Finding("unlabeled", BLOCKS, stop.index,
+                                    f"a {what} with no name: the screen reader says only "
+                                    f"\"{stop.text}\""))
+        elif ((VAGUE.match(stop.label) or (NUMBER.match(stop.label) and numbers < KEYPAD))
+              and not _in_a_sentence(element, screen)):
+            findings.append(Finding("vague_label", HINDERS, stop.index,
+                                    f"the {what} is named \"{stop.label}\", which does not "
+                                    "say what it does"))
+        x1, y1, x2, y2 = element.bounds
+        width, height = (x2 - x1) * scale, (y2 - y1) * scale
+        small = SLIVER <= min(width, height) < MIN_TARGET
+        if small and not _in_a_sentence(element, screen):
+            findings.append(Finding("small_target", HINDERS, stop.index,
+                                    f"\"{stop.label or UNNAMED}\" is about {width:.0f} by "
+                                    f"{height:.0f} points; at least {MIN_TARGET} by "
+                                    f"{MIN_TARGET} is needed to hit it reliably"))
+    names = Counter(s.label.lower() for s in stops if s.actionable and s.label)
+    for label, count in names.items():
+        if count > 1:
+            first = next(s for s in stops if s.actionable and s.label.lower() == label)
+            findings.append(Finding("same_label", HINDERS, first.index,
+                                    f"{count} controls are all named \"{first.label}\": "
+                                    "they cannot be told apart by ear"))
+    for before, after in jumps(stops, screen.elements):
+        findings.append(Finding("order_jump", HINDERS, after.index,
+                                f"after \"{before.text}\" the screen reader goes back up "
+                                f"the screen to \"{after.text}\": the screen is heard out "
+                                "of order"))
+    return ScreenAudit(stops, findings)
+
+
+UNNAMED = "a control with no name"
+
+
+def _in_a_sentence(control: Element, screen: Observation) -> bool:
+    """The control is a link inside running text: it has words of its own, it is about as
+    tall as a line of text, text touches it on its line, and that line holds plain text.
+    (Buttons in a row have other buttons beside them; a switch beside its label has no
+    words of its own; a button at the far end of a heading does not touch it.)"""
+    if not (control.text or control.desc).strip() or control.checkable or control.editable:
+        return False
+    x1, y1, x2, y2 = control.bounds
+    height = max(1, y2 - y1)
+    touches = plain = False
+    for other in screen.elements:
+        if other is control or not (other.text or other.desc).strip() or other.area <= 0:
+            continue
+        if other.editable or other.checkable:
+            continue
+        ox1, oy1, ox2, oy2 = other.bounds
+        if ox1 <= x1 and oy1 <= y1 and x2 <= ox2 and y2 <= oy2:
+            continue                             # the text around a control is its own label
+        on_line = min(y2, oy2) - max(y1, oy1) >= 0.5 * height
+        if not on_line or height > 1.5 * max(1, oy2 - oy1):
+            continue
+        touches = touches or max(ox1 - x2, x1 - ox2) <= height    # right beside it
+        plain = plain or not (other.clickable or other.long_clickable)
+    return touches and plain

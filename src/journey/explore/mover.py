@@ -19,6 +19,7 @@ import time
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Any
 
 from journey.book import Book, Origin, Status, Stopped
 from journey.book.book import Clock
@@ -34,6 +35,7 @@ from journey.explore.second_look import SecondLooks
 from journey.explore.settle import settled_look
 from journey.explore.turn import TURN_SCHEMA, ActionType, JourneyState, Turn, Worked
 from journey.explore.verifier import Verifier
+from journey.explore.view import Probe, ScreenView, Sighted
 from journey.llm import LLM, Request, ask_with_retry
 from journey.safety import Guard
 from journey.screen import Observation
@@ -74,7 +76,8 @@ class Mover:
                  record: RunRecord, clock: Clock, sleep: Callable[[float], None],
                  verifier: Verifier | None = None,
                  settle_seconds: float = SETTLE_SECONDS,
-                 background_checks: bool = True) -> None:
+                 background_checks: bool = True, view: ScreenView | None = None,
+                 probes: tuple[Probe, ...] = (), fixed_list: bool = False) -> None:
         self._llm = llm
         self._device = device
         self._guard = guard
@@ -88,6 +91,11 @@ class Mover:
         self._sleep = sleep
         self._checks = SecondLooks(verifier, book, background_checks) if verifier else None
         self._settle_seconds = settle_seconds
+        self._view: ScreenView = view or Sighted()
+        self._probes = probes
+        self._fixed_list = fixed_list               # walk only what is listed: add nothing
+        self._probed: dict[str, Any] = {}           # what the probes found on this screen
+        self._settled = True
         self._visited: Counter[str] = Counter()     # the agent's names for screens seen
         self._structures: set[str] = set()          # kinds of screen seen (no model)
         self._executor = Executor(device, guard, sleep)
@@ -140,7 +148,10 @@ class Mover:
         started = time.monotonic()
         try:
             obs = self._observe(notices)
-            new_screen = self._new_structure(obs)
+            kind = uitree.structure(obs.elements)
+            new_screen = int(bool(obs.elements) and kind not in self._structures)
+            if new_screen and self._probes and not self._probed:
+                obs = self._probe(obs, notices)
             showing = self._showing()        # read with the screenshot, before any action
             looked = time.monotonic()
             fresh_start, self._fresh_start = self._fresh_start, False
@@ -155,6 +166,7 @@ class Mover:
             self._quiet.attempt_failed()     # no answer is not "nothing new"
             return Moved()
         self._failures = 0
+        self._structures.add(kind)               # seen, now that a move on it happened
         notices.clear()
         self._look_back(turn, history, notices)
         added = self._apply_ops(turn)
@@ -183,7 +195,13 @@ class Mover:
 
     def _act(self, turn: Turn, obs: Observation, notices: list[str]) -> tuple[Outcome, str]:
         """Hand the chosen action to the executor; what did not happen becomes a notice."""
-        outcome = self._executor.run(turn.action, obs)
+        pointed = (turn.action.type in (ActionType.TAP, ActionType.LONG_PRESS)
+                   and not 0 <= turn.action.element < len(obs.elements))
+        if pointed and not self._view.points:
+            outcome = Outcome(False, "refused: in this walk only the listed items can be "
+                                     "used, not a point on the screen")
+        else:
+            outcome = self._executor.run(turn.action, obs)
         if not outcome.done:
             notices.append(outcome.detail)
         self._after_action(notices)
@@ -204,27 +222,47 @@ class Mover:
     def _look(self) -> Observation:
         """A look at a screen that has come to rest (see `settle`)."""
         look = settled_look(self._device, self._sleep, self._settle_seconds)
-        self._relooks = look.relooks
+        self._relooks, self._settled = look.relooks, look.settled
         return look.obs
+
+    def _probe(self, obs: Observation, notices: list[str]) -> Observation:
+        """Run the walk's probes on a kind of screen seen for the first time, then look
+        again: a probe takes time, and the screen may have moved on."""
+        found: dict[str, Any] = {}
+
+        def look() -> Observation:               # all a probe gets: a glance, no input
+            return self._device.observe(screenshot=False)
+
+        for probe in self._probes:
+            try:
+                found.update(probe(look, obs) or {})
+            except DeviceError as err:
+                log.warning("a probe failed: %s", err)
+        self._probed = found
+        return self._observe(notices) if found else obs
 
     def _decide(self, obs: Observation, focus_id: str, move: int, moves_max: int,
                 history: list[str], notices: list[str],
                 setup: bool) -> tuple[Turn, Spent]:
         focus = self._book.get(focus_id) if focus_id else None
         visited = [name for name, _ in self._visited.most_common(VISITED_SHOWN)]
+        described, pictures = self._view.describe(obs)
         stable, prompt = prompts.turn_parts(self._app, self._platform, obs,
                                             self._book.journeys, focus, move, moves_max,
                                             history, notices, self._book.removed,
-                                            setup=setup, visited=visited)
+                                            setup=setup, visited=visited, screen=described)
+        system = prompts.SYSTEM + (f"\n{self._view.rules}" if self._view.rules else "")
         reply = ask_with_retry(self._llm, Request(
-            system=prompts.SYSTEM, prefix=stable, prompt=prompt, schema=TURN_SCHEMA,
-            images=(obs.png,)))
+            system=system, prefix=stable, prompt=prompt, schema=TURN_SCHEMA,
+            images=pictures))
         return Turn.parse(reply.data), Spent(reply.seconds, reply.tokens_in,
                                              reply.tokens_out, reply.cost_usd)
 
     def _apply_ops(self, turn: Turn) -> int:
         added = 0
         for op in turn.ops:
+            if self._fixed_list and op.op == "add":
+                continue                 # this walk is of the journeys it was given, no more
             event = self._book.apply(op, ACTOR, Origin.EXPLORER)
             if event is not None and event.kind == "added":
                 added += 1
@@ -259,6 +297,9 @@ class Mover:
         the next turn needs to know about this one."""
         self._seq += 1
         shot_file, thumb = self._recorder.save_shot(self._seq, obs.png)
+        tree_file = self._recorder.save_tree(self._seq, obs)
+        probed, self._probed = self._probed, {}
+        probe_file = self._recorder.save_probe(self._seq, probed) if probed else ""
         if focus_id:
             self._book.add_shot(focus_id, shot_file, turn.screen, action, turn.note, ACTOR,
                                 thumb)
@@ -273,7 +314,8 @@ class Mover:
             outcome=outcome.detail, done=outcome.done, shot=shot_file, signature=signature,
             thumb=thumb, prev_worked=turn.worked.value, prev_note=turn.result_note,
             fresh_start=fresh_start, look_s=timing[0], act_s=timing[1], total_s=timing[2],
-            relooks=self._relooks,
+            relooks=self._relooks, settled=self._settled, probe=probe_file, tree=tree_file,
+            kind="" if ending else turn.action.type.value, target=outcome.target,
             seconds=spent.seconds, tokens_in=spent.tokens_in, tokens_out=spent.tokens_out,
             cost_usd=round(spent.cost_usd + self.late_cost(), 4)))
         self._last_signature = signature
@@ -283,14 +325,6 @@ class Mover:
             ActionType.WAIT, ActionType.RESTART)
         if outcome.done and turn.action.type is ActionType.RESTART:
             self._fresh_start = True
-
-    def _new_structure(self, obs: Observation) -> int:
-        """1 when this kind of screen was not seen before in the run, else 0."""
-        kind = uitree.structure(obs.elements)
-        if not obs.elements or kind in self._structures:
-            return 0
-        self._structures.add(kind)
-        return 1
 
     def _end_walk(self, journey_id: str, turn: Turn) -> None:
         """Record how a walk ended: why it stopped short, or, for "completed", start the

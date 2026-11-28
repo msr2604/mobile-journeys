@@ -44,6 +44,7 @@ from journey.explore.mover import ACTOR, SETTLE_SECONDS, Mover
 from journey.explore.recorder import Recorder, RunRecord
 from journey.explore.turn import JourneyState
 from journey.explore.verifier import Verifier
+from journey.explore.view import Probe, ScreenView
 from journey.llm import LLM
 from journey.safety import Guard
 from journey.stopping import QuietWindow
@@ -66,7 +67,8 @@ class Explorer:
                  clock: Clock = utc_now, sleep: Callable[[float], None] = time.sleep,
                  verifier: Verifier | None = None, setup_moves: int = SETUP_MOVES,
                  settle_seconds: float = SETTLE_SECONDS,
-                 background_checks: bool = True) -> None:
+                 background_checks: bool = True, view: ScreenView | None = None,
+                 probes: tuple[Probe, ...] = (), fixed_list: bool = False) -> None:
         self._book = book
         self._recorder = recorder
         self._quiet = quiet
@@ -80,7 +82,8 @@ class Explorer:
                             quiet=quiet, app=app, platform=platform, record=record,
                             clock=clock, sleep=sleep, verifier=verifier,
                             settle_seconds=settle_seconds,
-                            background_checks=background_checks)
+                            background_checks=background_checks, view=view, probes=probes,
+                            fixed_list=fixed_list)
 
     # ---- the loop ------------------------------------------------------------------
     def run(self) -> ExploreResult:

@@ -192,3 +192,35 @@ details summary { cursor: pointer; }
 .credit { max-width: 1240px; margin: 0 auto; padding: 0 20px 28px; color: var(--muted);
   font-size: var(--t-meta); }
 .credit a { color: inherit; }
+
+/* findings of the accessibility checks */
+.access { margin: 6px 0 0; padding-left: 20px; font-size: var(--t-meta); color: var(--muted); }
+.access li { margin-top: 4px; } .access b { color: var(--ink); }
+.journey .more { margin: 10px 0 0; font-size: var(--t-meta); }
+.journey .more a, .back a { color: var(--accent); text-decoration: none; }
+
+/* a full page: one journey, or the scorecard. The list and the feed step aside. */
+main.onpage > .top, main.onpage > .list, main.onpage > .feed { display: none; }
+.page { grid-column: 1 / -1; max-width: 980px; }
+.page .back { margin: 0 0 10px; font-size: var(--t-meta); }
+.pagehead { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.pagehead h2 { font-size: 22px; font-weight: 650; letter-spacing: -.01em; }
+.page .goal { color: var(--muted); margin: 6px 0 14px; }
+.page .panel { padding: 14px 18px 18px; margin-bottom: 14px; }
+.page .panel > h2 { font-size: var(--t-title); display: flex; gap: 12px; align-items: baseline;
+  flex-wrap: wrap; justify-content: space-between; }
+.page h3 { font-size: var(--t-body); font-weight: 600; margin-top: 14px; }
+.page p { margin: 8px 0 0; } .page ol { margin: 6px 0 0; padding-left: 20px; }
+.page .fine { color: var(--muted); font-size: var(--t-meta); margin-top: 3px; }
+.check { border-top: 1px solid var(--line); padding: 2px 0 12px; }
+.check:first-of-type { border-top: 0; }
+.check h3 { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.check.idle h3 { color: var(--muted); font-weight: 500; }
+.check details { margin-top: 6px; font-size: var(--t-meta); color: var(--muted); }
+.card { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: var(--t-meta); }
+.card th { text-align: left; color: var(--muted); font-weight: 500; padding: 4px 8px 6px 0;
+  border-bottom: 1px solid var(--line); white-space: nowrap; }
+.card td { padding: 7px 8px 7px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+.card td:first-child { font-size: var(--t-body); }
+.card a { color: var(--accent); text-decoration: none; }
+.wide { overflow-x: auto; }

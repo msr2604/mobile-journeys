@@ -1,0 +1,331 @@
+"""The smaller accessibility checks: reading order, layout, motion, keys, words, scorecard."""
+
+from typing import Any
+
+import pytest
+
+from fakes import PNG, FakeClock, FakeLLM, el
+from journey import access
+from journey.keys import Step as KeyStep
+from journey.keys import check as check_keys
+from journey.layout import fit
+from journey.layout import review as review_layout
+from journey.llm import Request
+from journey.motion import from_wait, watch
+from journey.scorecard import CRITERIA, Evidence, build, markdown
+from journey.screen import Element, Observation
+from journey.screenreader import ByEar, audit
+from journey.words import measure, review, texts_of
+
+
+def screen(*elements: Element) -> Observation:
+    return Observation(png=PNG, elements=elements, foreground="com.example", size=(1080, 2400))
+
+
+# ---- reading order -------------------------------------------------------------------------
+def test_a_screen_read_top_to_bottom_has_no_order_jump() -> None:
+    report = audit(screen(el(0, "Title", clickable=False, bounds=(0, 100, 1080, 300)),
+                          el(1, "Open", bounds=(0, 400, 540, 600)),
+                          el(2, "Share", bounds=(540, 400, 1080, 600)),     # same row: fine
+                          el(3, "Home", bounds=(0, 2200, 1080, 2400))))
+    assert [f for f in report.findings if f.kind == "order_jump"] == []
+
+
+def test_going_back_up_the_screen_is_an_order_jump() -> None:
+    report = audit(screen(el(0, "Article text", clickable=False, bounds=(0, 600, 1080, 2000)),
+                          el(1, "Back to the list", bounds=(0, 100, 400, 300))))   # read second
+    jumps = [f for f in report.findings if f.kind == "order_jump"]
+    assert len(jumps) == 1
+    assert "goes back up the screen to \"Back to the list, button\"" in jumps[0].detail
+
+
+# ---- a walk by ear ---------------------------------------------------------------------------
+def test_by_ear_the_agent_gets_what_is_read_out_and_no_picture() -> None:
+    view = ByEar()
+    text, pictures = view.describe(screen(
+        el(0, "Search Wikipedia", bounds=(0, 100, 1080, 300)),
+        el(1, "", cls="android.widget.ImageButton", bounds=(900, 400, 1080, 600)),
+        el(2, "Results", cls="android.widget.ListView", clickable=False, scrollable=True,
+           bounds=(0, 700, 1080, 2400))))
+    assert pictures == ()
+    assert "[0] Search Wikipedia, button" in text
+    assert "[1] unlabeled, button" in text
+    assert "can be scrolled" in text
+    assert view.points is False
+    assert "no picture" in view.rules
+    assert "finds nothing to read" in view.describe(screen())[0]
+
+
+# ---- layout: does it fit with large text -----------------------------------------------------
+def test_text_past_the_edge_and_texts_running_into_each_other_do_not_fit() -> None:
+    problems = fit(screen(
+        el(0, "A long button label", bounds=(700, 100, 1300, 300)),               # past the side
+        el(1, "Total", clickable=False, bounds=(40, 500, 600, 600)),
+        el(2, "$12.00", clickable=False, bounds=(450, 500, 900, 600)),            # into "Total"
+        el(3, "Row", clickable=False, bounds=(0, 800, 1080, 1000)),
+        el(4, "Inside the row", clickable=False, bounds=(40, 820, 600, 980))))    # contained: fine
+    assert [(p.kind, p.index, p.certain) for p in problems] == [("off_screen", 0, True),
+                                                                ("overlap", 1, False)]
+    assert "\"Total\" and \"$12.00\" may run into each other" in problems[1].detail
+
+
+def looker(findings: list[dict[str, Any]], seen: list[Request]) -> FakeLLM:
+    def answer(request: Request) -> dict[str, Any]:
+        seen.append(request)
+        return {"findings": findings, "summary": "one line"}
+
+    return FakeLLM(answer, cost_usd=0.02)
+
+
+def test_the_large_text_verdict_is_set_from_what_code_and_the_model_found() -> None:
+    seen: list[Request] = []
+    cut = {"kind": "cut_off", "where": "Save button", "what": "reads 'Sa...'",
+           "severity": "serious"}
+    result = review_layout(looker([cut], seen), PNG, screen(el(0, "Save")))
+    assert len(seen[0].images) == 1
+    assert result.verdict == "fails"
+    assert result.seen[0].kind == "cut_off"
+    assert review_layout(looker([], []), PNG).verdict == "passes"
+    minor = {**cut, "severity": "minor"}
+    assert review_layout(looker([minor], []), PNG).verdict == "check"
+    off = screen(el(0, "Wide", bounds=(900, 0, 1400, 100)))
+    assert review_layout(looker([], []), PNG, off).verdict == "fails"      # code is certain
+    # two boxes that overlap are only a place to look: the model did not confirm it
+    asked: list[Request] = []
+    maybe = screen(el(0, "A paragraph with a link", clickable=False, bounds=(0, 0, 900, 200)),
+                   el(1, "a link", clickable=False, bounds=(700, 100, 1000, 300)))
+    unconfirmed = review_layout(looker([], asked), PNG, maybe)
+    assert (unconfirmed.verdict, unconfirmed.problems) == ("passes", [])
+    assert "often innocent" in asked[0].prompt
+
+
+# ---- motion and time -----------------------------------------------------------------------
+def frames(*labels: tuple[str, ...]) -> list[Observation]:
+    return [screen(*(el(i, label, bounds=(0, 200 * i, 1080, 200 * i + 150))
+                     for i, label in enumerate(row))) for row in labels]
+
+
+def watcher(shown: list[Observation]) -> tuple[Any, Any, Any]:
+    clock = FakeClock()
+    script = iter(shown)
+    last = [shown[0]]
+
+    def look() -> Observation:
+        last[0] = next(script, last[0])
+        return last[0]
+
+    def start() -> float:
+        return float(clock.t)
+
+    return look, clock.advance, start
+
+
+def test_a_still_screen_has_nothing_to_report() -> None:
+    look, sleep, now = watcher(frames(("Home", "Search")))
+    motion = watch(look, sleep, now, seconds=4, interval=0.5)
+    assert (motion.changes, motion.findings) == (0, [])
+
+
+def test_content_that_keeps_changing_for_more_than_five_seconds_needs_a_pause() -> None:
+    slides = frames(*[(f"Slide {n}",) for n in range(30)])
+    look, sleep, now = watcher(slides)
+    motion = watch(look, sleep, now, seconds=8, interval=0.5)
+    assert motion.moving_for > 5
+    assert [f.kind for f in motion.findings] == ["moves"]      # the slides are not "messages"
+    paused = [screen(*o.elements, el(9, "Pause", bounds=(0, 2000, 300, 2200))) for o in slides]
+    look, sleep, now = watcher(paused)
+    assert watch(look, sleep, now, seconds=8, interval=0.5).findings == []
+
+
+def test_a_message_that_goes_away_by_itself_is_reported_with_how_long_it_stayed() -> None:
+    home, saved = ("Home",), ("Home", "Saved to list. Undo")
+    look, sleep, now = watcher(frames(home, saved, saved, saved, saved, home))
+    motion = watch(look, sleep, now, seconds=6, interval=0.5)
+    found = motion.findings
+    assert [f.kind for f in found] == ["vanishing_message"]
+    assert "Saved to list. Undo" in found[0].detail
+    assert found[0].seconds == 2.0
+
+
+def test_a_walks_own_wait_gives_the_coarse_answer() -> None:
+    assert from_wait(True, 3.0) == []
+    assert from_wait(False, 3.0)[0].kind == "moves"
+
+
+# ---- keyboard and switch ---------------------------------------------------------------------
+def focusable(index: int, label: str, can: bool = True, **more: Any) -> Element:
+    return el(index, label, focusable=can, bounds=(0, 200 * index, 1080, 200 * index + 150),
+              **more)
+
+
+def test_a_control_that_cannot_take_focus_blocks_a_keyboard_user() -> None:
+    home = screen(focusable(0, "Search"), focusable(1, "Menu", can=False))
+    fine = check_keys([KeyStep(home, "tap", 0, "Home")])
+    assert fine.verdict == "can be done"
+    stuck = check_keys([KeyStep(home, "tap", 0, "Home"), KeyStep(home, "tap", 1, "Home")])
+    assert stuck.verdict == "blocked"
+    assert "blocked at step 2 (Home)" in stuck.summary
+    assert "\"Menu\" cannot take focus" in stuck.steps[1].why
+
+
+def test_a_long_press_or_a_sideways_swipe_needs_another_way() -> None:
+    home = screen(focusable(0, "Moon"))
+    result = check_keys([KeyStep(home, "tap", 0, "List"), KeyStep(home, "long_press", 0, "List"),
+                         KeyStep(home, "scroll", name="Gallery", direction="left"),
+                         KeyStep(home, "scroll", name="List", direction="down")])
+    assert result.verdict == "hard"
+    assert [s.outcome for s in result.steps] == ["ok", "gesture", "gesture", "skipped"]
+
+
+def test_a_screen_that_does_not_say_what_takes_focus_is_not_judged() -> None:
+    old = screen(el(0, "Search"), el(1, "Menu"))                     # no focusable flags at all
+    assert check_keys([KeyStep(old, "tap", 0, "Home")]).verdict == "not checked"
+
+
+# ---- plain words ---------------------------------------------------------------------------
+def test_the_reading_level_is_measured_from_sentences_not_labels() -> None:
+    assert measure(["Save", "Settings", "Search Wikipedia"]) is None
+    easy = measure(["Tap the star to save this page for later."])
+    hard = measure(["Authentication credentials necessitate periodic revalidation to "
+                    "facilitate uninterrupted synchronisation of personalised configuration."])
+    assert easy is not None
+    assert hard is not None
+    assert easy.grade < 6 < hard.grade
+    assert hard.long_words > easy.long_words
+
+
+def test_each_text_is_judged_once_under_the_screen_it_first_appears_on() -> None:
+    seen: list[Request] = []
+    jargon = {"kind": "jargon", "screen": "Settings", "words": "Sync", "why": "insider word",
+              "plainer": "Keep in step", "severity": "minor"}
+    result = review(looker([jargon], seen), [("Home", ["Search", "Sync"]),
+                                             ("Settings", ["Sync", "Sign out"])])
+    assert seen[0].prompt.count("- Sync") == 1
+    assert "== Settings ==\n- Sign out" in seen[0].prompt
+    assert seen[0].images == ()
+    assert (result.verdict, result.seen[0].plainer) == ("check", "Keep in step")
+    serious = {**jargon, "kind": "unclear_error", "severity": "serious"}
+    assert review(looker([serious], []), [("Home", ["Error 5"])]).verdict == "fails"
+    assert review(looker([], []), []).verdict == "passes"            # no words, no call
+
+
+def test_a_screens_texts_are_listed_once_each() -> None:
+    texts = texts_of([el(0, "Save"), el(1, "Save"), el(2, "", desc="More options"), el(3, "")])
+    assert texts == ["Save", "More options"]
+
+
+# ---- the scorecard ---------------------------------------------------------------------------
+def test_each_rule_fails_is_clear_or_was_not_checked() -> None:
+    no_name = "a button with no name"
+    evidence = [Evidence("unlabeled", "reader", "Save an article", "Home", no_name),
+                Evidence("unlabeled", "reader", "Open tabs", "Home", no_name),
+                Evidence("contrast", "colours", "Save an article", "Settings",
+                         "\"Hint\": 2.1 to 1")]
+    card = build(evidence, {"reader", "colours"})
+    by_id = {r.id: r for r in card.rows}
+    names = by_id["4.1.2"]
+    assert (names.status, names.findings, names.journeys) == ("fails", 2, 2)
+    assert by_id["1.1.1"].status == "fails"                 # one finding can break two rules
+    assert by_id["1.4.3"].examples == ["Save an article · Settings: \"Hint\": 2.1 to 1"]
+    assert by_id["2.5.8"].status == "no problem found"      # the screen reader check covers it
+    assert by_id["2.1.1"].status == "not checked"           # the keyboard check did not run
+    assert card.counts["fails"] == 3
+    assert sum(card.counts.values()) == len(CRITERIA)
+
+
+def test_nothing_is_called_met_and_the_table_can_be_pasted() -> None:
+    card = build([], set())
+    assert {r.status for r in card.rows} == {"not checked"}
+    text = markdown(build([Evidence("moves", "motion", "Home", "", "kept moving | 8 s")],
+                          {"motion"}), "Scorecard: Demo")
+    assert text.startswith("# Scorecard: Demo")
+    assert "| 2.2.2 Pause, Stop, Hide | A |" in text
+    assert "kept moving / 8 s" in text         # a bar in an example cannot break the table
+    assert "not a claim" in text.lower() or "evidence against a rule" in text.lower()
+
+
+def test_every_rule_is_covered_by_a_check_and_has_kinds() -> None:
+    assert all(c.kinds and c.checks and c.level in ("A", "AA", "AAA") for c in CRITERIA)
+    assert len({c.id for c in CRITERIA}) == len(CRITERIA)
+
+
+@pytest.mark.parametrize("words", ["pause", "Stop", "Close ad"])
+def test_a_way_to_pause_is_recognised_by_its_name(words: str) -> None:
+    moving = [screen(el(0, f"Slide {n}", bounds=(0, 0, 1080, 300)),
+                     el(1, words, bounds=(0, 400, 300, 600))) for n in range(30)]
+    look, sleep, now = watcher(moving)
+    assert watch(look, sleep, now, seconds=8, interval=0.5).findings == []
+
+
+def test_two_columns_read_one_after_the_other_are_not_an_order_jump() -> None:
+    """"123 / Followers | 45 / Following": from the foot of one column to the head of the
+    next is how columns are read."""
+    report = audit(screen(
+        el(0, "123", clickable=False, bounds=(0, 400, 540, 500)),
+        el(1, "Followers", clickable=False, bounds=(0, 500, 540, 600)),
+        el(2, "45", clickable=False, bounds=(540, 400, 1080, 500)),
+        el(3, "Following", clickable=False, bounds=(540, 500, 1080, 600))))
+    assert [f for f in report.findings if f.kind == "order_jump"] == []
+
+
+def test_text_that_is_replaced_where_it_stood_is_not_a_vanished_message() -> None:
+    loading = screen(el(0, "Loading...", clickable=False, bounds=(0, 400, 1080, 600)))
+    loaded = screen(el(0, "Moon", clickable=False, bounds=(0, 400, 1080, 600)))
+    look, sleep, now = watcher([loading, loading, loaded])
+    assert watch(look, sleep, now, seconds=4, interval=0.5).findings == []
+    clock_a = screen(el(0, "12:01", clickable=False, bounds=(0, 0, 200, 80)))
+    clock_b = screen(el(0, "12:02", clickable=False, bounds=(0, 0, 200, 80)))
+    look, sleep, now = watcher([clock_a, clock_a, clock_b])
+    assert watch(look, sleep, now, seconds=4, interval=0.5).findings == []
+
+
+def test_a_row_that_scrolls_sideways_may_reach_past_the_edge() -> None:
+    chips = screen(el(0, "Trending", bounds=(900, 100, 1300, 200), in_list=True),
+                   el(1, "A real overflow", bounds=(900, 400, 1300, 500)))
+    assert [(p.kind, p.index) for p in fit(chips)] == [("off_screen", 1)]
+
+
+def test_every_kind_of_finding_the_glue_files_is_known_to_the_scorecard() -> None:
+    """A kind no rule lists would be silently dropped from the scorecard."""
+    known = {kind for c in CRITERIA for kind in c.kinds}
+    found = {
+        access.READER: {"verdict": "blocked", "steps": [
+            {"outcome": o, "screen": "s", "why": "w", "findings": [
+                {"kind": k, "index": i, "detail": "d"} for i, k in enumerate(
+                    ["unlabeled", "vague_label", "same_label", "small_target", "order_jump"])]}
+            for o in ("unlabeled", "lost", "misled")]},
+        access.COLOURS: {"verdict": "fails", "screens": [{
+            "screen": "s", "contrast_failures": [{"text": "t", "ratio": 2, "needed": 4.5}],
+            "seen": [{"kind": k, "where": "w", "what": "x"} for k in (
+                "colour_only", "states_look_alike", "low_contrast", "text_over_picture",
+                "vanishes")]}]},
+        access.LARGE_TEXT: {"verdict": "fails", "walk": "blocked", "summary": "s", "screens": [{
+            "screen": "s", "problems": [{"kind": "off_screen", "detail": "d"}],
+            "seen": [{"kind": k, "where": "w", "what": "x"} for k in (
+                "cut_off", "clipped", "overlap", "out_of_reach", "did_not_grow")]}]},
+        access.KEYS: {"verdict": "blocked", "steps": [
+            {"outcome": o, "screen": "s", "why": "w"} for o in ("unreachable", "gesture")]},
+        access.WORDS: {"verdict": "fails", "seen": [
+            {"kind": k, "screen": "s", "words": "w", "why": "y"} for k in (
+                "jargon", "unclear_action", "unclear_error", "two_names", "abbreviation",
+                "long_sentence")]},
+        access.MOTION: {"verdict": "fails", "findings": [
+            {"kind": k, "screen": "s", "detail": "d"} for k in ("moves", "vanishing_message")]},
+        access.BLIND: {"verdict": "blocked", "summary": "s"},
+    }
+    emitted = {e.kind for check, result in found.items()
+               for e in access._evidence(check, "a journey", result)}
+    assert emitted <= known, emitted - known
+    assert len(emitted) > 25                               # and the fixture really covers them
+
+
+def test_a_row_is_reached_through_its_list() -> None:
+    """Rows of a list seldom take focus themselves: the list does, and arrow keys pick."""
+    contents = screen(
+        el(0, "", cls="android.widget.ListView", clickable=False, focusable=True,
+           scrollable=True, bounds=(0, 200, 1080, 2000)),
+        el(1, "Sun", cls="android.widget.LinearLayout", in_list=True, bounds=(0, 400, 1080, 560)),
+        el(2, "Orphan", cls="android.widget.LinearLayout", in_list=False,
+           bounds=(0, 2100, 1080, 2260)))
+    assert check_keys([KeyStep(contents, "tap", 1, "Contents")]).verdict == "can be done"
+    assert check_keys([KeyStep(contents, "tap", 2, "Contents")]).verdict == "blocked"

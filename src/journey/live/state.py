@@ -61,6 +61,7 @@ def app_state(ws: Workspace, app: App, platform: Platform, run_id: str = "") -> 
         "book": book,
         "estimate": _estimate(book),
         "lessons": _lessons(ws),
+        "access": _access(space),
         "feed": digest(events),
         "events": read_events(space, EVENT_LIMIT),
         "source": source,
@@ -75,7 +76,7 @@ def state_token(ws: Workspace, app: App, platform: Platform, run_id: str = "") -
     the files behind it, without reading them."""
     space = ws.app(app, platform)
     run_space = _pick_run(space, run_id)
-    files = [space.book, space.events, space.source, ws.lessons]
+    files = [space.book, space.events, space.source, ws.lessons, space.access]
     if run_space is not None:
         files += [run_space.meta, run_space.steps]
     runs = len(list(space.runs.iterdir())) if space.runs.is_dir() else 0
@@ -185,6 +186,16 @@ def _run(run_space: RunSpace | None, steps: list[dict[str, Any]],
                    "total_s": round(sum(s.get("total_s", 0) for s in timed) / n, 1)}
         if timed else None,
     }
+
+
+def _access(space: AppSpace) -> dict[str, Any] | None:
+    """What the accessibility checks have said about this app's journeys, and the
+    scorecard made from it (None when no check has been run)."""
+    found = _read_json(space.access)
+    if not found.get("journeys"):
+        return None
+    return {"at": found.get("at", ""), "journeys": found["journeys"],
+            "scorecard": found.get("scorecard")}
 
 
 def _spent(steps: list[dict[str, Any]], late: float = 0.0) -> dict[str, Any] | None:

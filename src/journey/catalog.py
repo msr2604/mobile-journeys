@@ -94,6 +94,8 @@ def read_catalog(path: Path) -> tuple[App, ...]:
         rows = tomllib.loads(path.read_text(encoding="utf-8")).get("app", [])
     except tomllib.TOMLDecodeError as err:
         raise ConfigError(f"{path} is not valid TOML: {err}") from err
+    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+        raise ConfigError(f"{path}: each app starts with [[app]] (two pairs of brackets)")
     return tuple(_app(dict(row), own=True, where=str(path)) for row in rows)
 
 
@@ -136,5 +138,8 @@ def _app(row: dict[str, Any], own: bool, where: str = "catalog.toml") -> App:
     except TypeError as err:
         raise ConfigError(f"{where}: app {label!r} has a scope_rule without pattern, scope "
                           "and why") from err
-    sites = tuple(row.pop("sites", ()))
+    sites = row.pop("sites", ())
+    if not isinstance(sites, list | tuple) or not all(isinstance(s, str) for s in sites):
+        raise ConfigError(f"{where}: app {label!r}: sites is a list, like [\"acme.example\"]")
+    sites = tuple(sites)
     return App(**{**OPTIONAL, **row}, scope_rule=rules, sites=sites, own=own)

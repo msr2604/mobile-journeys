@@ -1,0 +1,23 @@
+"""Colours: does a screen work for people who see colour and contrast differently?
+
+Three things, each usable on its own:
+
+- `measure(png, elements)`: the WCAG contrast of every piece of text, from the pixels (code)
+- `simulate(png, kind)`: the screen as red-weak, green-weak, blue-weak and no-colour
+  vision see it (code)
+- `review(llm, png, elements)`: both of the above, plus a model looking at the original
+  next to the four views for meaning carried by colour alone, states that look alike, and
+  contrast the measurement cannot reach.
+
+Input is one screenshot (with the screen's elements when there are any), never a phone.
+
+Depends on: journey.screen and journey.llm (the model interface) only. Pillow is needed
+for the measuring and the views; without it the model reviews the original alone.
+"""
+
+from journey.colors.contrast import TextContrast, luminance, measure, ratio
+from journey.colors.review import ColourReview, Seen, review
+from journey.colors.vision import KINDS, simulate
+
+__all__ = ["KINDS", "ColourReview", "Seen", "TextContrast", "luminance", "measure", "ratio",
+           "review", "simulate"]

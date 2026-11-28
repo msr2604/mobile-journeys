@@ -20,6 +20,8 @@ class Settings:
     effort: str = "high"             # research and list tidy-up: few calls, most judgement
     # The explorer's moves: hundreds of calls, most of them simple ("tap Search").
     explore_effort: str = "medium"
+    # The accessibility checks (journey access): one small call per step or per screen.
+    access_effort: str = "medium"
     # Both loops stop when this long passes with no new journey (see journey.stopping).
     quiet_seconds: float = 120.0
     research_parallel: int = 4
@@ -35,7 +37,7 @@ class Settings:
     settle_seconds: float = 3.0
 
     def __post_init__(self) -> None:
-        for effort in (self.effort, self.explore_effort):
+        for effort in (self.effort, self.explore_effort, self.access_effort):
             if effort not in EFFORTS:
                 raise ConfigError(f"effort must be one of {EFFORTS}, not {effort!r}")
         if self.backend not in BACKENDS:
@@ -56,6 +58,7 @@ def load_settings(env: dict[str, str] | None = None) -> Settings:
             model=e.get("JOURNEY_MODEL", base.model),
             effort=e.get("JOURNEY_EFFORT", base.effort),
             explore_effort=e.get("JOURNEY_EXPLORE_EFFORT", base.explore_effort),
+            access_effort=e.get("JOURNEY_ACCESS_EFFORT", base.access_effort),
             quiet_seconds=float(e.get("JOURNEY_QUIET_SECONDS", base.quiet_seconds)),
             research_parallel=int(e.get("JOURNEY_RESEARCH_PARALLEL", base.research_parallel)),
             max_moves_per_journey=int(e.get("JOURNEY_MAX_MOVES", base.max_moves_per_journey)),

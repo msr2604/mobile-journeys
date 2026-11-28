@@ -46,7 +46,8 @@ def parse(xml: str) -> list[Element]:
                 scrollable=a.get("scrollable") == "true",
                 checkable=a.get("checkable") == "true", checked=a.get("checked") == "true",
                 enabled=a.get("enabled", "true") == "true",
-                focused=a.get("focused") == "true", password=a.get("password") == "true",
+                focused=a.get("focused") == "true", focusable=a.get("focusable") == "true",
+                password=a.get("password") == "true",
                 selected=a.get("selected") == "true",
                 editable=bool(_EDITABLE.search(cls)), in_list=in_list or adapter)
             if adapter and not el.clickable and el.enabled:

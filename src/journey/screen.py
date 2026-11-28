@@ -6,7 +6,8 @@ the explorer and every device adapter speak in these types, so any of them can b
 out of journey with this one file and nothing more.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field, fields
+from typing import Any
 
 
 @dataclass(slots=True)
@@ -27,6 +28,7 @@ class Element:
     checked: bool = False
     enabled: bool = True
     focused: bool = False
+    focusable: bool = False                     # a keyboard or a switch can move to it
     password: bool = False
     selected: bool = False
     editable: bool = False
@@ -67,3 +69,23 @@ class Observation:
     foreground: str                              # package of the window in front
     size: tuple[int, int]                        # screen width, height in pixels
     keyboard: bool = False
+
+
+def screen_to_dict(obs: Observation) -> dict[str, object]:
+    """A look at the phone as plain data (without the picture), for saving."""
+    return {"foreground": obs.foreground, "size": list(obs.size), "keyboard": obs.keyboard,
+            "elements": [asdict(e) for e in obs.elements]}
+
+
+def screen_from_dict(raw: dict[str, Any], png: bytes = b"") -> Observation:
+    """The look saved by `screen_to_dict`, with its picture when one is given."""
+    known = {f.name for f in fields(Element)}
+    elements = []
+    for item in raw.get("elements", []):
+        data = {k: v for k, v in item.items() if k in known}
+        data["bounds"] = tuple(data.get("bounds", (0, 0, 0, 0)))
+        elements.append(Element(**data))
+    width, height = raw.get("size", (0, 0))
+    return Observation(png=png, elements=tuple(elements),
+                       foreground=str(raw.get("foreground", "")), size=(int(width), int(height)),
+                       keyboard=bool(raw.get("keyboard", False)))

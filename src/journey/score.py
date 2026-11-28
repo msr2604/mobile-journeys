@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Any
 
 from journey.book import write_json
+from journey.errors import ConfigError
 
 SCHEMA = 1
 HOW_TO = ("Fill in every null. real: true if this is something people really do in the "
@@ -94,7 +95,12 @@ def init_key(path: Path, book: dict[str, Any]) -> tuple[int, int]:
 def read_key(path: Path) -> dict[str, Any] | None:
     if not path.exists():
         return None
-    data: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except ValueError as err:
+        raise ConfigError(f"{path} is not valid JSON ({err}): fix the line it names") from err
+    if not isinstance(data, dict):
+        raise ConfigError(f"{path} must hold one JSON object")
     return data
 
 

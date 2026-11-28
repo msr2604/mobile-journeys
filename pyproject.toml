@@ -3,7 +3,7 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "appjourney"
+name = "mobile-journeys"
 dynamic = ["version"]
 description = "Finds the user journeys of a mobile app from public information, then walks them in the real app with an AI agent and records what it saw."
 readme = "README.md"
@@ -23,7 +23,7 @@ classifiers = [
     "Programming Language :: Python :: 3.14",
     "Topic :: Software Development :: Testing",
 ]
-dependencies = []          # standard library only; `pip install appjourney[fast]` adds speed
+dependencies = []          # standard library only; `pip install mobile-journeys[fast]` adds speed
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.11"]
@@ -35,10 +35,10 @@ fast = ["uiautomator2>=3"]
 api = ["anthropic>=1.1"]
 
 [project.urls]
-Homepage = "https://github.com/msr2604/journey"
-Source = "https://github.com/msr2604/journey"
-Issues = "https://github.com/msr2604/journey/issues"
-Changelog = "https://github.com/msr2604/journey/blob/main/CHANGELOG.md"
+Homepage = "https://github.com/msr2604/mobile-journeys"
+Source = "https://github.com/msr2604/mobile-journeys"
+Issues = "https://github.com/msr2604/mobile-journeys/issues"
+Changelog = "https://github.com/msr2604/mobile-journeys/blob/main/CHANGELOG.md"
 
 [project.scripts]
 journey = "journey.cli:main"

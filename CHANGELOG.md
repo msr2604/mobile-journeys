@@ -15,3 +15,9 @@ First public version, created by Mayuresh Raut.
 - Live dashboard, terminal view and a one-file report per run, with each run's model cost.
 - Lessons: counted facts from a run turned into suggested changes for a person to decide.
 - Model calls through a Claude plan (default) or, opt-in, the Anthropic API.
+- Accessibility: each journey replayed and walked by ear as a screen-reader user would;
+  keyboard and switch reach; colour and contrast, also in dark mode and with high-contrast
+  text; the largest text; motion and vanishing messages; plain words; and a scorecard
+  against the WCAG 2.2 rules. Each check is a part of its own and works on one journey or
+  one screenshot.
+- Your own apps (`apps.toml`) with source from any git repository or folder.

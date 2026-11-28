@@ -117,9 +117,10 @@ def test_nothing_reaches_back_into_the_pipeline_or_the_command_line() -> None:
 # nothing else; docs/ARCHITECTURE.md, "Parts and how to split them", says which parts are
 # meant to stand alone. A new import between parts must be added here on purpose.
 KERNEL = {"errors", "catalog", "workspace", "book"}      # the journey list and where it lives
-STAGES_AND_BELOW = KERNEL | {"config", "coverage", "device", "explore", "imaging", "lessons",
-                             "live", "llm", "report", "research", "safety", "score", "screen",
-                             "source", "stopping"}
+CHECKS = {"screenreader", "colors", "layout", "words", "keys", "motion", "scorecard"}
+STAGES_AND_BELOW = KERNEL | CHECKS | {"access", "config", "coverage", "device", "explore",
+                                      "imaging", "lessons", "live", "llm", "report", "research",
+                                      "safety", "score", "screen", "source", "stopping"}
 ALLOWED: dict[str, set[str]] = {
     # shared, depending on (almost) nothing
     "errors": set(), "screen": set(), "imaging": set(), "stopping": set(),
@@ -135,12 +136,21 @@ ALLOWED: dict[str, set[str]] = {
     "research": KERNEL | {"journey", "llm", "stopping"},
     "explore": KERNEL | {"device", "imaging", "llm", "safety", "screen", "stopping"},
     "lessons": {"book", "llm"},
-    "score": {"book"},
+    "score": {"book", "errors"},
+    # accessibility: two checks that each stand alone, and the glue that feeds them a run
+    "screenreader": {"screen", "llm"},
+    "colors": {"screen", "llm"},
+    "layout": {"screen", "llm"},
+    "words": {"screen", "llm"},
+    "keys": {"screen"},
+    "motion": {"screen"},
+    "scorecard": set(),
+    "access": KERNEL | CHECKS | {"explore", "device", "llm", "screen"},
     # the views and the program around them
     "live": KERNEL | {"coverage", "explore", "imaging", "lessons", "research", "source"},
     "report": {"book", "live"},
     "doctor": {"config", "device", "errors", "llm"},
-    "pipeline": STAGES_AND_BELOW,
+    "pipeline": STAGES_AND_BELOW | {"journey"},
     "cli": STAGES_AND_BELOW | {"doctor", "journey", "pipeline"},
     "__main__": {"cli"},
     "__init__": set(),                     # the package itself: its version and nothing else
@@ -184,3 +194,35 @@ def test_the_guard_stands_alone_with_the_screen_types() -> None:
 
 def test_the_explorer_never_sees_the_measuring_stick() -> None:
     assert offenders("explore", "coverage") == {}
+
+
+def test_the_accessibility_checks_each_stand_alone() -> None:
+    """Any check can be lifted out with the screen types and (where it uses a model) the
+    model interface; none knows another check, a phone, the journey list or the explorer."""
+    for part in CHECKS:
+        used = set().union(*(parts_used(m) for m in IMPORTS if package(m) == part))
+        assert used <= ALLOWED[part] <= {"screen", "llm"}, (part, used)
+        assert offenders(part, *(CHECKS - {part})) == {}, part
+
+
+def test_the_explorer_knows_no_accessibility_check() -> None:
+    """A walk is given a way of perceiving and probes from outside; it never imports them."""
+    assert offenders("explore", *CHECKS, "access") == {}
+
+
+INPUT_METHODS = ("tap", "long_press", "swipe", "type_text", "press_back", "press_enter",
+                 "hide_keyboard")
+
+
+def test_only_the_executor_touches_the_phone() -> None:
+    """docs/SAFETY.md: Explorer -> Executor -> Guard -> Device, and nothing else calls the
+    device's input. Any call to an input method outside the executor (and the device
+    adapters that implement them) fails here."""
+    callers = set()
+    for path in SRC.rglob("*.py"):
+        module = ".".join(path.relative_to(SRC).with_suffix("").parts)
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                    and node.func.attr in INPUT_METHODS):
+                callers.add(module)
+    assert callers - {m for m in callers if package(m) == "device"} == {"explore.executor"}

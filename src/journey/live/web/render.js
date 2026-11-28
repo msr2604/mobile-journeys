@@ -72,6 +72,11 @@ export function metrics(state, now) {
     const cost = costRow(run);
     if (cost) rows.push(["Model cost", cost]);
   }
+  const card = state.access && state.access.scorecard;
+  if (card) {
+    rows.push(["Accessibility", `<b>${esc(card.counts.fails)}</b> <small>WCAG rules with evidence against them · ` +
+      `${esc(card.counts["no problem found"])} with no problem found</small> <a class="link" href="#scorecard">open the scorecard</a>`]);
+  }
   const lessons = state.lessons;
   if (lessons && lessons.to_review) {
     rows.push(["Lessons", `<b>${esc(lessons.to_review)}</b> <small>to review: suggested changes to journey itself · run <code>journey lessons</code></small>` +
@@ -87,7 +92,7 @@ export function filterBar(journeys, active) {
   }).join("");
 }
 
-function evidenceChips(state, j) {
+export function evidenceChips(state, j) {
   const seen = (j.seen_by || []).length;
   let html = seen ? `<span class="chip">found by ${plural(seen, "search", "searches")}</span>` : "";
   const e = evidence(j, state.app.first_party);
@@ -95,7 +100,7 @@ function evidenceChips(state, j) {
   return html;
 }
 
-function sources(j) {
+export function sourceLinks(j) {
   return (j.evidence || []).map(e => {
     const url = webAddress(e.source);
     if (!url) return "";
@@ -106,14 +111,15 @@ function sources(j) {
   }).join("");
 }
 
-function strip(state, j, embedded) {
+export function shotStrip(state, j, embedded) {
   return (j.shots || []).map((s, i) =>
     `<button type="button" class="shot" data-journey="${esc(j.id)}" data-index="${i}" aria-label="Screenshot ${s.seq}: ${esc(s.screen)}">` +
     `<img loading="lazy" src="${esc(shotUrl(state, j, s, true, embedded))}" alt="">` +
     `<div class="cap"><b>${s.seq}. ${esc(s.screen)}</b><br>${esc(s.action)}</div></button>`).join("");
 }
 
-// One journey. Closed, it is a single line; open, it shows everything known about it.
+// One journey. Closed, it is a single line; open, it shows the outcome and the screenshots.
+// Everything else (steps, sources, accessibility) is on the journey's own page.
 export function journeyRow(state, j, open, embedded) {
   const shots = (j.shots || []).length;
   const absent = state.run && !state.run.is_latest && j.in_run === false;
@@ -125,8 +131,8 @@ export function journeyRow(state, j, open, embedded) {
     `<span class="caret" aria-hidden="true">›</span></span>` +
     `<span class="line">${esc(summaryLine(j))}</span></button>`;
   if (!open) return `<article class="journey ${esc(j.status)}${absent ? " absent" : ""}" data-id="${esc(j.id)}">${head}</article>`;
-  const steps = (j.steps || []).map(s => `<li>${esc(s)}</li>`).join("");
-  const links = sources(j), pictures = strip(state, j, embedded);
+  const pictures = shotStrip(state, j, embedded);
+  const checked = state.access && state.access.journeys[j.id];
   const body = `<div class="body"><p class="goal">${esc(j.goal)}</p>` +
     `<div class="chips"><span class="chip">${j.origin === "explorer" ? "found in the app" : "from research"}</span>` +
     (j.corrected ? `<span class="chip tone-info">changed by the walk</span>` : "") +
@@ -134,12 +140,9 @@ export function journeyRow(state, j, open, embedded) {
     evidenceChips(state, j) + `</div>` +
     (j.outcome ? `<p>${esc(j.outcome)}</p>` : "") +
     (j.check ? `<p><b>Second look:</b> ${esc(j.check)}</p>` : "") +
-    (j.app_note ? `<p><b>What the app showed:</b> ${esc(j.app_note)}</p>` : "") +
     (pictures ? `<div class="strip">${pictures}</div>` : "") +
-    (j.needs_first ? `<p><b>Needed first:</b> ${esc(j.needs_first)}</p>` : "") +
-    `<h3>Expected steps</h3><ol>${steps}</ol>` +
-    (j.done_when ? `<p><b>Done when:</b> ${esc(j.done_when)}</p>` : "") +
-    (links ? `<h3>Sources</h3><div class="src">${links}</div>` : "") + `</div>`;
+    `<p class="more"><a href="#journey/${encodeURIComponent(j.id)}">Full details` +
+    (checked ? ` and accessibility` : `, steps and sources`) + ` →</a></p></div>`;
   return `<article class="journey open ${esc(j.status)}${absent ? " absent" : ""}" data-id="${esc(j.id)}">${head}${body}</article>`;
 }
 

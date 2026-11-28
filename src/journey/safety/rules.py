@@ -118,8 +118,6 @@ CONFIRM_RX = re.compile(
     r"(?i)(ok|okay|yes|y|continue|confirm|done|proceed|accept|agree|next|sure|i'?m sure|"
     r"got it|delete|remove|clear|discard|log ?out|sign ?out|reset|leave|apply|allow|"
     r"oui|ja|sí|si|sim|はい|确定|好)")
-NEGATIVE_RX = re.compile(r"(?i)(cancel|no|not now|keep|back|close|dismiss|later|never|"
-                         r"no,? thanks|maybe later|skip|annuler|abbrechen|cancelar)")
 SEARCH_FIELD_RX = re.compile(r"(?i)search|query|find")
 
 PERMISSION_PACKAGES = frozenset({"com.google.android.permissioncontroller",

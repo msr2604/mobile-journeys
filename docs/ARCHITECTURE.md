@@ -102,8 +102,9 @@ large repository):
 - `android.py` / `ios.py`: what a screen is on each platform, and Compose navigation
 - `scope.py`: which screens and paths count (sign-in, internal, unlinked, behind a safety limit), each with a
   written reason
-- `checkout.py`: a folder you point at, or a shallow clone at the tag matching the
-  installed version, from any git address (GitHub's owner/name, an https or ssh URL on any
+- `checkout.py`: a folder you point at, or a shallow clone (at the tag for an app version
+  when `journey analyze --version-tag` names one; an existing checkout is used as it is),
+  from any git address (GitHub's owner/name, an https or ssh URL on any
   server, private ones included). Cloning uses the person's own git sign-in; git is never
   left at a password prompt, and tokens in URLs are masked. The source never reaches a
   model.
@@ -239,6 +240,14 @@ So any part can be lifted into a repository of its own with exactly the parts it
 | Coverage | `coverage/` | screens reached and paths taken, against the source map | `source` | with `source` |
 | Explorer | `explore/` | an agent walks each journey; the second look checks "done" | kernel, `device`, `llm`, `safety`, `screen`, `stopping` | the core of journey |
 | Scoring | `score.py` | precision, recall and second-look agreement against an answer key | `book` | **yes**, with the kernel |
+| Screen reader | `screenreader/` | what is read out on a screen, what is wrong with it, the reading order, a journey walked by ear | `screen`, `llm` | **yes**, with `screen.py` and `llm` |
+| Colours | `colors/` | measured text contrast, colour-vision views, a model's review of one screenshot | `screen`, `llm` | **yes**, with `screen.py` and `llm` |
+| Layout | `layout/` | does a screen still fit with the largest text | `screen`, `llm` | **yes**, with `screen.py` and `llm` |
+| Words | `words/` | reading level, and a model's review of the app's own words | `screen`, `llm` | **yes**, with `screen.py` and `llm` |
+| Keys | `keys/` | can each step be done with a keyboard or a switch | `screen` | **yes**, with `screen.py` |
+| Motion | `motion/` | does a screen move by itself or show messages that vanish | `screen` | **yes**, with `screen.py` |
+| Scorecard | `scorecard/` | findings laid against the WCAG 2.2 rules | nothing | **yes**, alone |
+| Accessibility glue | `access.py` | feeds the checks from what walks saved, records walks made under a condition, saves `access.json` | kernel, `explore`, `device`, the checks | no |
 | Lessons | `lessons/` | counted facts from a run, suggested changes for a person | `book`, `llm` | with the kernel and `llm` |
 | Phone | `device/` | reading the screen and touching it (adb today) | `screen`, `errors` | **yes** |
 | Models | `llm/` | one structured answer per request (Claude plan or API) | `errors`, `imaging` | **yes** |
@@ -260,6 +269,49 @@ To split a part out:
 
 Adding an import between parts is a design decision: change `ALLOWED` in the same commit,
 on purpose, so the map above stays true.
+
+## Accessibility checks
+
+Seven parts that know nothing of each other or of the rest of journey: `screenreader`,
+`colors`, `layout`, `keys`, `motion`, `words`, `scorecard`. Each takes plain data (a
+screen's elements, a screenshot, findings) and, where it uses one, a model interface, and
+returns a result object. None touches a phone, the journey list or the explorer.
+`access.py` is the only code that knows all of them and knows what a run looks like on
+disk; a test (`test_the_accessibility_checks_each_stand_alone`) holds that line.
+
+Three things in the rest of journey make them possible, and none of them knows what it is
+used for:
+
+- Every move saves, next to its screenshot, the screen's elements (`shots/0001.json`) and
+  the element that was used (`kind`, `target` in the step log), so a journey can be
+  replayed without a phone.
+- A walk can be given a `ScreenView` (`explore/view.py`): how the agent perceives each
+  screen. The default is sight. `screenreader.ByEar` gives it only what a screen reader
+  says and no picture; the explorer just asks the view to describe the screen.
+- A walk can be given probes: functions that look at each kind of screen seen for the
+  first time (`motion.watch`), whose findings are saved beside the screenshot. A probe is
+  handed a way to look and nothing else, so it cannot act on the phone or get round the
+  guard. (Stepping through a screen with Tab would move the page under the walk, so the
+  keyboard check judges each step from its saved screen instead.)
+
+Walks under a condition (`pipeline.live_walk`) run on a scratch copy of the journey list
+under `access/<walk>/`, with the list fixed (nothing is added) and no free exploration.
+Phone settings (text size, dark mode, high-contrast text) are set through
+`device/conditions.py`, which always puts them back.
+
+The same rule as everywhere else: code measures and compares, the model only perceives.
+
+- Screen reader: code builds what is read out and flags what is certain (a control with no
+  name, an order that goes back up the screen). The model, given only that text, picks a
+  stop; code compares the pick with the control the walk used and sets the verdict.
+- Colours, layout, words: code measures (contrast from pixels, text past the screen's
+  edge, reading level) and renders the colour-vision views with published matrices. The
+  model looks, reports, and says how serious each finding is; code sets pass, check or
+  fail from the measurements and that seriousness. What code can only suspect (two overlapping boxes) is
+  handed to the model as a place to look, never counted by itself.
+- Keys, motion, scorecard: code only.
+- A walk that was stopped, ran out of moves or never started is "not checked", never a
+  failure: it says nothing about the app.
 
 ## Decisions worth knowing
 

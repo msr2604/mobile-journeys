@@ -6,6 +6,7 @@ from typing import Any
 
 from journey.book import write_json
 from journey.imaging import shrink_to_jpeg
+from journey.screen import Observation, screen_from_dict, screen_to_dict
 from journey.workspace import RunSpace
 
 THUMB_SIDE = 520                     # longest side of a strip thumbnail, in pixels
@@ -33,8 +34,13 @@ class Step:
     act_s: float = 0.0               # re-checking the screen and performing the action
     total_s: float = 0.0             # the whole turn
     relooks: int = 0                 # times the screen was still changing and was read again
+    settled: bool = True             # False: it was still changing when the wait ran out
+    probe: str = ""                  # what the walk's probes found on this screen (a file)
     tokens_in: int = 0
     tokens_out: int = 0
+    tree: str = ""                   # the screen's elements as the screen reader gets them
+    kind: str = ""                   # what was done: tap, long_press, type, scroll, back...
+    target: int = -1                 # the element acted on (its index in `tree`), if any
     cost_usd: float = 0.0            # model calls of this step (and the second look it ended
                                      # with), at API list prices
 
@@ -75,6 +81,20 @@ class Recorder:
         (self._space.root / thumb).write_bytes(small)
         return name, thumb
 
+    def save_tree(self, seq: int, obs: Observation) -> str:
+        """Save what a screen reader gets from this screen (its elements, as data), next to
+        the screenshot. Checks that come after the walk (journey.screenreader,
+        journey.colors) read it. Returns the file, relative to the run folder."""
+        name = f"shots/{seq:04d}.json"
+        write_json(self._space.root / name, screen_to_dict(obs))
+        return name
+
+    def save_probe(self, seq: int, found: dict[str, Any]) -> str:
+        """Save what the walk's probes found on this screen. Returns the file."""
+        name = f"shots/{seq:04d}.probe.json"
+        write_json(self._space.root / name, found)
+        return name
+
     def read_shot(self, file: str) -> bytes:
         return (self._space.root / file).read_bytes()
 
@@ -84,6 +104,26 @@ class Recorder:
 
     def save_run(self, record: RunRecord) -> None:
         write_json(self._space.meta, asdict(record))
+
+
+def read_tree(space: RunSpace, file: str) -> Observation | None:
+    """A screen saved by `save_tree` (without its picture), or None when there is none."""
+    path = space.root / file
+    if not file or not path.exists():
+        return None
+    return screen_from_dict(json.loads(path.read_text(encoding="utf-8")))
+
+
+def read_probe(space: RunSpace, file: str) -> dict[str, Any]:
+    """What the probes found on a step's screen ({} when they did not run there)."""
+    path = space.root / file
+    if not file or not path.exists():
+        return {}
+    try:
+        data: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        return {}
+    return data
 
 
 def read_steps(space: RunSpace) -> list[dict[str, Any]]:

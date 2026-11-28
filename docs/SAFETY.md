@@ -58,7 +58,14 @@ stops at the step that would publish, pay or reach another person.
 
 ## The device
 
-- Emulators only by default; a physical phone must be allowed explicitly.
+- Emulators only. A phone named with `--serial` must be an emulator too; a physical phone
+  is refused.
+- Walks made for accessibility (`journey access-walk`) change three system settings for
+  the length of the walk: text size, dark mode, high-contrast text. Each is read first and
+  put back afterwards, whatever happens in between; a setting that cannot be read is not
+  changed.
+- Only one walk drives an app's phone at a time: an ordinary run and an accessibility walk
+  hold the same lock.
 - No app is installed on the device. The screen is read with `uiautomator dump` and
   `screencap`; with the optional fast reader, one helper file is pushed to the device's
   temp folder for the run and removed when it ends.
