@@ -95,15 +95,19 @@ def _dispatch(args: argparse.Namespace) -> int:
     workspace = Workspace(settings.home)
     if args.command in WORKSPACE_COMMANDS:
         return WORKSPACE_COMMANDS[args.command](settings, workspace, args)
-    ctx = pipeline.Context(settings, workspace, find_app(args.app), Platform(args.platform))
+    app = find_app(args.app, workspace.catalog)
+    ctx = pipeline.Context(settings, workspace, app, Platform(args.platform))
     APP_COMMANDS[args.command](ctx, args)
     return 0
 
 
 # ---- commands about the whole workspace --------------------------------------------
 def _apps(settings: Settings, workspace: Workspace, args: argparse.Namespace) -> int:
-    for app in all_apps():
-        print(f"{app.id:16} {app.name:16} {app.framework:22} account: {app.account}")
+    for app in all_apps(workspace.catalog):
+        mine = "  (yours)" if app.own else ""
+        print(f"{app.id:16} {app.name:16} {app.framework:22} account: {app.account}{mine}")
+    if not workspace.catalog.exists():
+        print(f"\nadd your own apps in {workspace.catalog} (see the README)")
     return 0
 
 
@@ -142,7 +146,10 @@ def _run(ctx: pipeline.Context, args: argparse.Namespace) -> None:
     """All three stages, one after the other."""
     done = pipeline.research(ctx)
     print(f"research: {done.journeys} journeys; {done.stopped}")
-    print(_source_line(pipeline.analyze_source(ctx, args.source).summary()))
+    if args.source is None and not ctx.app.repo(ctx.platform):
+        print("source: skipped (no repository for this app, so no coverage numbers)")
+    else:
+        print(_source_line(pipeline.analyze_source(ctx, args.source).summary()))
     _explore(ctx, args)
 
 

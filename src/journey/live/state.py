@@ -35,7 +35,7 @@ def list_apps(ws: Workspace) -> list[dict[str, Any]]:
     """Every catalog app, with which platforms already have a journey list."""
     return [{"id": app.id, "name": app.name, "kind": app.kind, "account": app.account,
              "platforms": [p.value for p in Platform if ws.app(app, p).book.exists()]}
-            for app in all_apps()]
+            for app in all_apps(ws.catalog)]
 
 
 def app_state(ws: Workspace, app: App, platform: Platform, run_id: str = "") -> dict[str, Any]:

@@ -149,7 +149,8 @@ class Researcher:
             system=prompts.SYSTEM,
             prompt=prompts.probe_prompt(app, platform, lens.brief, known,
                                         self._book.removed),
-            schema=prompts.REPLY_SCHEMA, web=True, blocked_domains=prompts.BLOCKED_DOMAINS)
+            schema=prompts.REPLY_SCHEMA, web=True,
+            blocked_domains=(*prompts.BLOCKED_DOMAINS, *app.source_hosts()))
         return ask_with_retry(self._llm, request)
 
     def _apply(self, reply: Reply, actor: str, sighting: str) -> int:

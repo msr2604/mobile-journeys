@@ -67,7 +67,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._send(HTTPStatus.BAD_REQUEST, str(err).encode(), "text/plain")
 
     def _state(self, query: dict[str, list[str]]) -> None:
-        app = find_app(query.get("app", [""])[0])
+        app = find_app(query.get("app", [""])[0], self.workspace.catalog)
         platform = Platform(query.get("platform", ["android"])[0])
         run_id = query.get("run", [""])[0]
         tag = f'"{state_token(self.workspace, app, platform, run_id)}"'
@@ -78,7 +78,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
 
     def _shot(self, small: bool, app_id: str, platform: str, run_id: str,
               number: int) -> None:
-        run = self.workspace.app(find_app(app_id), Platform(platform)).run(run_id)
+        run = self.workspace.app(find_app(app_id, self.workspace.catalog),
+                                 Platform(platform)).run(run_id)
         full = (run.shots / f"{number:04d}.png").resolve()
         if not full.is_relative_to(self.workspace.home.resolve()) or not full.is_file():
             self._send(HTTPStatus.NOT_FOUND, b"not found", "text/plain")

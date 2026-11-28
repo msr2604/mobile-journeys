@@ -1,4 +1,6 @@
-# The starting apps: open source, published on both Google Play and the App Store.
+# The built-in apps: open source, published on both Google Play and the App Store.
+# Your own apps go in apps.toml in the workspace folder, in this same format (see
+# journey/catalog.py and the README, "Add your own app").
 # `account` says how much of the app works signed out (journey never signs in):
 #   "none"     everything works signed out
 #   "optional" most of it works signed out; some features need an account

@@ -81,6 +81,9 @@ def analyze_source(ctx: Context, source_dir: Path | None = None, version: str = 
     read; otherwise the repository is cloned into the workspace (at the tag matching
     `version`, when given)."""
     repo = ctx.app.repo(ctx.platform)
+    if source_dir is None and not repo:
+        raise ConfigError(f"no source for {ctx.app.id} on {ctx.platform.label}: set "
+                          f"{ctx.platform.value}_repo in apps.toml, or pass --source FOLDER")
     root = ensure_checkout(repo, ctx.workspace.checkout(repo), version, source_dir)
     source = analyze(ctx.app, ctx.platform, root, commit_of(root))
     write_json(ctx.space.source, source.to_dict())

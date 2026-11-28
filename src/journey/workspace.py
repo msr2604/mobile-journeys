@@ -8,8 +8,10 @@
     <home>/apps/<app>/<platform>/runs/<run>/      one exploration: steps, shots, coverage
     <home>/sources/<owner>_<repo>/                source checkouts
     <home>/lessons.json                           suggested changes to journey itself
+    <home>/apps.toml                              your own apps (journey.catalog)
 """
 
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -98,5 +100,14 @@ class Workspace:
     def lessons(self) -> Path:
         return self.home / "lessons.json"
 
+    @property
+    def catalog(self) -> Path:
+        """Your own apps, in the format of the built-in catalog."""
+        return self.home / "apps.toml"
+
     def checkout(self, repo: str) -> Path:
-        return self.home / "sources" / repo.replace("/", "_")
+        """Where `repo` is cloned: a folder named after its address, without the scheme
+        or any user name or token in it ("owner/name" -> "owner_name")."""
+        address = re.sub(r"^[a-z+]+://", "", repo)
+        address = re.sub(r"^[^/@]+@", "", address).removesuffix(".git")
+        return self.home / "sources" / re.sub(r"[^\w.-]+", "_", address).strip("_")

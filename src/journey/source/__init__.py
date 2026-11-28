@@ -4,8 +4,8 @@ Depends on: journey.catalog, journey.errors. Needs no phone and no model.
 """
 
 from journey.source.analyzer import analyze
-from journey.source.checkout import commit_of, ensure_checkout
+from journey.source.checkout import commit_of, ensure_checkout, mask
 from journey.source.model import Scope, SourceMap, SourcePath, SourceScreen
 
 __all__ = ["Scope", "SourceMap", "SourcePath", "SourceScreen", "analyze", "commit_of",
-           "ensure_checkout"]
+           "ensure_checkout", "mask"]

@@ -103,7 +103,13 @@ large repository):
 - `scope.py`: which screens and paths count (sign-in, internal, unlinked, behind a safety limit), each with a
   written reason
 - `checkout.py`: a folder you point at, or a shallow clone at the tag matching the
-  installed version
+  installed version, from any git address (GitHub's owner/name, an https or ssh URL on any
+  server, private ones included). Cloning uses the person's own git sign-in; git is never
+  left at a password prompt, and tokens in URLs are masked. The source never reaches a
+  model.
+
+Apps come from the built-in `catalog.toml` and, optionally, the person's own `apps.toml` in
+the workspace folder (same format; theirs replace built-in apps with the same id).
 
 See [COVERAGE.md](COVERAGE.md) for what is counted and the known blind spots.
 

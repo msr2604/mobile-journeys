@@ -1,12 +1,28 @@
-"""The apps journey knows about (catalog.toml)."""
+"""The apps journey knows about: the built-in list (catalog.toml) and your own (apps.toml).
 
+Your own apps go in `apps.toml` in the workspace folder (`JOURNEY_HOME`), in the same
+format as the built-in list. Only `id`, `name` and one package are needed; an entry with
+the id of a built-in app replaces it. A repository may be written as GitHub's
+"owner/name", any git URL (https or ssh, a company server included), or a folder on disk;
+see journey.source.checkout.
+"""
+
+import re
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from enum import StrEnum
 from functools import cache
 from importlib import resources
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit
 
 from journey.errors import ConfigError
+
+ID_RX = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+SCP_RX = re.compile(r"^[\w.-]+@([\w.-]+):")         # git@host:org/repo.git
+OPTIONAL = {"kind": "app", "framework": "native", "account": "optional", "ios_bundle": "",
+            "android_package": "", "android_repo": "", "ios_repo": "", "source_subdir": ""}
 
 
 class Platform(StrEnum):
@@ -45,6 +61,7 @@ class App:
     source_subdir: str = ""
     scope_rule: tuple[ScopeRule, ...] = ()
     sites: tuple[str, ...] = ()
+    own: bool = False                # from your apps.toml, not the built-in list
 
     def package(self, platform: Platform) -> str:
         return self.android_package if platform is Platform.ANDROID else self.ios_bundle
@@ -52,23 +69,72 @@ class App:
     def repo(self, platform: Platform) -> str:
         return self.android_repo if platform is Platform.ANDROID else self.ios_repo
 
+    def source_hosts(self) -> tuple[str, ...]:
+        """The hosts that serve this app's source code. Research never reads them."""
+        hosts = []
+        for repo in (self.android_repo, self.ios_repo):
+            scp = SCP_RX.match(repo)
+            host = scp.group(1) if scp else urlsplit(repo).hostname if "://" in repo else ""
+            if host and host not in hosts:
+                hosts.append(host)
+        return tuple(hosts)
+
 
 @cache
-def all_apps() -> tuple[App, ...]:
+def _built_in() -> tuple[App, ...]:
     text = resources.files("journey").joinpath("catalog.toml").read_text(encoding="utf-8")
-    apps = []
-    for row in tomllib.loads(text)["app"]:
-        rules = tuple(ScopeRule(**r) for r in row.pop("scope_rule", ()))
-        sites = tuple(row.pop("sites", ()))
-        apps.append(App(**row, scope_rule=rules, sites=sites))
-    return tuple(apps)
+    return tuple(_app(row, own=False) for row in tomllib.loads(text)["app"])
 
 
-def find_app(key: str) -> App:
+def read_catalog(path: Path) -> tuple[App, ...]:
+    """Your own apps from `path` (empty when the file does not exist)."""
+    if not path.exists():
+        return ()
+    try:
+        rows = tomllib.loads(path.read_text(encoding="utf-8")).get("app", [])
+    except tomllib.TOMLDecodeError as err:
+        raise ConfigError(f"{path} is not valid TOML: {err}") from err
+    return tuple(_app(dict(row), own=True, where=str(path)) for row in rows)
+
+
+def all_apps(own: Path | None = None) -> tuple[App, ...]:
+    """The built-in apps, then yours from `own` (an apps.toml); yours win on the same id."""
+    mine = read_catalog(own) if own is not None else ()
+    replaced = {a.id for a in mine}
+    return tuple(a for a in _built_in() if a.id not in replaced) + mine
+
+
+def find_app(key: str, own: Path | None = None) -> App:
     """Look an app up by id, name, Android package or iOS bundle (case-insensitive)."""
     want = key.strip().lower()
-    for app in all_apps():
-        if want in {app.id, app.name.lower(), app.android_package.lower(), app.ios_bundle.lower()}:
+    apps = all_apps(own)
+    for app in apps:
+        names = {app.id, app.name.lower(), app.android_package.lower(), app.ios_bundle.lower()}
+        if want in names - {""}:
             return app
-    known = ", ".join(a.id for a in all_apps())
-    raise ConfigError(f"unknown app {key!r}; known apps: {known}")
+    known = ", ".join(a.id for a in apps)
+    raise ConfigError(f"unknown app {key!r}; known apps: {known}. Add your own in apps.toml "
+                      "in the workspace folder (see the README, \"Add your own app\")")
+
+
+def _app(row: dict[str, Any], own: bool, where: str = "catalog.toml") -> App:
+    label = row.get("id", "?")
+    known = {f.name for f in fields(App)} - {"own"}
+    unknown = set(row) - known
+    if unknown:
+        raise ConfigError(f"{where}: app {label!r} has unknown fields {sorted(unknown)}; "
+                          f"known fields: {sorted(known)}")
+    if not isinstance(row.get("id"), str) or not ID_RX.match(row["id"]):
+        raise ConfigError(f"{where}: every app needs an id of lower-case letters, digits "
+                          f"and dashes (got {label!r})")
+    if not row.get("name"):
+        raise ConfigError(f"{where}: app {label!r} needs a name")
+    if not row.get("android_package") and not row.get("ios_bundle"):
+        raise ConfigError(f"{where}: app {label!r} needs android_package or ios_bundle")
+    try:
+        rules = tuple(ScopeRule(**r) for r in row.pop("scope_rule", ()))
+    except TypeError as err:
+        raise ConfigError(f"{where}: app {label!r} has a scope_rule without pattern, scope "
+                          "and why") from err
+    sites = tuple(row.pop("sites", ()))
+    return App(**{**OPTIONAL, **row}, scope_rule=rules, sites=sites, own=own)
