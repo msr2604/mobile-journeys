@@ -1,0 +1,120 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { coverageSheet, feed, filterBar, freshnessText, headline, journeyList, journeyRow, metrics, statusPill } from "../../src/journey/live/web/render.js";
+import { journey, state } from "./fixtures.mjs";
+
+const HOSTILE = `</script><img src=x onerror=alert(1)>`;
+const ui = (more = {}) => ({filter: "all", query: "", open: new Set(), closed: new Set(), ...more});
+
+test("status is an icon and words, never colour alone", () => {
+  const pill = statusPill("unverified");
+  assert.match(pill, /said done, not confirmed/);
+  assert.match(pill, /aria-hidden="true">\?</);
+  assert.match(pill, /tone-warn/);
+  assert.match(statusPill("something-new"), /something-new/);
+});
+
+test("the headline leads with one number and splits it underneath", () => {
+  const s = state([journey("a", "completed"), journey("b", "partial"), journey("c", "proposed"),
+                   journey("d", "out_of_scope")]);
+  const html = headline(s);
+  assert.match(html, /<div class="n">2 <small>of 3 journeys walked<\/small>/);
+  assert.match(html, /<b>1<\/b> completed/);
+  assert.match(html, /<b>1<\/b> need sign-in/);
+  assert.match(headline(state([], {book: null})), /No journeys yet/);
+});
+
+test("a closed journey is one line; an open one shows everything", () => {
+  const j = journey("save", "blocked", {
+    name: "Save an article", stopped_by: "sign_in", outcome: "a sign-in screen", corrected: true,
+    done_when: "the article is in Saved", seen_by: ["r1:purpose", "r2:gaps"],
+    needs_first: "an article is open", app_note: "the app calls it <Saved>",
+    shots: [{seq: 1, file: "shots/0001.png", thumb: "", screen: "Home", action: "tap Save", note: ""}],
+    evidence: [{source: "https://help.demo.org/x", checked: "found", quote: "Tap the bookmark",
+                page_date: "2026-05-01", platform: "android"}]});
+  const s = state([j]);
+  const closed = journeyRow(s, j, false, false);
+  assert.match(closed, /needs sign-in: a sign-in screen/);
+  assert.match(closed, /1 screen</);
+  assert.doesNotMatch(closed, /class="body"/);
+  assert.doesNotMatch(closed, /<img/);                      // no pictures loaded until opened
+  const open = journeyRow(s, j, true, false);
+  assert.match(open, /<b>Needed first:<\/b> an article is open/);
+  assert.match(open, /<b>What the app showed:<\/b> the app calls it &lt;Saved&gt;/);
+  for (const text of ["Expected steps", "the article is in Saved", "changed by the walk",
+                      "found by 2 searches", "1 of 1 source confirmed", "thin evidence",
+                      "quote found", "Tap the bookmark", "/thumbs/demo/android/runs/run-1/shots/0001.jpg"])
+    assert.ok(open.includes(text), `missing: ${text}`);
+});
+
+test("the list groups, filters, searches, and opens only what was asked for", () => {
+  const s = state([journey("search", "completed", {name: "Search and read"}),
+                   journey("tabs", "proposed", {name: "Open tabs"}),
+                   journey("hide", "walking", {name: "Hide a card"})]);
+  const all = journeyList(s, ui());
+  assert.ok(all.indexOf("Walking now") < all.indexOf("Completed"));
+  assert.ok(all.indexOf("Completed") < all.indexOf("To walk"));
+  assert.equal((all.match(/class="body"/g) || []).length, 1);          // only the one walking
+  const opened = journeyList(s, ui({open: new Set(["tabs"])}));
+  assert.equal((opened.match(/class="body"/g) || []).length, 2);
+  assert.doesNotMatch(journeyList(s, ui({closed: new Set(["done"])})), /Search and read/);
+  assert.match(journeyList(s, ui({query: "tabs"})), /Open tabs/);
+  assert.doesNotMatch(journeyList(s, ui({query: "tabs"})), /Search and read/);
+  assert.match(journeyList(s, ui({query: "zzz"})), /No journey matches/);
+  assert.match(journeyList(state([]), ui()), /No journeys yet/);
+});
+
+test("filter chips carry their counts and which one is selected", () => {
+  const js = [journey("a", "completed"), journey("b", "proposed"), journey("c", "proposed")];
+  const html = filterBar(js, "todo");
+  assert.match(html, /data-filter="todo" aria-selected="true">To walk 2</);
+  assert.match(html, /data-filter="all" aria-selected="false">All 3</);
+});
+
+test("nothing a model or a web page wrote can break out of the page", () => {
+  const j = journey("x", "completed", {
+    name: HOSTILE, goal: HOSTILE, outcome: HOSTILE, check: HOSTILE, done_when: HOSTILE,
+    steps: [HOSTILE], shots: [{seq: 1, file: "shots/0001.png", thumb: "", screen: HOSTILE,
+                               action: HOSTILE, note: HOSTILE}],
+    evidence: [{source: "https://demo.org/a", checked: "found", quote: HOSTILE,
+                page_date: HOSTILE, platform: HOSTILE},
+               {source: "javascript:alert(1)", checked: "found", quote: "q"}]});
+  const s = state([j], {
+    feed: [{at: "2026-01-01T00:00:00Z", title: HOSTILE, detail: HOSTILE, items: [HOSTILE], tone: "x"}],
+    events: [{at: "2026-01-01T00:00:00Z", kind: HOSTILE, summary: HOSTILE, actor: HOSTILE}]});
+  const pages = [journeyList(s, ui({open: new Set(["x"])})), feed(s, false, new Set()),
+                 feed(s, true, new Set()), headline(s), metrics(s, 0),
+                 coverageSheet({screens_reached: 1, screens_in_scope: 1, screen_share: 1,
+                                paths_covered: 0, paths_in_scope: 0, path_share: 0,
+                                reached: [HOSTILE], missed: [], covered_paths: [],
+                                out_of_scope_reached: [], unknown_reached: []})];
+  for (const html of pages) {
+    assert.doesNotMatch(html, /<img src=x/);
+    assert.doesNotMatch(html, /<\/script>/);
+    assert.doesNotMatch(html, /href="javascript:/);
+  }
+});
+
+test("the supporting numbers show coverage, the estimate, moves and time", () => {
+  const s = state([journey("a", "completed")], {
+    source: {screens: 151, paths: 329, screens_in_scope: 116, paths_in_scope: 246, screens_sign_in: 31},
+    coverage: {screen_share: 0.24, screens_reached: 28, path_share: 0.1, paths_covered: 24},
+    estimate: {found: 48, estimated: 55.4, once: 9, twice: 6, share: 0.87}});
+  const html = metrics(s, 0);
+  for (const text of ["<b>24%</b>", "28 of 116 in scope", "data-open=\"coverage\"",
+                      "<b>48 of about 55</b>", "9 found by one search only", "1 refused by the guard",
+                      "Run time", "10 min", "30 s per move"])
+    assert.ok(html.includes(text), `missing: ${text}`);
+  assert.match(metrics(state([]), 0), /source not analysed/);
+  assert.doesNotMatch(html, /Lessons/);
+  const waiting = metrics(state([], {lessons: {to_review: 2, titles: ["Wait for the screen <b>", "x"]}}), 0);
+  assert.match(waiting, /<b>2<\/b> <small>to review: suggested changes to journey itself/);
+  assert.match(waiting, /Wait for the screen &lt;b&gt;/);
+});
+
+test("the freshness note says what is going on in plain words", () => {
+  assert.equal(freshnessText({kind: "idle", changed: 0}), "nothing running");
+  assert.match(freshnessText({kind: "live", changed: 0, since: 2000, quiet: 240_000}),
+    /^live · checked 2 s ago · no change for 4 min$/);
+  assert.match(freshnessText({kind: "down", since: 30_000}), /not reachable \(last answer 30 s ago\)/);
+});

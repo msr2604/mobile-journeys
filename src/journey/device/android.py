@@ -1,0 +1,211 @@
+"""An Android emulator (or phone) driven through adb.
+
+Input, screenshots and app control go through plain adb. The element tree is read by a
+`TreeReader` (journey.device.reader): a fast helper when the optional package is there,
+plain `uiautomator dump` otherwise. No app is ever installed on the device.
+
+Emulators only by default: journey acts inside an app, and a personal phone is not a test
+bench. Pass `allow_physical=True` knowingly.
+"""
+
+import os
+import re
+import shutil
+import subprocess
+import time
+from collections.abc import Callable
+from pathlib import Path
+
+from journey.device import uitree
+from journey.device.port import Observation
+from journey.device.reader import TreeReader, best_reader
+from journey.errors import ConfigError, DeviceError
+
+MIN_GAP_S = 1.0             # between inputs: a careful reader's pace, never a flood
+KEYBOARD_HIDE_S = 0.5
+SETTLE_S = 0.8              # after an input, before looking
+
+
+def find_adb() -> str:
+    found = shutil.which("adb")
+    if found:
+        return found
+    for sdk in (os.environ.get("ANDROID_HOME"), os.environ.get("ANDROID_SDK_ROOT"),
+                str(Path.home() / "Library/Android/sdk"), str(Path.home() / "Android/Sdk")):
+        if sdk and (Path(sdk) / "platform-tools" / "adb").exists():
+            return str(Path(sdk) / "platform-tools" / "adb")
+    raise ConfigError("adb was not found; install the Android platform tools")
+
+
+class Adb:
+    """Runs adb for one device. Tests replace it with a fake."""
+
+    def __init__(self, serial: str = "", exe: str | None = None) -> None:
+        self.exe = exe or find_adb()
+        self.serial = serial
+
+    def run(self, *args: str, timeout: float = 30) -> bytes:
+        cmd = [self.exe, *(["-s", self.serial] if self.serial else []), *args]
+        try:
+            done = subprocess.run(cmd, capture_output=True, timeout=timeout, check=False)
+        except subprocess.TimeoutExpired:
+            raise DeviceError(f"adb {' '.join(args)[:80]}: no answer in {timeout:g} s") from None
+        if done.returncode:
+            err = done.stderr.decode(errors="ignore").strip()[:200]
+            raise DeviceError(f"adb {' '.join(args)[:80]}: {err}")
+        return done.stdout
+
+    def text(self, *args: str, timeout: float = 30) -> str:
+        return self.run(*args, timeout=timeout).decode(errors="ignore")
+
+
+def pick_serial(adb: Adb, allow_physical: bool = False) -> str:
+    lines = adb.text("devices").splitlines()[1:]
+    ready = [line.split()[0] for line in lines if line.strip().endswith("device")]
+    pool = ready if allow_physical else [s for s in ready if s.startswith("emulator-")]
+    if len(pool) != 1:
+        kind = "device" if allow_physical else "emulator"
+        raise ConfigError(f"need exactly one {kind}, found {ready or 'none'}; start one "
+                          "emulator or pass --serial")
+    return pool[0]
+
+
+def escape_input(text: str) -> str:
+    """For `adb shell input text`: spaces become %s, shell metacharacters are escaped."""
+    return re.sub(r"([\\()<>|;&*~\"'$`!?#\[\]{}])", r"\\\1", text).replace(" ", "%s")
+
+
+class AndroidDevice:
+    def __init__(self, adb: Adb | None = None, serial: str = "", allow_physical: bool = False,
+                 sleep: Callable[[float], None] = time.sleep,
+                 clock: Callable[[], float] = time.monotonic,
+                 reader: TreeReader | None = None) -> None:
+        self._adb = adb or Adb()
+        self.serial = serial or self._adb.serial or pick_serial(self._adb, allow_physical)
+        self._adb.serial = self.serial
+        self._sleep = sleep
+        self._clock = clock
+        self.reader = reader or best_reader(self._adb, sleep)
+        self._last_input: float | None = None
+        self._size: tuple[int, int] | None = None
+
+    # ---- looking -------------------------------------------------------------------
+    def observe(self, screenshot: bool = True) -> Observation:
+        """One look at the phone. `screenshot=False` is a quick glance: the elements and
+        who is in front, without the picture (enough to re-check a screen before a tap)."""
+        xml = self.reader.tree()
+        png = b""
+        if screenshot:
+            png = self._adb.run("exec-out", "screencap", "-p", timeout=30)
+            if not png.startswith(b"\x89PNG"):
+                raise DeviceError("the device returned no screenshot")
+        foreground = self.foreground()
+        elements = uitree.in_front(uitree.parse(xml), foreground) if xml else []
+        return Observation(png=png, elements=tuple(elements), foreground=foreground,
+                           size=self.screen_size(),
+                           keyboard=self.keyboard_shown() if screenshot else False)
+
+    def close(self) -> None:
+        self.reader.close()
+
+    def foreground(self) -> str:
+        out = self._adb.text("shell", "dumpsys window | grep -m1 mCurrentFocus || true",
+                             timeout=10)
+        m = re.search(r"mCurrentFocus=Window\{\S+ \S+ ([A-Za-z][\w.]*)(/|\})", out)
+        if m:
+            return m.group(1)
+        out = self._adb.text("shell", "dumpsys", "activity", "activities")
+        m = re.search(r"(?:topResumedActivity|mResumedActivity|ResumedActivity)[:=]"
+                      r".*?\s([A-Za-z][\w.]*)/", out)
+        return m.group(1) if m else ""
+
+    def showing(self, package: str) -> str:
+        return self._adb.text("shell", "dumpsys", "activity", "top", timeout=20)
+
+    def screen_size(self) -> tuple[int, int]:
+        if self._size is None:
+            m = re.search(r"(\d+)x(\d+)", self._adb.text("shell", "wm", "size"))
+            if not m:
+                raise DeviceError("could not read the screen size")
+            self._size = (int(m.group(1)), int(m.group(2)))
+        return self._size
+
+    def keyboard_shown(self) -> bool:
+        try:
+            out = self._adb.text("shell", "dumpsys window InputMethod | grep -m2 -E "
+                                 "'isVisible=|isOnScreen=' || true", timeout=10)
+        except DeviceError:
+            return False
+        return "isVisible=true" in out or "isOnScreen=true" in out
+
+    # ---- raw input (the executor asks the guard before calling any of these) ---------
+    def _input(self, *args: str) -> None:
+        if self._last_input is not None:
+            wait = MIN_GAP_S - (self._clock() - self._last_input)
+            if wait > 0:
+                self._sleep(wait)
+        self._adb.text("shell", "input", *args)
+        self._last_input = self._clock()
+        self._sleep(SETTLE_S)
+
+    def tap(self, x: int, y: int) -> None:
+        self._input("tap", str(x), str(y))
+
+    def long_press(self, x: int, y: int) -> None:
+        self._input("swipe", str(x), str(y), str(x), str(y), "800")
+
+    def swipe(self, x1: int, y1: int, x2: int, y2: int, ms: int = 400) -> None:
+        self._input("swipe", str(x1), str(y1), str(x2), str(y2), str(ms))
+
+    def type_text(self, text: str) -> None:
+        self._input("text", escape_input(text))
+
+    def press_back(self) -> None:
+        self._input("keyevent", "4")
+
+    def press_enter(self) -> None:
+        self._input("keyevent", "66")
+
+    def hide_keyboard(self) -> bool:
+        """The keyboard covers the lower half: a swipe there lands on keys, not the list."""
+        if not self.keyboard_shown():
+            return False
+        self.press_back()
+        self._sleep(KEYBOARD_HIDE_S)
+        return True
+
+    # ---- the app -------------------------------------------------------------------
+    def launch(self, package: str) -> None:
+        self._adb.text("shell", "monkey", "-p", package, "-c",
+                       "android.intent.category.LAUNCHER", "1")
+        self._sleep(2.0)
+
+    def stop(self, package: str) -> None:
+        self._adb.text("shell", "am", "force-stop", package)
+
+    def installed(self, package: str) -> bool:
+        return f"package:{package}" in self._adb.text("shell", "pm", "list", "packages", package)
+
+    def app_version(self, package: str) -> str:
+        out = self._adb.text("shell", "dumpsys", "package", package)
+        m = re.search(r"versionName=(\S+)", out)
+        return m.group(1) if m else ""
+
+    def responsive(self) -> bool:
+        try:
+            return self._adb.text("shell", "echo", "ok", timeout=15).strip() == "ok"
+        except DeviceError:
+            return False
+
+    # ---- emulator snapshots: every run can start from the same clean state -----------
+    def load_snapshot(self, name: str) -> None:
+        out = self._adb.text("emu", "avd", "snapshot", "load", name, timeout=180)
+        if "KO" in out:
+            raise DeviceError(f"snapshot {name!r} could not be loaded: {out.strip()[:120]}")
+        self._adb.run("wait-for-device", timeout=60)
+        deadline = self._clock() + 60
+        while self._clock() < deadline:
+            if self._adb.text("shell", "getprop", "sys.boot_completed").strip() == "1":
+                return
+            self._sleep(1)
+        raise DeviceError("the emulator did not come back after loading the snapshot")

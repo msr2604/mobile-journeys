@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>journey</title>
+<style>
+/*__CSS__*/
+</style>
+</head>
+<body>
+<header>
+  <h1>journey</h1>
+  <select id="app" aria-label="App"></select>
+  <select id="platform" aria-label="Platform"><option>android</option><option>ios</option></select>
+  <select id="run" aria-label="Run"></select>
+  <div class="phase"><span class="dot" id="dot"></span><span id="phase">loading…</span></div>
+  <span id="fresh" role="status"></span>
+</header>
+<main>
+  <section class="top">
+    <div class="hero" id="headline" aria-live="polite"></div>
+    <dl class="metrics" id="metrics"></dl>
+  </section>
+  <section class="list" aria-label="User journeys">
+    <div class="tools">
+      <div class="filters" id="filters" role="tablist" aria-label="Show"></div>
+      <input id="search" type="search" placeholder="Find a journey" aria-label="Find a journey">
+    </div>
+    <p class="note" id="note"></p>
+    <div id="journeys"></div>
+  </section>
+  <aside class="feed" id="feedpanel" aria-label="What changed">
+    <h2>What changed
+      <button id="mode" type="button">show every event</button>
+      <button id="hidefeed" type="button" aria-expanded="true">hide</button>
+    </h2>
+    <div id="events"></div>
+  </aside>
+</main>
+<div class="overlay" id="viewer" role="dialog" aria-modal="true" aria-label="Screenshot viewer">
+  <button class="close" type="button" data-close>close</button>
+  <div class="stage">
+    <button class="nav" type="button" id="prev" aria-label="Previous screenshot">‹</button>
+    <img alt="">
+    <button class="nav" type="button" id="next" aria-label="Next screenshot">›</button>
+  </div>
+  <div class="text"><b id="vtitle"></b><small id="vsub"></small></div>
+</div>
+<div class="overlay" id="coverage" role="dialog" aria-modal="true" aria-label="Coverage detail">
+  <button class="close" type="button" data-close>close</button>
+  <div class="sheet" id="covsheet"></div>
+</div>
+<script>
+"use strict";
+const EMBEDDED = /*__STATE__*/null;          // the report embeds one state; live mode polls
+/*__JS__*/
+</script>
+</body>
+</html>

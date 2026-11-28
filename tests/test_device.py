@@ -1,0 +1,251 @@
+"""Reading the screen (UiAutomator XML) and driving adb, with a fake adb."""
+
+from typing import Any
+
+import pytest
+
+from fakes import PNG
+from journey.device import AndroidDevice, uitree
+from journey.device.android import Adb, escape_input, pick_serial
+from journey.device.reader import DumpReader, HelperReader
+from journey.errors import ConfigError, DeviceError
+
+XML = """<?xml version='1.0' encoding='UTF-8'?>
+<hierarchy rotation="0">
+ <node class="android.widget.FrameLayout" package="org.demo" bounds="[0,0][1080,2400]">
+  <node class="android.widget.LinearLayout" package="org.demo" clickable="true"
+        resource-id="org.demo:id/row" bounds="[0,200][1080,400]">
+   <node class="android.widget.TextView" text="Saved articles" package="org.demo"
+         bounds="[40,240][600,300]"/>
+   <node class="android.widget.TextView" text="12 items" package="org.demo"
+         bounds="[40,310][600,360]"/>
+  </node>
+  <node class="android.widget.EditText" text="" content-desc="Search Wikipedia"
+        package="org.demo" clickable="true" focused="true" bounds="[0,400][1080,520]"/>
+  <node class="android.widget.ListView" package="org.demo" scrollable="true"
+        bounds="[0,520][1080,1200]">
+   <node class="android.widget.TextView" text="Dark" package="org.demo" clickable="false"
+         bounds="[0,520][1080,640]"/>
+  </node>
+  <node class="android.view.View" package="org.demo" clickable="true"
+        bounds="[100,1300][500,1420]"/>
+  <node class="android.widget.TextView" text="Add to list" package="org.demo"
+        bounds="[150,1330][450,1390]"/>
+  <node class="android.widget.Button" text="Hidden" package="org.demo" clickable="true"
+        bounds="[0,0][0,0]"/>
+ </node>
+</hierarchy>"""
+
+
+def by_label(elements: list[Any], label: str) -> Any:
+    return next(e for e in elements if e.label == label)
+
+
+def test_a_row_takes_the_text_of_its_children() -> None:
+    row = by_label(uitree.parse(XML), "Saved articles 12 items")
+    assert row.clickable
+    assert row.center == (540, 300)
+
+
+def test_text_fields_lists_and_menu_items_are_understood() -> None:
+    elements = uitree.parse(XML)
+    field = by_label(elements, "Search Wikipedia")
+    assert field.editable
+    assert field.focused
+    item = by_label(elements, "Dark")
+    assert item.clickable                 # a ListView item works although it says it does not
+    assert item.in_list
+
+
+def test_a_compose_button_gets_the_label_drawn_inside_it() -> None:
+    box = by_label(uitree.parse(XML), "Add to list")
+    assert box.cls == "android.view.View"
+    assert box.clickable
+
+
+def test_zero_size_elements_are_not_actionable_and_bad_xml_is_empty() -> None:
+    assert not by_label(uitree.parse(XML), "Hidden").actionable
+    assert uitree.parse("<not-closed") == []
+
+
+def test_the_fingerprint_changes_when_the_screen_does() -> None:
+    same = uitree.signature(uitree.parse(XML))
+    assert same == uitree.signature(uitree.parse(XML))
+    assert same != uitree.signature(uitree.parse(XML.replace("Dark", "Light")))
+
+
+class FakeAdb(Adb):
+    def __init__(self, dump_fails: int = 0) -> None:
+        self.exe, self.serial = "adb", ""
+        self.calls: list[tuple[str, ...]] = []
+        self.dump_fails = dump_fails
+
+    def run(self, *args: str, timeout: float = 30) -> bytes:
+        self.calls.append(args)
+        joined = " ".join(args)
+        if args[0] == "devices":
+            return b"List of devices attached\nemulator-5554\tdevice\nR58M\tdevice\n"
+        if "uiautomator dump" in joined:
+            if self.dump_fails:
+                self.dump_fails -= 1
+                return b"ERROR: could not get idle state."
+            return b"UI hierchary dumped to: /sdcard/journey_window.xml"
+        if "cat /sdcard" in joined:
+            return XML.encode()
+        if "screencap" in joined:
+            return PNG
+        if "mCurrentFocus" in joined:
+            return b"  mCurrentFocus=Window{abc u0 org.demo/org.demo.MainActivity}"
+        if "wm size" in joined:
+            return b"Physical size: 1080x2400"
+        if "InputMethod" in joined:
+            return b"isVisible=true"
+        if "pm list packages" in joined:
+            return b"package:org.demo\n"
+        if "dumpsys package" in joined:
+            return b"    versionName=2.7.1\n"
+        return b""
+
+
+def device(adb: FakeAdb) -> AndroidDevice:
+    clock = iter(range(0, 100000, 5))
+    return AndroidDevice(adb=adb, sleep=lambda s: None, clock=lambda: float(next(clock)),
+                         reader=DumpReader(adb, lambda s: None))
+
+
+def test_only_an_emulator_is_picked_unless_a_phone_is_allowed() -> None:
+    adb = FakeAdb()
+    assert pick_serial(adb) == "emulator-5554"
+    with pytest.raises(ConfigError):
+        pick_serial(adb, allow_physical=True)          # two devices: ambiguous
+
+
+def test_one_look_gives_the_screenshot_the_elements_and_who_is_in_front() -> None:
+    obs = device(FakeAdb()).observe()
+    assert obs.png == PNG
+    assert obs.foreground == "org.demo"
+    assert obs.size == (1080, 2400)
+    assert obs.keyboard
+    assert any(e.label == "Search Wikipedia" for e in obs.elements)
+
+
+def test_a_failed_screen_dump_is_retried_never_reused() -> None:
+    adb = FakeAdb(dump_fails=2)
+    obs = device(adb).observe()
+    assert obs.elements
+    removed = [c for c in adb.calls if c[:3] == ("shell", "rm", "-f")]
+    assert len(removed) == 3                  # the old file is deleted before every try
+
+
+def test_an_animated_screen_still_gives_a_screenshot() -> None:
+    obs = device(FakeAdb(dump_fails=99)).observe()
+    assert obs.elements == ()
+    assert obs.png == PNG
+
+
+def test_typed_text_cannot_break_out_of_the_shell() -> None:
+    assert escape_input("rock & roll; rm -rf $HOME") == "rock%s\\&%sroll\\;%srm%s-rf%s\\$HOME"
+
+
+def test_app_helpers() -> None:
+    phone = device(FakeAdb())
+    assert phone.installed("org.demo")
+    assert phone.app_version("org.demo") == "2.7.1"
+    assert phone.hide_keyboard()
+
+
+def test_a_bad_screenshot_is_a_device_error() -> None:
+    class NoShot(FakeAdb):
+        def run(self, *args: str, timeout: float = 30) -> bytes:
+            return b"" if "screencap" in " ".join(args) else super().run(*args, timeout=timeout)
+
+    with pytest.raises(DeviceError):
+        device(NoShot()).observe()
+
+
+class FakeHelper:
+    def __init__(self, answers: list[Any]) -> None:
+        self.answers = answers
+        self.stopped = False
+
+    def dump_hierarchy(self, compressed: bool = False) -> str:
+        answer = self.answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return str(answer)
+
+    def stop_uiautomator(self) -> None:
+        self.stopped = True
+
+
+def helper_reader(adb: FakeAdb, *helpers: FakeHelper) -> tuple[HelperReader, list[str]]:
+    connected: list[str] = []
+    queue = list(helpers)
+
+    def connect(serial: str) -> FakeHelper:
+        connected.append(serial)
+        return queue.pop(0)
+
+    return HelperReader(adb, DumpReader(adb, lambda s: None), connect=connect), connected
+
+
+def test_the_helper_reads_the_screen_without_a_dump() -> None:
+    adb = FakeAdb()
+    adb.serial = "emulator-5554"
+    reader, connected = helper_reader(adb, FakeHelper([XML, XML]))
+    assert reader.tree() == XML
+    assert reader.tree() == XML
+    assert connected == ["emulator-5554"]                 # one connection, kept open
+    assert not any("uiautomator" in " ".join(c) for c in adb.calls)
+
+
+def test_a_helper_that_died_is_reconnected_once() -> None:
+    """Loading an emulator snapshot kills the helper; the next read brings it back."""
+    adb = FakeAdb()
+    reader, connected = helper_reader(adb, FakeHelper([RuntimeError("gone")]),
+                                      FakeHelper([XML]))
+    assert reader.tree() == XML
+    assert len(connected) == 2
+    assert reader.name == "uiautomator2 helper"
+
+
+def test_a_helper_that_stays_dead_hands_over_to_the_plain_reader_for_good() -> None:
+    adb = FakeAdb()
+    reader, connected = helper_reader(adb, FakeHelper([RuntimeError("gone")]),
+                                      FakeHelper([""]))    # an empty screen is a failure too
+    assert reader.tree() == XML                            # read with uiautomator dump
+    assert reader.name == "uiautomator dump"
+    assert reader.tree() == XML
+    assert len(connected) == 2                             # it does not keep trying
+
+
+def test_closing_stops_the_helper_and_removes_its_files() -> None:
+    adb = FakeAdb()
+    helper = FakeHelper([XML])
+    reader, _ = helper_reader(adb, helper)
+    reader.tree()
+    reader.close()
+    assert helper.stopped
+    assert ("shell", "rm", "-rf", "/data/local/tmp/u2.jar", "/data/local/tmp/u2") in adb.calls
+
+
+def test_a_glance_skips_the_screenshot() -> None:
+    adb = FakeAdb()
+    glance = device(adb).observe(screenshot=False)
+    assert glance.png == b""
+    assert glance.elements
+    assert not any("screencap" in " ".join(c) for c in adb.calls)
+
+
+def test_only_the_window_in_front_is_kept_and_renumbered() -> None:
+    """The fast reader returns every window: the keyboard and the status bar are dropped."""
+    keyboard = '''<node class="android.widget.FrameLayout" package="com.keyboard"
+        content-desc="Use voice typing" clickable="true" bounds="[0,1600][200,1800]"/>'''
+    status = '''<node class="android.widget.TextView" package="com.android.systemui"
+        text="10:19 PM" bounds="[0,0][200,60]"/>'''
+    everything = XML.replace("</hierarchy>", keyboard + status + "</hierarchy>")
+    elements = uitree.in_front(uitree.parse(everything), "org.demo")
+    assert {e.package for e in elements} == {"org.demo"}
+    assert [e.index for e in elements] == list(range(len(elements)))
+    assert len(uitree.in_front(uitree.parse(everything), "")) == len(elements) + 2
+    assert len(uitree.in_front(uitree.parse(everything), "org.other")) == len(elements) + 2

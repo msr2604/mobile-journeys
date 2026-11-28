@@ -1,0 +1,188 @@
+// The page itself: fetch the state, hand it to the renderers, react to clicks and keys.
+// All the thinking is in model.js and render.js; this file only touches the DOM.
+import { span } from "./format.js";
+import { isRunning, journeysOf, shotUrl, freshness } from "./model.js";
+import { headline, metrics, filterBar, journeyList, feed, coverageSheet, runOptions, freshnessText } from "./render.js";
+
+// While a stage is running the page checks every 2 s. With nothing running it only needs
+// to notice a run starting, so it checks every 15 s, and not at all while the tab is hidden.
+const POLL_MS = 2000, IDLE_POLL_MS = 15000;
+const STALE_MS = 180000;                     // no change for 3 minutes while running = stale
+const $ = id => document.getElementById(id);
+
+let state = null;            // the picture being shown
+let etag = "";               // its fingerprint, sent back so unchanged answers are empty
+let checkedAt = 0, reachable = true, everyEvent = false, timer = 0;
+const ui = {filter: "all", query: "", open: new Set(), closed: new Set(["locked"])};
+const openGroups = new Set();
+const view = {journey: "", index: 0};
+
+function remember(key, fallback) {
+  try { return localStorage.getItem(key) ?? fallback; } catch { return fallback; }
+}
+function keep(key, value) {
+  try { localStorage.setItem(key, value); } catch { /* private mode: nothing to keep */ }
+}
+
+// Replace a region's HTML only when it changed, so the page does not flicker or lose focus.
+function put(id, html) {
+  const el = $(id);
+  if (el.dataset.html === html) return false;
+  el.innerHTML = html;
+  el.dataset.html = html;
+  return true;
+}
+
+function renderList() {
+  const box = $("journeys");
+  const scroll = new Map([...box.querySelectorAll(".journey.open")].map(
+    el => [el.dataset.id, el.querySelector(".strip")?.scrollLeft || 0]));
+  if (!put("journeys", journeyList(state, ui, !!EMBEDDED))) return;
+  for (const el of box.querySelectorAll(".journey.open")) {
+    const strip = el.querySelector(".strip");
+    if (!strip) continue;
+    strip.scrollLeft = el.classList.contains("walking") ? strip.scrollWidth
+                                                        : scroll.get(el.dataset.id) || 0;
+  }
+}
+
+function tick() {            // every second: freshness and the running clock, nothing else
+  if (!state) return;
+  const f = freshness(state, Date.now(), checkedAt, reachable, !!EMBEDDED, STALE_MS);
+  $("dot").className = "dot" + (f.dot ? " " + f.dot : "");
+  $("fresh").textContent = freshnessText(f);
+  $("fresh").className = f.tone;
+  const run = state.run, clock = $("elapsed");
+  if (clock && run && run.started_at && !run.finished_at && isRunning(state))
+    clock.textContent = span(Date.now() - new Date(run.started_at).getTime());
+}
+
+function render() {
+  const book = state.book, src = state.source, run = state.run;
+  $("phase").innerHTML = "";
+  const strong = document.createElement("b");
+  strong.textContent = book ? (book.phase || "idle") : "no journeys yet";
+  $("phase").append(strong, " " + (book ? (book.phase_detail || "") : ""));
+  if (put("run", runOptions(state))) $("run").disabled = !!EMBEDDED || (state.runs || []).length < 2;
+  put("headline", headline(state));
+  put("metrics", metrics(state, Date.now()));
+  put("filters", filterBar(journeysOf(state), ui.filter));
+  $("note").textContent = (src
+    ? `Source: ${src.screens} screens and ${src.paths} paths in the code; ${src.screens_sign_in} screens need sign-in and are out of scope. `
+    : "") + (run && !run.is_latest ? "Showing an earlier run: journeys it did not walk are greyed out." : "");
+  renderList();
+  put("events", feed(state, everyEvent, openGroups));
+  $("mode").textContent = everyEvent ? "show what changed" : "show every event";
+  tick();
+  if ($("viewer").classList.contains("open")) showShot();
+}
+
+// ---- screenshot viewer: arrows step through one journey's strip --------------------------
+function showShot() {
+  const j = journeysOf(state).find(x => x.id === view.journey);
+  if (!j || !(j.shots || []).length) return closeOverlays();
+  view.index = Math.min(Math.max(view.index, 0), j.shots.length - 1);
+  const s = j.shots[view.index], img = $("viewer").querySelector("img");
+  const url = shotUrl(state, j, s, false, !!EMBEDDED);
+  if (img.dataset.src !== url) { img.src = url; img.dataset.src = url; img.alt = s.screen; }
+  $("vtitle").textContent = `${j.name} · ${view.index + 1} of ${j.shots.length}`;
+  $("vsub").textContent = `${s.screen} → ${s.action}` + (s.note ? ` · ${s.note}` : "");
+  $("prev").disabled = view.index === 0;
+  $("next").disabled = view.index === j.shots.length - 1;
+  const ahead = j.shots[view.index + 1];
+  if (ahead) new Image().src = shotUrl(state, j, ahead, false, !!EMBEDDED);   // ready in advance
+  $("viewer").classList.add("open");
+}
+function closeOverlays() {
+  document.querySelectorAll(".overlay").forEach(o => o.classList.remove("open"));
+}
+function showFeed(shown) {
+  $("feedpanel").classList.toggle("hidden", !shown);
+  document.querySelector("main").classList.toggle("nofeed", !shown);
+  $("hidefeed").textContent = shown ? "hide" : "show what changed";
+  $("hidefeed").setAttribute("aria-expanded", String(shown));
+  keep("journey.feed", shown ? "shown" : "hidden");
+}
+
+// ---- events ---------------------------------------------------------------------------
+document.addEventListener("toggle", e => {
+  const key = e.target.dataset && e.target.dataset.key;
+  if (key) e.target.open ? openGroups.add(key) : openGroups.delete(key);
+}, true);
+
+document.addEventListener("click", e => {
+  const hit = selector => e.target.closest(selector);
+  const flip = (set, key) => (set.has(key) ? set.delete(key) : set.add(key));
+  let el;
+  if (e.target.id === "mode") { everyEvent = !everyEvent; if (state) render(); }
+  else if (e.target.id === "hidefeed") showFeed($("feedpanel").classList.contains("hidden"));
+  else if (e.target.id === "prev") { view.index -= 1; showShot(); }
+  else if (e.target.id === "next") { view.index += 1; showShot(); }
+  else if ((el = hit(".shot"))) { view.journey = el.dataset.journey; view.index = +el.dataset.index; showShot(); }
+  else if ((el = hit("[data-toggle]"))) { flip(ui.open, el.dataset.toggle); renderList(); }
+  else if ((el = hit("[data-section]"))) { flip(ui.closed, el.dataset.section); renderList(); }
+  else if ((el = hit("[data-filter]"))) { ui.filter = el.dataset.filter; if (state) render(); }
+  else if (hit("[data-open=coverage]") && state.coverage) {
+    $("covsheet").innerHTML = coverageSheet(state.coverage);
+    $("coverage").classList.add("open");
+  } else if (hit("[data-close]") || e.target.classList.contains("overlay")) closeOverlays();
+});
+
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape") closeOverlays();
+  if (!$("viewer").classList.contains("open")) return;
+  if (e.key === "ArrowLeft") { view.index -= 1; showShot(); }
+  if (e.key === "ArrowRight") { view.index += 1; showShot(); }
+});
+
+$("search").addEventListener("input", e => { ui.query = e.target.value; if (state) renderList(); });
+
+// ---- loading --------------------------------------------------------------------------
+async function poll() {
+  const q = `app=${encodeURIComponent($("app").value)}&platform=${$("platform").value}` +
+    `&run=${encodeURIComponent($("run").value || "")}`;
+  let fresh = null;
+  try {
+    const r = await fetch(`/api/state?${q}`, {headers: etag ? {"If-None-Match": etag} : {}});
+    reachable = true; checkedAt = Date.now();
+    if (r.status === 304) return tick();                  // nothing changed: nothing to redo
+    if (!r.ok) return;
+    etag = r.headers.get("ETag") || "";
+    fresh = await r.json();
+  } catch (err) { reachable = false; return tick(); }
+  state = fresh;
+  render();
+}
+
+async function loop() {                      // one check, then schedule the next
+  clearTimeout(timer);
+  if (!document.hidden) await poll();
+  timer = setTimeout(loop, isRunning(state) ? POLL_MS : IDLE_POLL_MS);
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) loop(); });
+
+function reset() {
+  etag = ""; ui.open.clear(); $("journeys").dataset.html = ""; closeOverlays(); loop();
+}
+
+async function start() {
+  setInterval(tick, 1000);
+  showFeed(remember("journey.feed", "shown") === "shown");
+  if (EMBEDDED) {
+    state = EMBEDDED; checkedAt = Date.now();
+    $("app").innerHTML = ""; $("app").add(new Option(EMBEDDED.app.name));
+    $("platform").innerHTML = ""; $("platform").add(new Option(EMBEDDED.app.platform));
+    $("app").disabled = $("platform").disabled = true;
+    return render();
+  }
+  const apps = await (await fetch("/api/apps")).json();
+  $("app").innerHTML = "";
+  for (const a of apps) $("app").add(new Option(a.name + (a.platforms.length ? "" : " (no data yet)"), a.id));
+  const withData = apps.find(a => a.platforms.length);
+  const want = new URLSearchParams(location.search).get("app") || (withData && withData.id);
+  if (want) $("app").value = want;
+  $("app").onchange = $("platform").onchange = () => { $("run").innerHTML = ""; $("run").dataset.html = ""; reset(); };
+  $("run").onchange = reset;
+  loop();
+}
+start();

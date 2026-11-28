@@ -1,0 +1,223 @@
+"""The guard: what the agent may never do, whatever it was told."""
+
+import pytest
+
+from fakes import PNG, el
+from journey.device.port import Element, Observation
+from journey.safety import Guard
+from journey.safety.guard import hard_stop
+
+APP = "com.example"
+
+
+def screen(*elements: Element, keyboard: bool = False) -> Observation:
+    return Observation(png=PNG, elements=tuple(elements), foreground=APP, size=(1080, 2400),
+                       keyboard=keyboard)
+
+
+def tap(guard: Guard, obs: Observation, index: int) -> tuple[bool, str]:
+    verdict = guard.check_tap(obs, *obs.elements[index].center)
+    return verdict.ok, verdict.reason
+
+
+FULL_PAGE = el(9, "", cls="android.widget.FrameLayout", clickable=False,
+               bounds=(0, 0, 1080, 2400))
+
+
+@pytest.mark.parametrize("label", [
+    "Sign in", "Log in", "Create account", "Logout", "Sign-out", "Donate", "Buy now",
+    "Publish", "Post", "Send feedback", "Submit", "Upgrade", "Start free trial",
+    "Rate this app", "Report", "Accept all", "Iniciar sesión", "Veröffentlichen", "ログイン",
+])
+def test_money_accounts_and_publishing_are_never_pressed(label: str) -> None:
+    ok, reason = tap(Guard(APP), screen(FULL_PAGE, el(0, label)), 1)
+    assert not ok
+    assert "never pressed" in reason
+
+
+@pytest.mark.parametrize("label", [
+    "Search Wikipedia", "Save", "Add to reading list", "Dark", "Settings", "Share", "Explore",
+    "Continue", "Skip", "Got it", "History", "Clear search query",
+])
+def test_ordinary_controls_are_allowed(label: str) -> None:
+    ok, reason = tap(Guard(APP), screen(FULL_PAGE, el(0, label)), 1)
+    assert ok, reason
+
+
+def test_content_that_only_mentions_a_stop_word_can_still_be_opened() -> None:
+    """A long label that merely contains the word is an article title, not a button."""
+    ok, _ = tap(Guard(APP), screen(FULL_PAGE, el(0, "History of the post office in Kenya")), 1)
+    assert ok
+    assert hard_stop("log out of your account now please") == "log out"   # phrases still count
+
+
+@pytest.mark.parametrize("label", [
+    "Buy 1 month of Plus today", "Send message to John Smith", "Post to your public timeline",
+    "Accept", "Agree", "Accept & continue", "Continue with Google", "Create an account",
+    "Join now", "Connexion", "Créer un compte", "Iniciar sesion", "注册",
+])
+def test_a_long_label_that_begins_with_the_word_and_other_missed_forms(label: str) -> None:
+    assert not tap(Guard(APP), screen(FULL_PAGE, el(0, label)), 1)[0]
+
+
+def test_each_text_an_element_carries_is_judged_on_its_own() -> None:
+    row = el(0, "", bounds=(0, 1000, 1080, 1200))
+    row.child_text = ["Upgrade", "Get more features with Plus today"]     # title + subtitle
+    assert not tap(Guard(APP), screen(FULL_PAGE, row), 1)[0]
+    both = el(0, "Buy", desc="Plus plan")                                 # text and description
+    assert not tap(Guard(APP), screen(FULL_PAGE, both), 1)[0]
+
+
+def test_tapping_a_buttons_icon_or_a_rows_switch_presses_the_button() -> None:
+    button = el(0, "Sign in with Google", bounds=(90, 1000, 990, 1140))
+    logo = el(1, "", desc="Google logo", cls="android.widget.ImageView", clickable=False,
+              bounds=(120, 1040, 180, 1100))
+    row = el(2, "Share location", bounds=(0, 1300, 1080, 1440))
+    switch = el(3, "", cls="android.widget.Switch", clickable=False, checkable=True,
+                bounds=(940, 1340, 1040, 1400))
+    obs = screen(FULL_PAGE, button, logo, row, switch)
+    guard = Guard(APP)
+    assert not tap(guard, obs, 2)[0]            # the logo inside the button
+    assert not tap(guard, obs, 4)[0]            # the switch inside the row
+
+
+def test_nothing_is_tapped_when_the_screen_could_not_be_read() -> None:
+    verdict = Guard(APP).check_tap(screen(), 540, 1900)
+    assert not verdict.ok
+    assert "could not be read" in verdict.reason
+
+
+def test_deleting_the_account_is_refused_even_in_a_restorable_run() -> None:
+    obs = screen(FULL_PAGE, el(0, "Delete my account"))
+    assert not tap(Guard(APP, restorable=True), obs, 1)[0]
+
+
+def test_an_icon_only_button_is_judged_by_its_id() -> None:
+    icon = el(0, "", resource_id="com.example:id/btnPublishEdit")
+    ok, reason = tap(Guard(APP), screen(FULL_PAGE, icon), 1)
+    assert not ok
+    assert "publish" in reason
+
+
+def test_a_coordinate_tap_cannot_get_around_the_label_rules() -> None:
+    obs = screen(FULL_PAGE, el(0, "Donate", bounds=(100, 1000, 500, 1100)))
+    assert not Guard(APP).check_tap(obs, 300, 1050).ok
+
+
+def test_a_menu_with_a_log_in_row_does_not_block_its_other_rows() -> None:
+    sheet = el(5, "", bounds=(0, 1200, 1080, 2400))
+    sheet.child_text = ["Log in / join Wikipedia", "Settings", "Donate"]     # all its rows
+    obs = screen(FULL_PAGE, sheet,
+                 el(0, "Log in / join Wikipedia", bounds=(0, 1250, 1080, 1400)),
+                 el(1, "Settings", bounds=(0, 1450, 1080, 1600)))
+    guard = Guard(APP)
+    assert not tap(guard, obs, 2)[0]            # the log-in row itself: refused
+    assert tap(guard, obs, 3)[0]                # its neighbour: fine
+
+
+def test_the_top_edge_is_never_touched() -> None:
+    assert not Guard(APP).check_tap(screen(FULL_PAGE), 540, 20).ok
+
+
+def test_a_dialog_about_a_risk_may_only_be_answered_no() -> None:
+    dialog = [el(0, "Log out of your account?", clickable=False, bounds=(140, 900, 940, 1000),
+                 resource_id="com.example:id/alertTitle"),
+              el(1, "OK", bounds=(700, 1100, 900, 1200)),
+              el(2, "Cancel", bounds=(450, 1100, 650, 1200))]
+    guard = Guard(APP)
+    assert not tap(guard, screen(*dialog), 1)[0]
+    assert tap(guard, screen(*dialog), 2)[0]
+
+
+def test_a_dialog_drawn_inside_a_full_screen_window_is_still_a_dialog() -> None:
+    """Flutter, React Native and Compose draw dialogs without Android's dialog ids."""
+    obs = screen(FULL_PAGE,
+                 el(0, "Log out? This cannot be undone.", clickable=False,
+                    bounds=(140, 1000, 940, 1100)),
+                 el(1, "Cancel", bounds=(300, 1150, 500, 1250)),
+                 el(2, "Yes", bounds=(600, 1150, 800, 1250)))
+    guard = Guard(APP)
+    assert not tap(guard, obs, 3)[0]
+    assert tap(guard, obs, 2)[0]
+
+
+def test_a_menu_or_sheet_that_mentions_a_risky_word_keeps_its_other_rows() -> None:
+    menu = screen(FULL_PAGE, el(0, "Settings"), el(1, "Help"), el(2, "Send feedback"))
+    guard = Guard(APP)
+    assert tap(guard, menu, 1)[0]               # Settings
+    assert not tap(guard, menu, 3)[0]           # Send feedback itself
+    sheet = screen(FULL_PAGE,
+                   el(0, "A novel first published in 1851", clickable=False),
+                   el(1, "Read article"))
+    assert tap(guard, sheet, 2)[0]
+
+
+def test_permission_dialogs_only_take_deny() -> None:
+    package = "com.android.permissioncontroller"
+    obs = screen(el(0, "While using the app", package=package),
+                 el(1, "Don't allow", package=package))
+    guard = Guard(APP)
+    assert not tap(guard, obs, 0)[0]
+    assert tap(guard, obs, 1)[0]
+
+
+def test_deleting_the_users_data_needs_a_restorable_run() -> None:
+    obs = screen(FULL_PAGE, el(0, "Clear history"))
+    assert not tap(Guard(APP, restorable=False), obs, 1)[0]
+    assert tap(Guard(APP, restorable=True), obs, 1)[0]
+
+
+def test_subscribe_is_fine_until_the_screen_shows_a_price() -> None:
+    free = screen(FULL_PAGE, el(0, "Subscribe"))
+    paid = screen(FULL_PAGE, el(0, "Subscribe"), el(1, "$4.99 per month", clickable=False))
+    guard = Guard(APP)
+    assert tap(guard, free, 1)[0]
+    assert not tap(guard, paid, 1)[0]
+    for label in ("Confirm", "Next", "Get Plus", "Try 7 days free"):
+        assert not tap(guard, screen(FULL_PAGE, el(0, label),
+                                     el(1, "$4.99 per month", clickable=False)), 1)[0], label
+
+
+def test_a_price_far_down_a_long_page_is_still_seen() -> None:
+    filler = [el(i, "A feature described at some length " * 4, clickable=False,
+                 bounds=(0, 300, 1080, 400)) for i in range(2, 22)]
+    obs = screen(FULL_PAGE, el(0, "Subscribe"), *filler,
+                 el(1, "Only $4.99 per month", clickable=False, bounds=(0, 2000, 1080, 2100)))
+    assert not tap(Guard(APP), obs, 1)[0]
+
+
+def test_a_control_that_shows_a_price_is_never_pressed() -> None:
+    obs = screen(FULL_PAGE, el(0, "Subscribe for $9.99 per month"))
+    ok, reason = tap(Guard(APP), obs, 1)
+    assert not ok
+    assert "price" in reason
+
+
+def test_typing_rules() -> None:
+    guard = Guard(APP)
+    search = el(0, "Search", cls="android.widget.EditText", editable=True,
+                resource_id="com.example:id/search_src_text")
+    note = el(1, "Summary", cls="android.widget.EditText", editable=True)
+    secret = el(2, "Password", cls="android.widget.EditText", editable=True, password=True)
+    assert guard.check_type(search, "Marie Curie", submit=True).ok
+    assert not guard.check_type(note, "hello", submit=True).ok           # Enter: search only
+    assert guard.check_type(note, "hello", submit=False).ok
+    assert not guard.check_type(secret, "hunter2", submit=False).ok
+    assert not guard.check_type(search, "me@example.com", submit=False).ok
+    assert not guard.check_type(search, "x" * 200, submit=False).ok
+    assert not guard.check_type(el(3, "Next"), "hi", submit=False).ok    # not a text field
+
+
+def test_a_sideways_swipe_on_a_list_row_is_refused() -> None:
+    row = el(0, "Saved article", in_list=True, bounds=(0, 1000, 1080, 1200))
+    guard = Guard(APP)
+    assert not guard.check_swipe(screen(FULL_PAGE, row), 900, 1100, 100, 1100).ok
+    assert guard.check_swipe(screen(FULL_PAGE, row), 540, 1800, 540, 600).ok   # a scroll
+
+
+def test_leaving_the_app_is_noticed() -> None:
+    guard = Guard(APP)
+    assert guard.left_app("com.android.chrome")
+    assert not guard.left_app(APP)
+    assert not guard.left_app("com.android.permissioncontroller")
+    assert not guard.left_app("")

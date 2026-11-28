@@ -1,0 +1,170 @@
+"""The only place that touches the phone's input. Every action is put to the guard first.
+
+`Executor.run` turns the model's `Action` into guarded device calls and says what happened
+in words the model can use on its next turn ("refused: ...", "opened another app, came
+back").
+
+The model decides from a screen that is seconds old by the time it answers; a permission
+dialog or an offer can appear meanwhile. So before any touch the screen is read again: the
+guard judges that fresh screen, and if what is under the finger is no longer what the model
+saw, nothing is pressed.
+"""
+
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+
+from journey.device.port import Device, Element, Observation
+from journey.errors import DeviceError
+from journey.explore.turn import COORD_MAX, Action, ActionType
+from journey.safety import Guard
+from journey.safety.guard import pressed
+
+SCROLL_SHARE = 0.55          # of the scrolled area: new content with some overlap
+WAIT_S = 2.0
+BACK_TRIES = 3
+CHANGED = ("the screen changed while you were deciding, so nothing was pressed; look at it "
+           "again")
+
+
+@dataclass(frozen=True, slots=True)
+class Outcome:
+    done: bool               # the action reached the phone
+    detail: str              # what happened, for the model and the step log
+    label: str = ""          # the label of what was acted on, if any
+
+
+class Executor:
+    def __init__(self, device: Device, guard: Guard,
+                 sleep: Callable[[float], None] = time.sleep) -> None:
+        self._device = device
+        self._guard = guard
+        self._sleep = sleep
+
+    def run(self, action: Action, obs: Observation) -> Outcome:
+        try:
+            match action.type:
+                case ActionType.TAP | ActionType.LONG_PRESS:
+                    return self._press(action, obs)
+                case ActionType.TYPE:
+                    return self._type(action, obs)
+                case ActionType.SCROLL:
+                    return self._scroll(action, obs)
+                case ActionType.BACK:
+                    self._device.press_back()
+                    return Outcome(True, "went back")
+                case ActionType.WAIT:
+                    self._sleep(WAIT_S)
+                    return Outcome(True, "waited")
+                case ActionType.RESTART:
+                    self.restart_app()
+                    return Outcome(True, "reopened the app at its start")
+        except DeviceError as err:
+            return Outcome(False, f"the phone did not respond: {err}")
+
+    def restart_app(self) -> None:
+        self._device.stop(self._guard.app_package)
+        self._device.launch(self._guard.app_package)
+
+    def return_to_app(self) -> str:
+        """Another app is in front: go back until ours is, else reopen it. Says what it did."""
+        outside = self._device.foreground()
+        for _ in range(BACK_TRIES):
+            if not self._guard.left_app(self._device.foreground()):
+                return f"that opened {outside} (outside the app); went back to the app"
+            self._device.press_back()
+        if self._guard.left_app(self._device.foreground()):
+            self.restart_app()
+            return f"that opened {outside} (outside the app); the app was reopened"
+        return f"that opened {outside} (outside the app); went back to the app"
+
+    # ---- actions -------------------------------------------------------------------
+    def _press(self, action: Action, obs: Observation) -> Outcome:
+        el = _element(obs, action.element)
+        point = el.center if el else _point(obs, action.x, action.y)
+        if point is None:
+            return Outcome(False, "refused: give an element index or x,y in 0..1000")
+        label = el.label if el else _label_at(obs, *point)
+        verdict = self._guard.check_tap(obs, *point)      # what the model saw
+        if not verdict.ok:
+            return Outcome(False, f"refused by the guard: {verdict.reason}", label)
+        now = self._device.observe(screenshot=False)      # what is there now
+        if not _same_target(obs, now, point):
+            return Outcome(False, CHANGED, label)
+        verdict = self._guard.check_tap(now, *point)
+        if not verdict.ok:
+            return Outcome(False, f"refused by the guard: {verdict.reason}", label)
+        if action.type is ActionType.LONG_PRESS:
+            self._device.long_press(*point)
+            return Outcome(True, f"long-pressed {label!r}", label)
+        self._device.tap(*point)
+        return Outcome(True, f"tapped {label!r}", label)
+
+    def _type(self, action: Action, obs: Observation) -> Outcome:
+        el = _element(obs, action.element)
+        if el is None:
+            return Outcome(False, "refused: type needs the index of a text field")
+        verdict = self._guard.check_type(el, action.text, action.submit)
+        if not verdict.ok:
+            return Outcome(False, f"refused by the guard: {verdict.reason}", el.label)
+        now = self._device.observe(screenshot=False)
+        field = _element(now, action.element)
+        if field is None or (field.cls, field.resource_id, field.bounds) != (
+                el.cls, el.resource_id, el.bounds) or now.foreground != obs.foreground:
+            return Outcome(False, CHANGED, el.label)
+        verdict = self._guard.check_type(field, action.text, action.submit)
+        if not verdict.ok:
+            return Outcome(False, f"refused by the guard: {verdict.reason}", el.label)
+        self._device.tap(*el.center)               # focus the field
+        self._device.type_text(action.text)
+        if action.submit:
+            self._device.press_enter()
+        return Outcome(True, f"typed {action.text!r}" + (" and pressed Enter" if action.submit
+                                                        else ""), el.label)
+
+    def _scroll(self, action: Action, obs: Observation) -> Outcome:
+        direction = action.direction or "down"
+        el = _element(obs, action.element)
+        width, height = obs.size
+        left, top, right, bottom = el.bounds if el and el.area > 0 else (
+            0, int(height * 0.2), width, int(height * 0.85))
+        cx, cy = (left + right) // 2, (top + bottom) // 2
+        dx = int((right - left) * SCROLL_SHARE / 2)
+        dy = int((bottom - top) * SCROLL_SHARE / 2)
+        # the finger moves against the direction: to see further down, swipe up
+        x1, y1, x2, y2 = {"down": (cx, cy + dy, cx, cy - dy), "up": (cx, cy - dy, cx, cy + dy),
+                          "right": (cx + dx, cy, cx - dx, cy),
+                          "left": (cx - dx, cy, cx + dx, cy)}[direction]
+        verdict = self._guard.check_swipe(obs, x1, y1, x2, y2)
+        if not verdict.ok:
+            return Outcome(False, f"refused by the guard: {verdict.reason}")
+        if self._device.foreground() != obs.foreground:
+            return Outcome(False, CHANGED)
+        hidden = self._device.hide_keyboard()
+        self._device.swipe(x1, y1, x2, y2)
+        return Outcome(True, f"scrolled {direction}" + (" (keyboard closed first)" if hidden
+                                                       else ""))
+
+
+def _same_target(before: Observation, now: Observation, point: tuple[int, int]) -> bool:
+    """The same app is in front and the same controls are under the point as when the
+    model looked. Anything else on the screen may have changed (a clock, a feed)."""
+    def under(obs: Observation) -> list[tuple[str, str, str, str, tuple[int, int, int, int]]]:
+        return [(e.package, e.cls, e.text, e.desc, e.bounds) for e in pressed(obs, *point)]
+
+    return before.foreground == now.foreground and under(before) == under(now)
+
+
+def _element(obs: Observation, index: int) -> Element | None:
+    return obs.elements[index] if 0 <= index < len(obs.elements) else None
+
+
+def _point(obs: Observation, x: int, y: int) -> tuple[int, int] | None:
+    if not (0 <= x <= COORD_MAX and 0 <= y <= COORD_MAX):
+        return None
+    return x * obs.size[0] // COORD_MAX, y * obs.size[1] // COORD_MAX
+
+
+def _label_at(obs: Observation, x: int, y: int) -> str:
+    hits = [e for e in obs.elements if e.contains(x, y) and e.label]
+    return min(hits, key=lambda e: e.area).label if hits else ""

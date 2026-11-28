@@ -1,0 +1,65 @@
+# Contributing
+
+## Setup
+
+```bash
+make setup        # a virtual environment with journey and its dev tools
+make check        # lint (ruff), types (mypy --strict), tests (pytest)
+```
+
+`make check` is exactly what CI runs, on Python 3.12, 3.13 and 3.14. A change is ready when
+it passes.
+
+## How the code is organised
+
+Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) first. The short version:
+
+- Stage logic (`research/`, `explore/`, `source/`, `coverage/`) depends on interfaces
+  (`llm.LLM`, `device.Device`), never on a concrete tool.
+- Only `pipeline.py` builds real adapters.
+- These boundaries are tests, not only words: `tests/test_architecture.py` reads every
+  import and fails when, say, research imports the source reader or the dashboard imports
+  a model. If a change trips one, move the code rather than loosen the rule.
+- The journey list (`book/`) is the only shared state, and every change to it goes through
+  `Book`.
+
+## Tests
+
+Tests use the fakes in `tests/fakes.py` (a scripted model, a clock you move by hand, a phone
+that is a small state machine), not mocks. No test needs the network, an emulator or a
+model, and the whole suite runs in a few seconds.
+
+- Name a test for the behaviour it protects: `test_a_completed_journey_cannot_be_removed`.
+- A bug fix comes with the test that would have caught it.
+- Anything that waits takes its clock or sleep as a parameter, so tests never wait.
+
+The dashboard page has its own tests in `tests/web/` (`make test-web`, Node's built-in
+runner, nothing to install). Keep `format.js`, `model.js` and `render.js` free of `document`
+and `fetch` so they stay testable; anything that touches the page belongs in `app.js`.
+
+## Changing what the agents are told
+
+Prompts live in `research/prompts.py` and `explore/prompts.py`. Bump `VERSION` in the file
+when the wording changes; every run records the version that produced it.
+
+## Settings
+
+Defaults are in `config.py`; each has a `JOURNEY_*` environment variable. For example
+`JOURNEY_SETTLE_SECONDS=0` turns off the wait for a screen to stop changing.
+
+## Acting on a lesson
+
+`journey lessons` lists suggestions filed from past runs. To carry one out: accept it,
+make the change with a test, bump the prompt `VERSION` if wording changed, then mark it
+`journey lessons done ID`. The lesson's own "test" line says what a later run should show.
+
+## Changing the safety rules
+
+The words are in `safety/rules.py`, the logic in `safety/guard.py`. Loosening a rule needs
+a test showing what is now allowed and a line in [docs/SAFETY.md](docs/SAFETY.md) saying
+why. Rules are never moved from code into a prompt.
+
+## Adding an app
+
+Add a block to `src/journey/catalog.toml`. If some of its screens need an account and the
+generic rules miss them, add a `scope_rule` with a pattern and the reason.

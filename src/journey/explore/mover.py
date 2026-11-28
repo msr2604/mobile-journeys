@@ -1,0 +1,289 @@
+"""One move of the explorer: look, decide, act, record.
+
+The loop over journeys lives in `agent.py`; this is what happens inside it, once per move:
+
+1. look at a screen that has come to rest (`settle`)
+2. note which code screens are showing, for coverage (never shown to the model)
+3. ask the model for one `Turn`: its verdict on the last action, what this screen is, how
+   the journey stands, changes to the list, one action
+4. apply the list changes to the book
+5. hand the action to the `Executor` (which asks the guard), or end the walk
+6. save the screenshot and log the step
+
+It also remembers the little that the next move needs: whether the last action changed
+anything, how many moves in a row missed, whether the guard just refused.
+"""
+
+import logging
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+
+from journey.book import Book, Origin, Status, Stopped
+from journey.book.book import Clock
+from journey.catalog import App, Platform
+from journey.coverage import parse_showing
+from journey.device import uitree
+from journey.device.port import Device, Observation
+from journey.errors import DeviceError, LLMError, PlanLimitError
+from journey.explore import prompts
+from journey.explore.executor import Executor, Outcome
+from journey.explore.recorder import Recorder, RunRecord, Step
+from journey.explore.settle import settled_look
+from journey.explore.turn import TURN_SCHEMA, ActionType, JourneyState, Turn, Worked
+from journey.explore.verifier import Verifier
+from journey.llm import LLM, Request, ask_with_retry
+from journey.safety import Guard
+from journey.stopping import QuietWindow
+
+log = logging.getLogger(__name__)
+
+ACTOR = "explorer"
+HISTORY = 8                      # recent moves the model is reminded of
+MISSES_BEFORE_NUDGE = 2          # moves in a row that did not work before the agent is told
+SETTLE_SECONDS = 3.0             # the longest it waits for a screen to stop changing
+END_STATUS = {JourneyState.COMPLETED: Status.COMPLETED, JourneyState.BLOCKED: Status.BLOCKED,
+              JourneyState.NOT_AVAILABLE: Status.NOT_FOUND}
+
+
+@dataclass(frozen=True, slots=True)
+class Moved:
+    """What one move came to."""
+
+    state: JourneyState = JourneyState.WORKING
+    added: int = 0               # journeys the model added to the list this move
+
+
+class Mover:
+    def __init__(self, *, llm: LLM, device: Device, guard: Guard, book: Book,
+                 recorder: Recorder, quiet: QuietWindow, app: App, platform: Platform,
+                 record: RunRecord, clock: Clock, sleep: Callable[[float], None],
+                 verifier: Verifier | None = None,
+                 settle_seconds: float = SETTLE_SECONDS) -> None:
+        self._llm = llm
+        self._device = device
+        self._guard = guard
+        self._book = book
+        self._recorder = recorder
+        self._quiet = quiet
+        self._app = app
+        self._platform = platform
+        self._record = record
+        self._clock = clock
+        self._sleep = sleep
+        self._verifier = verifier
+        self._settle_seconds = settle_seconds
+        self._executor = Executor(device, guard, sleep)
+        self._seq = 0
+        self._failures = 0
+        self._relooks = 0                # times the last look had to be taken again
+        self._last_signature = ""
+        self._last_png = b""
+        self._last_acted = False
+        self._fresh_start = True         # the next step follows an app (re)start
+        self._misses = 0                 # moves in a row the agent itself said did not work
+        self._last_refused = False       # the guard refused the previous action
+
+    @property
+    def moves(self) -> int:
+        """Moves made so far in this run."""
+        return self._seq
+
+    @property
+    def failures(self) -> int:
+        """Model or phone failures in a row."""
+        return self._failures
+
+    def restart_app(self, notices: list[str]) -> None:
+        """Reopen the app at its start (each walk begins from there)."""
+        try:
+            self._executor.restart_app()
+        except DeviceError as err:
+            self._failures += 1
+            notices.append(f"the app could not be reopened: {err}")
+        self._last_acted = False
+        self._fresh_start = True
+
+    def move(self, focus_id: str, move: int, moves_max: int, history: list[str],
+             notices: list[str], setup: bool = False) -> Moved:
+        """One move. `focus_id` is the journey being walked ("" when looking around
+        or, with `setup`, when getting the app ready)."""
+        self._quiet.attempt_started()
+        started = time.monotonic()
+        try:
+            obs = self._observe(notices)
+            showing = self._showing()        # read with the screenshot, before any action
+            looked = time.monotonic()
+            fresh_start, self._fresh_start = self._fresh_start, False
+            turn, reply_meta = self._decide(obs, focus_id, move, moves_max, history, notices,
+                                             setup)
+        except (LLMError, DeviceError, ValueError) as err:
+            if isinstance(err, PlanLimitError):
+                raise
+            self._failures += 1
+            log.warning("turn failed (%d in a row): %s", self._failures, err)
+            notices.append(f"the last turn failed ({str(err)[:120]}); try again")
+            self._quiet.attempt_failed()     # no answer is not "nothing new"
+            return Moved()
+        self._failures = 0
+        notices.clear()
+        self._look_back(turn, history, notices)
+        added = self._apply_ops(turn)
+        focus = self._book.get(focus_id) if focus_id else None
+        if focus is not None and focus.status in (Status.REMOVED, Status.OUT_OF_SCOPE):
+            # the agent just removed the journey it was walking, or learned that it needs
+            # an account: nothing left to walk
+            self._quiet.attempt_finished(added)
+            return Moved(JourneyState.NOT_AVAILABLE, added)
+        ending = turn.state is not JourneyState.WORKING and (focus is not None or setup)
+        decided = time.monotonic()
+        if ending:
+            outcome = Outcome(False, turn.note or turn.state.value)
+            action = "app is ready" if setup else f"journey {turn.state.value}"
+        else:
+            outcome, action = self._act(turn, obs, notices)
+        timing = (round(looked - started, 1), round(time.monotonic() - decided, 1),
+                  round(time.monotonic() - started, 1))
+        self._record_step(focus_id, turn, obs, action, outcome, showing, fresh_start, timing,
+                          reply_meta, ending)
+        history.append(f"{turn.screen}: {action} -> {outcome.detail}")
+        del history[:-HISTORY]
+        self._quiet.attempt_finished(added)
+        counts = focus is not None or setup    # looking around has no state to end
+        return Moved(turn.state if counts else JourneyState.WORKING, added)
+
+    def _act(self, turn: Turn, obs: Observation, notices: list[str]) -> tuple[Outcome, str]:
+        """Hand the chosen action to the executor; what did not happen becomes a notice."""
+        outcome = self._executor.run(turn.action, obs)
+        if not outcome.done:
+            notices.append(outcome.detail)
+        self._after_action(notices)
+        return outcome, turn.action.describe(outcome.label)
+
+    def _observe(self, notices: list[str]) -> Observation:
+        obs = self._look()
+        if self._guard.left_app(obs.foreground):
+            notices.append(self._executor.return_to_app())
+            obs = self._look()
+        # the element list alone can miss a change (web content, a canvas), so the
+        # screenshot must be identical too before the agent is told nothing happened
+        if (self._last_acted and obs.png == self._last_png
+                and uitree.signature(obs.elements) == self._last_signature):
+            notices.append("your last action changed nothing on the screen; do something else")
+        return obs
+
+    def _look(self) -> Observation:
+        """A look at a screen that has come to rest (see `settle`)."""
+        look = settled_look(self._device, self._sleep, self._settle_seconds)
+        self._relooks = look.relooks
+        return look.obs
+
+    def _decide(self, obs: Observation, focus_id: str, move: int, moves_max: int,
+                history: list[str], notices: list[str],
+                setup: bool) -> tuple[Turn, tuple[float, int, int]]:
+        focus = self._book.get(focus_id) if focus_id else None
+        prompt = prompts.turn_prompt(self._app, self._platform, obs, self._book.journeys,
+                                     focus, move, moves_max, history, notices,
+                                     self._book.removed, setup=setup)
+        reply = ask_with_retry(self._llm, Request(
+            system=prompts.SYSTEM, prompt=prompt, schema=TURN_SCHEMA, images=(obs.png,)))
+        return Turn.parse(reply.data), (reply.seconds, reply.tokens_in, reply.tokens_out)
+
+    def _apply_ops(self, turn: Turn) -> int:
+        added = 0
+        for op in turn.ops:
+            event = self._book.apply(op, ACTOR, Origin.EXPLORER)
+            if event is not None and event.kind == "added":
+                added += 1
+        return added
+
+    def _look_back(self, turn: Turn, history: list[str], notices: list[str]) -> None:
+        """The model's own verdict on its previous action becomes what it remembers, and
+        two misses in a row earn it a nudge to change course."""
+        if turn.worked is Worked.FIRST or not history:
+            self._misses = 0
+            return
+        history[-1] += f" | result: {turn.worked.value}" + (
+            f" ({turn.result_note})" if turn.result_note else "")
+        self._misses = self._misses + 1 if turn.worked is Worked.NO else 0
+        if self._misses >= MISSES_BEFORE_NUDGE:
+            notices.append(f"{self._misses} actions in a row did not do what you intended. "
+                           "Stop repeating the approach: take a different route, or end "
+                           "the journey with the state that fits.")
+
+    def _after_action(self, notices: list[str]) -> None:
+        try:
+            if self._guard.left_app(self._device.foreground()):
+                notices.append(self._executor.return_to_app())
+        except DeviceError as err:
+            notices.append(f"the phone did not respond: {err}")
+
+    def _record_step(self, focus_id: str, turn: Turn, obs: Observation, action: str,
+                     outcome: Outcome, showing: tuple[str, ...], fresh_start: bool,
+                     timing: tuple[float, float, float], reply_meta: tuple[float, int, int],
+                     ending: bool) -> None:
+        """Save the screenshot, attach it to the journey, log the step, and remember what
+        the next turn needs to know about this one."""
+        self._seq += 1
+        shot_file, thumb = self._recorder.save_shot(self._seq, obs.png)
+        if focus_id:
+            self._book.add_shot(focus_id, shot_file, turn.screen, action, turn.note, ACTOR,
+                                thumb)
+            if ending:
+                self._end_walk(focus_id, turn)
+        signature = uitree.signature(obs.elements)
+        self._recorder.log_step(Step(
+            seq=self._seq, at=self._stamp(), journey_id=focus_id, screen=turn.screen,
+            showing=showing, thinking=turn.thinking, action=action,
+            outcome=outcome.detail, done=outcome.done, shot=shot_file, signature=signature,
+            thumb=thumb, prev_worked=turn.worked.value, prev_note=turn.result_note,
+            fresh_start=fresh_start, look_s=timing[0], act_s=timing[1], total_s=timing[2],
+            relooks=self._relooks,
+            seconds=reply_meta[0], tokens_in=reply_meta[1], tokens_out=reply_meta[2]))
+        self._last_signature = signature
+        self._last_png = obs.png
+        self._last_refused = "refused by the guard" in outcome.detail
+        self._last_acted = outcome.done and turn.action.type not in (
+            ActionType.WAIT, ActionType.RESTART)
+        if outcome.done and turn.action.type is ActionType.RESTART:
+            self._fresh_start = True
+
+    def _end_walk(self, journey_id: str, turn: Turn) -> None:
+        """Record how a walk ended: why it stopped short, or (for "completed") what the
+        second look says."""
+        status = END_STATUS[turn.state]
+        run_id = self._record.run_id
+        if status is not Status.COMPLETED:
+            default = Stopped.NOT_OFFERED if status is Status.NOT_FOUND else (
+                Stopped.GUARD if self._last_refused else Stopped.OTHER)
+            self._book.set_status(journey_id, status, turn.note, ACTOR, run_id,
+                                  turn.stopped_by or default)
+            return
+        self._book.set_status(journey_id, Status.COMPLETED, turn.note, ACTOR, run_id)
+        if self._verifier is None:
+            return
+        journey = self._book.get(journey_id)
+        if journey is None:
+            return
+        try:
+            shots = [(f"{s.screen} (then: {s.action})", self._recorder.read_shot(s.file))
+                     for s in journey.shots[-self._verifier.max_shots:]]
+            verdict = self._verifier.check(journey, shots)
+            self._book.set_verdict(journey_id, verdict.confirmed, verdict.reason, "verifier")
+        except PlanLimitError:
+            self._book.set_verdict(journey_id, False, "not checked: plan limit", "verifier")
+            raise
+        except (LLMError, OSError) as err:
+            self._book.set_verdict(journey_id, False,
+                                   f"not checked: {str(err)[:120]}", "verifier")
+
+    def _showing(self) -> tuple[str, ...]:
+        """The code screens in front, for coverage. Never given to the model."""
+        package = self._guard.app_package
+        try:
+            return parse_showing(self._device.showing(package), package)
+        except DeviceError:
+            return ()
+
+    def _stamp(self) -> str:
+        return self._clock().strftime("%Y-%m-%dT%H:%M:%SZ")

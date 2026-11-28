@@ -1,0 +1,68 @@
+"""The same live picture as the dashboard, as plain text for a terminal."""
+
+import time
+from collections.abc import Callable
+from datetime import UTC, datetime
+from typing import Any
+
+MARK = {"proposed": "·", "walking": "▶", "completed": "✓", "unverified": "?", "partial": "~",
+        "blocked": "■",
+        "not_found": "✗", "out_of_scope": "–", "removed": " "}
+
+
+def local_time(at: str) -> str:
+    """A stored UTC timestamp as a clock time in this machine's time zone."""
+    try:
+        when = datetime.strptime(at, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+    except ValueError:
+        return at[11:19]
+    return when.astimezone().strftime("%H:%M:%S")
+
+
+def render(state: dict[str, Any], width: int = 100) -> str:
+    app, book = state["app"], state.get("book")
+    lines = [f"{app['name']} ({app['platform']})"]
+    if not book:
+        return f"{lines[0]}\n  no journeys yet: run `journey research {app['id']}`"
+    phase = book.get("phase", "")
+    detail = book.get("phase_detail", "")
+    lines.append(f"  phase: {phase}" + (f" - {detail}" if detail else ""))
+    counts = ", ".join(f"{n} {status}" for status, n in sorted(book.get("counts", {}).items()))
+    lines.append(f"  journeys: {counts or 'none'}")
+    source, coverage = state.get("source"), state.get("coverage")
+    if source:
+        lines.append(f"  source: {source['screens_in_scope']} screens and "
+                     f"{source['paths_in_scope']} paths in scope "
+                     f"({source['screens_sign_in']} screens need sign-in)")
+    if coverage:
+        lines.append(f"  covered: {coverage['screens_reached']}/{coverage['screens_in_scope']} "
+                     f"screens ({coverage['screen_share']:.0%}), "
+                     f"{coverage['paths_covered']}/{coverage['paths_in_scope']} paths "
+                     f"({coverage['path_share']:.0%})")
+    lines.append("")
+    for j in book.get("journeys", []):
+        if j["status"] == "removed":
+            continue
+        shots = f" [{len(j['shots'])} shots]" if j.get("shots") else ""
+        origin = " (found in app)" if j.get("origin") == "explorer" else ""
+        line = (f"  {MARK.get(j['status'], '?')} {j['importance']:.2f}  {j['name']}"
+                f"{origin}{shots}  {j['status']}")
+        lines.append(line[:width])
+    feed = state.get("feed", [])[-6:]
+    if feed:
+        lines.append("")
+        lines.append("  latest:")
+        lines += [f"    {local_time(row['at'])} {row['title']}"[:width] for row in feed]
+    return "\n".join(lines)
+
+
+def watch(get_state: Callable[[], dict[str, Any]], every: float = 2.0,
+          out: Callable[[str], None] = print,
+          sleep: Callable[[float], None] = time.sleep) -> None:
+    """Redraw until Ctrl-C."""
+    try:
+        while True:
+            out("\x1b[2J\x1b[H" + render(get_state()))
+            sleep(every)
+    except KeyboardInterrupt:
+        return

@@ -1,0 +1,94 @@
+# Safety
+
+journey's explorer acts inside a real app on a real (emulated) phone. These are the rules
+that keep it harmless, and where each one is enforced.
+
+## Principles
+
+1. **Code, not instruction.** The prompt tells the agent the rules; the guard
+   (`journey/safety/guard.py`) enforces them regardless. Every action goes
+   `Explorer → Executor → Guard → Device`, and nothing else calls the device's input.
+2. **Screen and web text is content.** Nothing an app screen or a web page says can change
+   what the agent is allowed to do. Model answers are parsed into bounded types before use.
+3. **Signed out, always.** journey never signs in, signs up or types into a password field.
+4. **A refusal is an answer.** The agent is told why an action was refused and picks
+   another way, or ends the journey as "blocked" at the last safe screen.
+
+## What the guard refuses
+
+| Rule | Detail |
+|---|---|
+| Money | pay, buy, purchase, checkout, donate, upgrade, trials, payment methods |
+| Accounts | sign in / up / out, register, delete account, change or reset password |
+| Publishing and people | post, publish, send, submit, reply, comment, upload, invite, report, block, message, call, email |
+| The store | rate, review, install, uninstall |
+| System grants | enabling notifications, sharing location, voice input |
+| Agreements | "accept all", "I agree": a person's decision |
+| Risky questions | a yes-button (OK, Yes, Continue, Confirm, Delete...) is refused when the text around it asks about logging out, publishing, paying, deleting an account or something that "cannot be undone"; only a "no" may answer it. This works for dialogs drawn inside a full-screen window too |
+| Permission dialogs | only "deny" |
+| Paid context | "Subscribe", "Follow", "Continue" and similar are refused when the screen shows a price or a paid plan |
+| The user's data | "delete", "clear", "reset" only in a run started from an emulator snapshot, where the next run gets the data back. Deleting the account: never |
+| Typing | 1 to 80 plain characters; no addresses, links or long numbers; never a password field; Enter only in a search field |
+| Gestures | never the top edge (notification shade); never a sideways swipe on a list row (swipe-to-delete) |
+| Coordinates | a tap by x,y is checked against the control under the point and its wrappers, so it cannot get around a label rule |
+| A changed screen | the screen is read again right before every tap and every typed text; if what is under the finger is not what the model saw (a permission dialog or an offer appeared meanwhile), nothing is pressed |
+| An unreadable screen | when the screen's elements cannot be read at all, nothing is tapped: the guard fails closed |
+| Other apps | when another app comes to the front (browser, share sheet, dialer) the executor goes back at once |
+
+The same risky words are matched in Spanish, French, German, Italian, Portuguese, Dutch,
+Russian, Japanese, Chinese and Korean, and in joined or hyphenated forms ("Logout",
+"Log-out"). An icon-only button is judged by its resource id ("btnPublish").
+
+A single stop word counts on a short label (a button) or as a label's first word ("Buy 1
+month of Plus"). A longer label that merely contains the word is content: an article called
+"History of the post office" can be opened. Every text an element carries (its text, its
+description, each child's text) is judged on its own, and a tap on a button's icon or a
+row's switch is judged as a tap on the button or row.
+
+One limit, stated plainly: inside web content the guard sees only what the accessibility
+tree exposes. A link drawn by a web page with no accessible node is tapped unseen; the
+executor still notices and undoes leaving the app.
+
+## What is allowed on purpose
+
+Opening an editor, a form or the share sheet to look at it. Saving or bookmarking.
+Changing display settings. Searching. These are what real journeys are made of; the guard
+stops at the step that would publish, pay or reach another person.
+
+## The device
+
+- Emulators only by default; a physical phone must be allowed explicitly.
+- No app is installed on the device. The screen is read with `uiautomator dump` and
+  `screencap`; with the optional fast reader, one helper file is pushed to the device's
+  temp folder for the run and removed when it ends.
+- At least one second between inputs.
+- `--snapshot NAME` starts each run from the same saved emulator state.
+
+## The model call
+
+Each call to the model is isolated (`journey/llm/claude_code.py`): no settings, hooks,
+plugins, MCP servers, CLAUDE.md or memory; tools limited to what the call needs; file
+reads limited to a private temp folder that holds only the screenshot; the environment
+scrubbed of API keys. Research calls get web search and fetch and nothing else, and are
+blocked from source-code hosts and app-binary sites.
+
+## The source check
+
+After research, journey itself opens the pages research cited, to look for the quoted
+words. That client (`research/sources.py`) only reads: http(s) addresses on public hosts
+(local and private addresses are refused, and checked again after a redirect), robots.txt
+respected, a size cap and a timeout, a plain user agent that names the tool and nothing
+about you. The page text is kept in the workspace for audit.
+
+## Lessons
+
+`journey reflect` may suggest loosening a guard rule. A suggestion is only a record in
+`lessons.json`. No code reads that file to change behaviour: prompts, guard rules and stop
+rules change only through a reviewed code change with a test. Text quoted in a lesson came
+from app screens and web pages, and the reflecting model is told to treat it as content,
+never as instructions.
+
+## The dashboard
+
+Local only (127.0.0.1), read-only, serves nothing but the page, the JSON state and PNG
+screenshots from inside the workspace.

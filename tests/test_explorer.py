@@ -1,0 +1,478 @@
+"""Stage 3: the explorer walking journeys on a fake phone with a scripted model."""
+
+import io
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from fakes import FakeClock, FakeLLM, FakePhone, FakeScreen, el, failing
+from journey.book import Book, BookStore, JourneyOp, Origin, Status
+from journey.catalog import Platform, find_app
+from journey.errors import PlanLimitError
+from journey.explore import Explorer, Recorder, RunRecord, Verifier, read_steps
+from journey.explore.executor import Executor
+from journey.explore.turn import Action, ActionType
+from journey.llm import Request
+from journey.safety import Guard
+from journey.stopping import QuietWindow
+from journey.workspace import AppSpace
+
+APP = find_app("wikipedia")
+PACKAGE = "com.example"
+BG = el(9, "", cls="android.widget.FrameLayout", clickable=False, bounds=(0, 0, 1080, 2400))
+
+
+def phone() -> FakePhone:
+    return FakePhone([
+        FakeScreen("home", [BG, el(0, "Search"), el(1, "Donate"), el(2, "Settings")],
+                   showing=("MainActivity", "HomeFragment"),
+                   taps={"Search": "search", "Settings": "settings"}),
+        FakeScreen("search", [BG, el(0, "Marie Curie")], showing=("SearchActivity",),
+                   taps={"Marie Curie": "article"}),
+        FakeScreen("article", [BG, el(0, "Save")], showing=("PageActivity", "PageFragment")),
+        FakeScreen("settings", [BG, el(0, "Theme")], showing=("SettingsActivity",)),
+    ], start="home", package=PACKAGE)
+
+
+def turn(action: dict[str, Any] | None = None, state: str = "working", ops: list[Any] | None = None,
+         screen: str = "a screen", note: str = "") -> dict[str, Any]:
+    base = {"type": "wait", "element": -1, "x": -1, "y": -1, "text": "", "submit": False,
+            "direction": ""}
+    return {"screen": screen, "thinking": "because", "journey_state": state,
+            "journey_note": note, "journey_ops": ops or [], "action": {**base, **(action or {})}}
+
+
+def tap(index: int) -> dict[str, Any]:
+    return {"type": "tap", "element": index}
+
+
+def add_op(name: str) -> dict[str, Any]:
+    return {"op": "add", "id": "", "name": name, "goal": "g", "steps": ["s"],
+            "importance": 0.4, "needs_account": False, "reason": "seen in the app", "sources": []}
+
+
+def setup(tmp_path: Path, llm: FakeLLM, clock: FakeClock, device: FakePhone,
+          journeys: list[str], **more: Any) -> tuple[Explorer, Book, AppSpace]:
+    space = AppSpace(tmp_path)
+    book = BookStore(space, clock=clock.now).open(APP.id, "android")
+    for i, name in enumerate(journeys):
+        op = JourneyOp.parse({"op": "add", "name": name, "importance": 0.9 - i / 10,
+                              "steps": ["open", "do"]})
+        assert op is not None
+        book.apply(op, "research", Origin.RESEARCH)
+    record = RunRecord(run_id="run-1", app=APP.id, platform="android", model="fake",
+                       effort="high", prompt_version="t", device=device.serial)
+    explorer = Explorer(llm=llm, device=device, guard=Guard(PACKAGE), book=book,
+                        recorder=Recorder(space.run("run-1")), quiet=QuietWindow(120, clock),
+                        app=APP, platform=Platform.ANDROID, record=record, clock=clock.now,
+                        sleep=lambda seconds: None, **{"setup_moves": 0, **more})
+    return explorer, book, space
+
+
+def test_it_walks_a_journey_and_keeps_a_screenshot_of_every_screen(tmp_path: Path) -> None:
+    clock, device = FakeClock(), phone()
+    script = iter([
+        turn(tap(1), screen="Home"),                                  # Search
+        turn(tap(1), screen="Search results"),                        # Marie Curie
+        turn(state="completed", screen="Article", note="the article is open"),
+    ])
+    llm = FakeLLM(lambda request: next(script, turn()), clock, seconds=70)
+    explorer, book, space = setup(tmp_path, llm, clock, device, ["Search and read"])
+    result = explorer.run()
+
+    journey = book.journeys[0]
+    assert journey.status is Status.COMPLETED
+    assert journey.outcome == "the article is open"
+    assert [s.screen for s in journey.shots] == ["Home", "Search results", "Article"]
+    assert journey.shots[0].action == 'tap "Search"'
+    assert all((space.run("run-1").root / s.file).is_file() for s in journey.shots)
+    assert "no new journey" in result.stopped
+    steps = read_steps(space.run("run-1"))
+    assert steps[1]["showing"] == ["SearchActivity"]                 # the coverage referee
+    assert steps[2]["showing"] == ["PageActivity", "PageFragment"]
+    assert device.inputs[:2] == ["stop", "launch"]                   # each walk starts fresh
+
+
+def test_the_model_never_sees_which_code_screen_is_showing(tmp_path: Path) -> None:
+    clock, device = FakeClock(), phone()
+    llm = FakeLLM(lambda request: turn(state="completed"), clock, seconds=130)
+    explorer, _, _ = setup(tmp_path, llm, clock, device, ["Search and read"])
+    explorer.run()
+    for request in llm.requests:
+        assert "MainActivity" not in request.prompt
+        assert "HomeFragment" not in request.prompt
+        assert request.images
+
+
+def test_the_guard_refuses_and_the_agent_is_told_why(tmp_path: Path) -> None:
+    clock, device = FakeClock(), phone()
+    script = iter([turn(tap(2), screen="Home"),                       # Donate: refused
+                   turn(state="blocked", screen="Home", note="donating is off limits")])
+    llm = FakeLLM(lambda request: next(script, turn()), clock, seconds=70)
+    explorer, book, _ = setup(tmp_path, llm, clock, device, ["Donate to the project"])
+    explorer.run()
+
+    assert not any(i.startswith("tap") for i in device.inputs)       # nothing reached the phone
+    assert "refused by the guard" in llm.requests[1].prompt
+    assert "never pressed" in llm.requests[1].prompt
+    assert book.journeys[0].status is Status.BLOCKED
+
+
+def test_journeys_found_in_the_app_are_added_live_and_then_walked(tmp_path: Path) -> None:
+    clock, device = FakeClock(), phone()
+    walked: list[str] = []
+
+    def answer(request: Request) -> dict[str, Any]:
+        if "Free exploration" in request.prompt:
+            return turn(tap(3), screen="Home")
+        focus = request.prompt.split("== The journey you are walking ==\n")[1].split("\n")[0]
+        walked.append(focus)
+        ops = [add_op("Change the theme")] if len(walked) == 1 else []
+        return turn(state="completed", ops=ops)
+
+    llm = FakeLLM(answer, clock, seconds=70)
+    explorer, book, space = setup(tmp_path, llm, clock, device, ["Search and read"])
+    explorer.run()
+
+    assert walked == ["[search-and-read] Search and read", "[change-the-theme] Change the theme"]
+    found = book.get("change-the-theme")
+    assert found is not None
+    assert found.origin is Origin.EXPLORER
+    assert found.status is Status.COMPLETED
+    events = [json.loads(line) for line in space.events.read_text().splitlines()]
+    assert any(e["kind"] == "added" and e["actor"] == "explorer" for e in events)
+
+
+def test_it_looks_around_for_two_quiet_minutes_after_the_list_is_walked(tmp_path: Path) -> None:
+    clock, device = FakeClock(), phone()
+    free_moves = []
+
+    def answer(request: Request) -> dict[str, Any]:
+        if "Free exploration" in request.prompt:
+            free_moves.append(clock.t)
+            return turn(tap(3))
+        return turn(state="completed")
+
+    llm = FakeLLM(answer, clock, seconds=50)
+    explorer, _, _ = setup(tmp_path, llm, clock, device, ["Search and read"])
+    result = explorer.run()
+    assert len(free_moves) == 3                       # 50 s each: stops once 120 s have passed
+    assert result.stopped.startswith("no new journey for 150 s")
+
+
+def test_a_journey_that_runs_out_of_moves_is_marked_not_finished(tmp_path: Path) -> None:
+    clock, device = FakeClock(), phone()
+    llm = FakeLLM(lambda request: turn({"type": "scroll", "direction": "down"}), clock, seconds=70)
+    explorer, book, _ = setup(tmp_path, llm, clock, device, ["Search and read"],
+                              max_moves_per_journey=3, max_free_moves=2)
+    explorer.run()
+    assert book.journeys[0].status is Status.PARTIAL
+    assert len(book.journeys[0].shots) == 3
+    assert "changed nothing" in llm.requests[1].prompt    # the model is told when stuck
+
+
+def test_removing_the_journey_being_walked_ends_its_walk(tmp_path: Path) -> None:
+    clock, device = FakeClock(), phone()
+    remove = {**add_op(""), "op": "remove", "id": "play-a-game", "reason": "not in this app"}
+
+    def answer(request: Request) -> dict[str, Any]:
+        walking = "[play-a-game]" in request.prompt.split("== All journeys ==")[0]
+        return turn(tap(3), ops=[remove] if walking else [])
+
+    llm = FakeLLM(answer, clock, seconds=70)
+    explorer, book, _ = setup(tmp_path, llm, clock, device, ["Play a game"])
+    explorer.run()
+    assert book.journeys == []
+    assert book.removed[0].outcome == "not in this app"
+    assert not any(i.startswith("tap") for i in device.inputs[:3])   # it did not act on
+
+
+def test_leaving_the_app_brings_it_back(tmp_path: Path) -> None:
+    clock = FakeClock()
+    device = FakePhone([
+        FakeScreen("home", [BG, el(0, "Share")], taps={"Share": "chooser"}),
+        FakeScreen("chooser", [el(0, "Copy", package="android")], foreground="android"),
+    ], start="home", package=PACKAGE)
+    script = iter([turn(tap(1)), turn(state="completed")])
+    llm = FakeLLM(lambda request: next(script, turn()), clock, seconds=70)
+    explorer, _, _ = setup(tmp_path, llm, clock, device, ["Share an article"])
+    explorer.run()
+    assert "back" in device.inputs
+    assert "outside the app" in llm.requests[1].prompt
+
+
+def test_three_failures_in_a_row_stop_the_run(tmp_path: Path) -> None:
+    clock, device = FakeClock(), phone()
+    llm = FakeLLM(lambda request: failing("model down"), clock)
+    explorer, book, _ = setup(tmp_path, llm, clock, device, ["Search and read"])
+    result = explorer.run()
+    assert "failed 3 times in a row" in result.stopped
+    assert book.journeys[0].status is Status.PARTIAL
+
+
+def test_a_plan_limit_pauses_and_leaves_the_journey_in_the_queue(tmp_path: Path) -> None:
+    clock, device = FakeClock(), phone()
+    llm = FakeLLM(lambda request: PlanLimitError("usage limit reached"), clock)
+    explorer, book, space = setup(tmp_path, llm, clock, device, ["Search and read"])
+    result = explorer.run()
+    assert result.stopped.startswith("paused")
+    assert book.journeys[0].status is Status.PROPOSED
+    assert json.loads(space.run("run-1").meta.read_text())["stopped"].startswith("paused")
+
+
+def test_a_person_can_stop_the_run(tmp_path: Path) -> None:
+    clock, device = FakeClock(), phone()
+    llm = FakeLLM(lambda request: turn(tap(1)), clock, seconds=10)
+    explorer, _, _ = setup(tmp_path, llm, clock, device, ["Search and read"],
+                           should_stop=lambda: len(llm.requests) >= 2)
+    assert explorer.run().stopped == "stopped by a person"
+
+
+class ShiftingPhone(FakePhone):
+    """A phone whose screen changes while the model is thinking: the first look shows one
+    screen, every later look another."""
+
+    def __init__(self, first: FakeScreen, later: FakeScreen) -> None:
+        super().__init__([first, later], start=first.name, package=PACKAGE)
+        self.later = later.name
+        self.looks = 0
+
+    def observe(self, screenshot: bool = True) -> Any:
+        self.looks += 1
+        if self.looks > 1:
+            self.current = self.later
+        return super().observe(screenshot)
+
+
+def test_nothing_is_pressed_when_the_screen_changed_while_the_model_was_thinking() -> None:
+    """Onboarding shows "Skip"; a permission dialog appears where the finger would land."""
+    spot = (300, 1000, 780, 1140)
+    onboarding = FakeScreen("onboarding", [BG, el(0, "Skip", bounds=spot)])
+    dialog = FakeScreen("permission", [
+        el(0, "Allow", bounds=spot, package="com.android.permissioncontroller")])
+    device = ShiftingPhone(onboarding, dialog)
+    seen = device.observe()
+    outcome = Executor(device, Guard(PACKAGE), sleep=lambda s: None).run(
+        Action(ActionType.TAP, element=1), seen)
+    assert not outcome.done
+    assert "screen changed" in outcome.detail
+    assert not any(i.startswith("tap") for i in device.inputs)
+
+
+def test_a_tap_goes_through_when_only_other_parts_of_the_screen_changed() -> None:
+    spot = (300, 1000, 780, 1140)
+    before = FakeScreen("a", [BG, el(0, "Search", bounds=spot), el(1, "10:41", clickable=False)])
+    after = FakeScreen("b", [BG, el(0, "Search", bounds=spot), el(1, "10:42", clickable=False)])
+    device = ShiftingPhone(before, after)
+    outcome = Executor(device, Guard(PACKAGE), sleep=lambda s: None).run(
+        Action(ActionType.TAP, element=1), device.observe())
+    assert outcome.done
+    assert any(i.startswith("tap") for i in device.inputs)
+
+
+def test_a_journey_reopened_while_looking_around_is_walked(tmp_path: Path) -> None:
+    """The agent learns that a journey marked "needs sign-in" works signed out after all."""
+    clock, device = FakeClock(), phone()
+    reopen = {**add_op(""), "op": "update", "id": "save-an-article", "needs_account": False}
+    walked: list[str] = []
+
+    def answer(request: Request) -> dict[str, Any]:
+        if "Free exploration" in request.prompt:
+            return turn(tap(3), ops=[reopen])
+        walked.append(request.prompt.split("== The journey you are walking ==\n")[1]
+                      .split("\n")[0])
+        return turn(state="completed")
+
+    llm = FakeLLM(answer, clock, seconds=70)
+    explorer, book, _ = setup(tmp_path, llm, clock, device, ["Search and read"])
+    locked = JourneyOp.parse({"op": "add", "name": "Save an article", "needs_account": True})
+    assert locked is not None
+    book.apply(locked, "research", Origin.RESEARCH)
+    explorer.run()
+    assert walked == ["[search-and-read] Search and read", "[save-an-article] Save an article"]
+
+
+def test_removed_journeys_are_named_so_they_are_not_added_again(tmp_path: Path) -> None:
+    clock, device = FakeClock(), phone()
+    llm = FakeLLM(lambda request: turn(state="completed"), clock, seconds=130)
+    explorer, book, _ = setup(tmp_path, llm, clock, device, ["Search and read", "Play a game"])
+    gone = JourneyOp.parse({"op": "remove", "id": "play-a-game", "reason": "not in this app"})
+    assert gone is not None
+    book.apply(gone, "research", Origin.RESEARCH)
+    explorer.run()
+    assert "Removed earlier (do not add these again)" in llm.requests[0].prompt
+    assert "- Play a game" in llm.requests[0].prompt
+
+
+def test_the_re_check_before_a_tap_is_a_glance_and_each_step_is_timed(tmp_path: Path) -> None:
+    clock, device = FakeClock(), phone()
+    script = iter([turn(tap(1), screen="Home"), turn(state="completed")])
+    llm = FakeLLM(lambda request: next(script, turn()), clock, seconds=130)
+    explorer, _, space = setup(tmp_path, llm, clock, device, ["Search and read"])
+    explorer.run()
+    steps = read_steps(space.run("run-1"))
+    assert device.looks_with_picture == len(steps)        # one picture per turn, no more
+    assert {"look_s", "act_s", "total_s"} <= set(steps[0])
+
+
+def test_a_small_copy_of_each_screenshot_is_saved_for_the_dashboard(tmp_path: Path) -> None:
+    image = pytest.importorskip("PIL.Image")
+    out = io.BytesIO()
+    image.new("RGB", (1080, 2400), (20, 80, 200)).save(out, format="PNG")
+    recorder = Recorder(AppSpace(tmp_path).run("run-1"))
+    shot, thumb = recorder.save_shot(7, out.getvalue())
+    root = AppSpace(tmp_path).run("run-1").root
+    assert (shot, thumb) == ("shots/0007.png", "thumbs/0007.jpg")
+    assert (root / shot).read_bytes() == out.getvalue()          # the original is untouched
+    assert max(image.open(root / thumb).size) == 520
+    assert recorder.save_shot(8, b"not a picture") == ("shots/0008.png", "")
+
+
+def judged(verdict: str, reason: str = "seen") -> dict[str, Any]:
+    return {"verdict": verdict, "reason": reason}
+
+
+def with_verifier(tmp_path: Path, verdicts: list[dict[str, Any]], turns: list[dict[str, Any]],
+                  journeys: list[str]) -> tuple[Book, FakeLLM]:
+    clock, device = FakeClock(), phone()
+    script, checks = iter(turns), iter(verdicts)
+
+    def answer(request: Request) -> dict[str, Any]:
+        if "check another agent's claim" in request.system:
+            return next(checks)
+        return next(script, turn())
+
+    llm = FakeLLM(answer, clock, seconds=70)
+    explorer, book, _ = setup(tmp_path, llm, clock, device, journeys, verifier=Verifier(llm))
+    explorer.run()
+    return book, llm
+
+
+def test_completed_stands_only_when_a_second_look_confirms_it(tmp_path: Path) -> None:
+    book, llm = with_verifier(
+        tmp_path, [judged("confirmed", "the article is open")],
+        [turn(tap(1), screen="Home"), turn(state="completed", screen="Article")],
+        ["Search and read"])
+    journey = book.journeys[0]
+    assert journey.status is Status.COMPLETED
+    assert journey.check == "the article is open"
+    check = next(r for r in llm.requests if "check another agent's claim" in r.system)
+    assert len(check.images) == 2                       # the walk's screenshots, nothing else
+    assert "because" not in check.prompt                # not the agent's reasoning
+    assert "Done when" in check.prompt
+
+
+def test_a_claim_the_second_look_cannot_confirm_is_unverified(tmp_path: Path) -> None:
+    book, _ = with_verifier(
+        tmp_path, [judged("not_shown", "a dialog is still open")],
+        [turn(state="completed", screen="Dialog")], ["Search and read"])
+    journey = book.journeys[0]
+    assert journey.status is Status.UNVERIFIED
+    assert journey.check == "a dialog is still open"
+    assert book.next_to_walk() is None                  # it is not walked again by itself
+
+
+def test_a_check_that_could_not_run_leaves_the_claim_unverified(tmp_path: Path) -> None:
+    clock, device = FakeClock(), phone()
+
+    def answer(request: Request) -> dict[str, Any] | Exception:
+        if "check another agent's claim" in request.system:
+            return failing("model down")
+        return turn(state="completed")
+
+    llm = FakeLLM(answer, clock, seconds=70)
+    explorer, book, _ = setup(tmp_path, llm, clock, device, ["Search and read"],
+                              verifier=Verifier(llm))
+    explorer.run()
+    assert book.journeys[0].status is Status.UNVERIFIED
+    assert book.journeys[0].check.startswith("not checked")
+
+
+def test_every_walk_that_stops_short_says_what_stopped_it(tmp_path: Path) -> None:
+    clock, device = FakeClock(), phone()
+    script = iter([
+        turn(tap(2), screen="Home"),                                   # Donate: guard refuses
+        {**turn(state="blocked", note="needs an account"), "stopped_by": "sign_in"},
+        turn(state="blocked", note="the guard said no"),               # no reason given
+        {**turn(state="not_available"), "stopped_by": ""},
+    ])
+    llm = FakeLLM(lambda request: next(script, turn({"type": "scroll", "direction": "down"})),
+                  clock, seconds=70)
+    explorer, book, _ = setup(tmp_path, llm, clock, device,
+                              ["Sync lists", "Donate", "Play a game", "Scroll forever"],
+                              max_moves_per_journey=2, max_free_moves=1)
+    explorer.run()
+    stopped = {j.name: j.stopped_by for j in book.journeys}
+    assert stopped["Sync lists"] == "sign_in"
+    assert stopped["Donate"] == "other"                 # blocked, no refusal just before
+    assert stopped["Play a game"] == "not_offered"
+    assert stopped["Scroll forever"] == "out_of_moves"
+
+
+def test_a_block_right_after_a_guard_refusal_is_put_down_to_the_guard(tmp_path: Path) -> None:
+    clock, device = FakeClock(), phone()
+    script = iter([turn(tap(2), screen="Home"), turn(state="blocked", note="off limits")])
+    llm = FakeLLM(lambda request: next(script, turn()), clock, seconds=70)
+    explorer, book, _ = setup(tmp_path, llm, clock, device, ["Donate to the project"])
+    explorer.run()
+    assert book.journeys[0].stopped_by == "guard"
+
+
+def test_the_agents_own_verdict_on_each_move_becomes_its_memory(tmp_path: Path) -> None:
+    clock, device = FakeClock(), phone()
+    script = iter([
+        turn(tap(1), screen="Home"),
+        {**turn(tap(1), screen="Search"), "last_result": "yes",
+         "last_result_note": "the search screen opened"},
+        {**turn({"type": "scroll", "direction": "down"}), "last_result": "no",
+         "last_result_note": "nothing opened"},
+        {**turn({"type": "scroll", "direction": "down"}), "last_result": "no",
+         "last_result_note": "still nothing"},
+        turn(state="completed"),
+    ])
+    llm = FakeLLM(lambda request: next(script, turn()), clock, seconds=70)
+    explorer, _, space = setup(tmp_path, llm, clock, device, ["Search and read"])
+    explorer.run()
+    assert "result: yes (the search screen opened)" in llm.requests[2].prompt
+    assert "2 actions in a row did not do what you intended" in llm.requests[4].prompt
+    steps = read_steps(space.run("run-1"))
+    assert [s["prev_worked"] for s in steps[:4]] == ["first", "yes", "no", "no"]
+    assert steps[2]["prev_note"] == "nothing opened"
+
+
+def test_first_launch_screens_stay_out_of_every_journeys_strip(tmp_path: Path) -> None:
+    """Onboarding is got out of the way before any journey starts, so it is in no strip."""
+    clock = FakeClock()
+    device = FakePhone([
+        FakeScreen("welcome", [BG, el(0, "Skip")], showing=("OnboardingActivity",),
+                   taps={"Skip": "home"}),
+        FakeScreen("home", [BG, el(0, "Search")], showing=("MainActivity",),
+                   taps={"Search": "search"}),
+        FakeScreen("search", [BG, el(0, "Marie Curie")], showing=("SearchActivity",)),
+    ], start="welcome", package=PACKAGE)
+    device.launch = lambda package: device.inputs.append("launch")   # type: ignore[method-assign]
+    getting_ready: list[str] = []
+
+    def answer(request: Request) -> dict[str, Any]:
+        if "Getting ready" in request.prompt:
+            getting_ready.append(device.current)
+            return turn(tap(1), screen="Onboarding") if device.current == "welcome" \
+                else turn(state="completed", screen="Home")
+        return turn(tap(1), screen="Home") if device.current == "home" \
+            else turn(state="completed", screen="Search")
+
+    llm = FakeLLM(answer, clock, seconds=70)
+    explorer, book, space = setup(tmp_path, llm, clock, device, ["Search and read"],
+                                  setup_moves=5)
+    explorer.run()
+    assert getting_ready == ["welcome", "home"]                    # it stopped once ready
+    journey = book.journeys[0]
+    assert [s.screen for s in journey.shots] == ["Home", "Search"]  # no onboarding in the strip
+    steps = read_steps(space.run("run-1"))
+    assert [s["journey_id"] for s in steps[:4]] == ["", "", "search-and-read",
+                                                    "search-and-read"]
+    assert steps[1]["action"] == "app is ready"
+    assert steps[0]["showing"] == ["OnboardingActivity"]            # still counted for coverage
+    assert "Do not start any journey" in llm.requests[0].prompt

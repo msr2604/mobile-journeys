@@ -1,0 +1,131 @@
+"""The live dashboard: a small local web server over the workspace. Read-only.
+
+    /                         the dashboard page
+    /api/apps                 the catalog and which apps have data
+    /api/state?app=&platform=&run=   one app's live picture (journey.live.state)
+    /files/<app>/<platform>/runs/<run>/shots/<n>.png    a screenshot, full size
+    /thumbs/<app>/<platform>/runs/<run>/shots/<n>.jpg   the same, small
+
+It binds to 127.0.0.1 only, serves nothing but screenshots from inside the workspace, and
+never writes.
+
+The page asks for the state every couple of seconds. The answer carries an `ETag`, a
+fingerprint of the files behind it; when the page sends that tag back and nothing changed,
+the answer is an empty "304 Not Modified" and the picture is not even rebuilt.
+"""
+
+import json
+import logging
+import re
+from functools import lru_cache
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qs, urlsplit
+
+from journey.catalog import Platform, find_app
+from journey.errors import JourneyError
+from journey.imaging import shrink_to_jpeg
+from journey.live.page import build_page
+from journey.live.state import app_state, list_apps, state_token
+from journey.workspace import Workspace
+
+log = logging.getLogger(__name__)
+
+_SHOT = re.compile(r"^/(files|thumbs)/([\w-]+)/(android|ios)/runs/([\w-]+)/shots/"
+                   r"(\d{1,6})\.(png|jpg)$")
+THUMB_SIDE = 520
+
+
+@lru_cache(maxsize=512)
+def _thumbnail(path: str, mtime_ns: int) -> bytes | None:
+    """A small copy made in memory, for runs that have no saved thumbnails."""
+    return shrink_to_jpeg(Path(path).read_bytes(), THUMB_SIDE)
+
+
+class DashboardHandler(BaseHTTPRequestHandler):
+    """Answers the dashboard's requests. Read-only: it only ever handles GET."""
+
+    workspace: Workspace                    # set by `make_handler`
+
+    def do_GET(self) -> None:
+        url = urlsplit(self.path)
+        try:
+            if url.path == "/":
+                self._send(HTTPStatus.OK, build_page().encode(), "text/html; charset=utf-8")
+            elif url.path == "/api/apps":
+                self._json(list_apps(self.workspace))
+            elif url.path == "/api/state":
+                self._state(parse_qs(url.query))
+            elif (shot := _SHOT.match(url.path)) is not None:
+                kind, app_id, platform, run_id, number, _ = shot.groups()
+                self._shot(kind == "thumbs", app_id, platform, run_id, int(number))
+            else:
+                self._send(HTTPStatus.NOT_FOUND, b"not found", "text/plain")
+        except (JourneyError, ValueError) as err:
+            self._send(HTTPStatus.BAD_REQUEST, str(err).encode(), "text/plain")
+
+    def _state(self, query: dict[str, list[str]]) -> None:
+        app = find_app(query.get("app", [""])[0])
+        platform = Platform(query.get("platform", ["android"])[0])
+        run_id = query.get("run", [""])[0]
+        tag = f'"{state_token(self.workspace, app, platform, run_id)}"'
+        if self.headers.get("If-None-Match") == tag:
+            self._send(HTTPStatus.NOT_MODIFIED, b"", "application/json", tag=tag)
+            return
+        self._json(app_state(self.workspace, app, platform, run_id), tag=tag)
+
+    def _shot(self, small: bool, app_id: str, platform: str, run_id: str,
+              number: int) -> None:
+        run = self.workspace.app(find_app(app_id), Platform(platform)).run(run_id)
+        full = (run.shots / f"{number:04d}.png").resolve()
+        if not full.is_relative_to(self.workspace.home.resolve()) or not full.is_file():
+            self._send(HTTPStatus.NOT_FOUND, b"not found", "text/plain")
+            return
+        if small:
+            saved = run.root / "thumbs" / f"{number:04d}.jpg"
+            body = saved.read_bytes() if saved.is_file() else _thumbnail(
+                str(full), full.stat().st_mtime_ns)
+            if body is not None:
+                self._send(HTTPStatus.OK, body, "image/jpeg", cache=True)
+                return
+        self._send(HTTPStatus.OK, full.read_bytes(), "image/png", cache=True)
+
+    def _json(self, data: Any, tag: str = "") -> None:
+        self._send(HTTPStatus.OK, json.dumps(data, ensure_ascii=False).encode(),
+                   "application/json", tag=tag)
+
+    def _send(self, status: HTTPStatus, body: bytes, kind: str, cache: bool = False,
+              tag: str = "") -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "max-age=3600" if cache else "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        if tag:
+            self.send_header("ETag", tag)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, format: str, *args: Any) -> None:
+        log.debug("dashboard: " + format, *args)
+
+
+def make_handler(ws: Workspace) -> type[BaseHTTPRequestHandler]:
+    """The handler class for one workspace (the server makes one object per request)."""
+    class Handler(DashboardHandler):
+        workspace = ws
+
+    return Handler
+
+
+def serve(ws: Workspace, port: int = 8787) -> None:
+    server = ThreadingHTTPServer(("127.0.0.1", port), make_handler(ws))
+    print(f"journey dashboard: http://127.0.0.1:{port}  (Ctrl-C to stop)", flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()

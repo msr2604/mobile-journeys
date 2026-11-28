@@ -1,0 +1,227 @@
+# Architecture
+
+## The idea in one paragraph
+
+Three stages share one piece of state, the journey list (the *book*). Research writes it,
+the explorer reads it as its starting point and keeps changing it, and every live view
+reads the same file. The stages never call each other; they only meet in the book. That
+is what lets research finish on Monday and exploration start on Tuesday, or a second
+explorer pick up where the first stopped.
+
+```mermaid
+flowchart LR
+  web[(public web)] --> R[research]
+  R -->|add / update / remove| B[(book.json + events.jsonl)]
+  B -->|journeys to walk| E[explore]
+  E -->|add / update / remove, status, screenshots| B
+  E <-->|guarded actions, screenshots| D[device]
+  S[source reader] --> M[(source.json)]
+  E -->|what was showing| C[coverage]
+  M --> C
+  B --> L[dashboard · terminal · report]
+  C --> L
+```
+
+## Ports and adapters
+
+The stage logic depends on two small interfaces and nothing else from the outside world:
+
+| Interface | What it promises | Adapter today |
+|---|---|---|
+| `journey.llm.LLM` | one structured answer for a request (optionally with web tools or screenshots) | `ClaudeCodeLLM`: headless Claude Code on a Claude plan |
+| `journey.device.Device` | look at the screen; perform raw input | `AndroidDevice`: adb, nothing installed on the device |
+
+`pipeline.py` is the composition root: the only module that constructs real adapters. The
+tests construct fakes instead (`tests/fakes.py`: a scripted model, a hand-moved clock, a
+phone that is a small state machine), so the whole pipeline runs in milliseconds with no
+network, no emulator and no model.
+
+Inside the Android adapter the element tree is read through a third small interface,
+`TreeReader`: plain `uiautomator dump`, or a helper that keeps one connection open on the
+device and is several times faster. The fast one is optional; if it dies mid-run (an
+emulator snapshot load kills it) it reconnects once and then hands over to the plain one.
+
+The boundaries on this page are checked, not just described: `tests/test_architecture.py`
+reads every import and fails when research imports the source reader or the explorer,
+when the explorer imports the source map, when anything but `pipeline.py` picks a real
+tool, or when the dashboard imports more than each stage's records.
+
+Adding iOS driving means one new `Device` adapter. Adding another model provider means one
+new `LLM` adapter. Neither touches research, exploration or the book.
+
+## The book
+
+`journey.book` is the heart of the system and has no I/O in its rules:
+
+- `model.py`: immutable dataclasses (`Journey`, `Shot`, `Evidence`, `Event`) and statuses.
+- `ops.py`: the three changes an agent may ask for (add, update, remove), parsed from
+  model JSON into typed, bounded data. Malformed input is dropped, never guessed.
+- `book.py`: the aggregate. Every change goes through a method, returns an `Event`, and is
+  handed to a sink. Rules that keep the list trustworthy live here, in code, not in
+  prompts:
+  - adding a journey that is already listed updates it instead
+  - a journey that needs an account is out of scope: listed, never walked
+  - nothing is deleted; a removal marks the journey and keeps the reason
+  - a journey that was walked to its result cannot be removed
+- `store.py`: the sink. After every event the snapshot (`book.json`) is rewritten with a
+  write-then-rename, so readers never see half a file and a crash loses nothing that was
+  applied; the event is appended to `events.jsonl` for the live feed and for audit.
+  One writer at a time: an open store holds an exclusive lock on the app's folder, so two
+  processes can never overwrite each other's changes. Readers need no lock.
+
+## Stage 1: research
+
+`Researcher` runs rounds. A round sends a few *probes* at once; each probe looks from one
+*lens* (the product's purpose, everyday tasks, setup and settings, what users say, then
+newcomers, power users, recent features...) with web search and fetch, sees the list so
+far, and returns only its changes. Changes land in the book the moment a probe finishes,
+so the list grows live. After a round, one tidy-up call merges the duplicates that
+parallel probes create; it may update and remove, never add.
+
+Research reads public pages only and is blocked from source-code hosts and app-binary
+sites: how people use a product is a different question from how it is built.
+
+Two mechanisms turn the list from plausible into checkable:
+
+- **Quotes, checked by code** (`research/sources.py`). Each source carries the exact words
+  that support the journey. After every round a plain HTTP client (public hosts only,
+  robots.txt respected) opens the page and looks for the quote; the verdict (found, not
+  found, unreachable) is stored on the source. No model is involved in the check.
+- **Sightings and an estimate** (`research/estimate.py`). Each probe also reports which
+  listed journeys it found evidence for, so every journey knows how many independent
+  searches found it. From those counts the Chao1 estimator gives "found N of an estimated
+  M". It is a floor, shown beside the stop rule, not a replacement for it. When the tidy-up
+  merges duplicates, the kept journey takes over the other's sightings and sources.
+
+## Stage 2: source
+
+`journey.source` reads code without building it (regex-level, no toolchain, seconds on a
+large repository):
+
+- `scan.py`: files, comments, class declarations, references
+- `android.py` / `ios.py`: what a screen is on each platform, and Compose navigation
+- `scope.py`: which screens and paths count (sign-in, internal, unlinked), each with a
+  written reason
+- `checkout.py`: a folder you point at, or a shallow clone at the tag matching the
+  installed version
+
+See [COVERAGE.md](COVERAGE.md) for what is counted and the known blind spots.
+
+## Stage 3: explore
+
+Before the first journey the explorer *gets ready*: it opens the app fresh and clears
+whatever a first launch puts in the way (welcome pages, permission prompts, tips), within a
+small move budget. Those moves belong to no journey, so first-launch screens are not charged
+to whichever journey happens to be walked first.
+
+`Explorer` (`explore/agent.py`) is then one loop with two modes. *Walking*: take the most important journey not yet
+walked, reopen the app, and move one model-chosen action at a time until the model says
+the journey is completed, blocked or not available. *Looking around*: when nothing is left
+to walk, explore freely for journeys the list is missing; a new one sends the loop back to
+walking.
+
+Each turn (`Mover`, `explore/mover.py`):
+
+1. look (`Device.observe`: screenshot + accessibility elements), once the screen has stopped
+   changing: the look is confirmed by a quick glance a moment later and taken again while
+   the two differ, for at most three seconds (`explore/settle.py`). A page still loading,
+   or a tip sliding in, would otherwise make the model decide about a screen already gone
+2. the referee notes which code screens are showing (for coverage; never shown to the model)
+3. ask the model for one `Turn`: what this screen is, journey state, list changes, one action
+4. apply list changes to the book (live)
+5. hand the action to the `Executor`, which asks the `Guard`, reads the screen once more
+   (the model's answer is seconds old), asks the guard again, and only then touches the device
+6. save the screenshot as the journey's next shot; log the step
+
+The agent never touches the phone directly. `Executor` is the only caller of the device's
+input methods, and it always asks the guard first.
+
+Three habits keep the walk honest:
+
+- **Look back first.** Each turn the model judges its own previous action against the new
+  screen (worked, partly, did not). That verdict is what it remembers, and two misses in a
+  row earn it a nudge to change course.
+- **"Completed" is a claim** (`explore/verifier.py`). A separate call sees only the journey
+  and the last screenshots, not the agent's reasoning, and decides whether the result is
+  really shown. Unconfirmed, the journey is "unverified".
+- **Every stop has a reason.** A walk that does not finish records what stopped it: sign-in,
+  payment, publishing, the guard, missing data, not offered, the move budget, an
+  interruption.
+
+### The app outranks the web
+
+When the explorer corrects a journey from what the app showed, the reason is kept on the
+journey (`app_note`), along with anything that has to be set first (`needs_first`). From
+then on, and for any journey walked to its result, the book lets research add sources,
+sightings and importance but not reword the journey, change its scope or remove it
+(`Book._update`, `Book._remove`). Later research is shown those journeys marked "checked in
+the app" and told to treat them as facts, so a second run on the same app starts from what
+the first one learned.
+
+## The stop rule
+
+Both loops stop by `journey.stopping.QuietWindow`: two minutes since the last new journey
+**and** at least one whole attempt started and finished since. The second half matters
+because one model call can take longer than the window; without it, a slow call would end
+the loop before anything had a chance to find more. The clock is injected, so the rule is
+tested without waiting.
+
+The explorer applies the rule to looking around, after the listed journeys are walked: it
+never abandons journeys it has not tried. Two safety valves exist and are named as such
+(a per-journey move budget, a cap on research rounds); they are not goals.
+
+## The dashboard page
+
+The page is plain modules in `live/web/`, with no build step and no dependencies:
+
+- `format.js`: text helpers (escaping, times, plurals). Pure.
+- `model.js`: turns the state the server sends into what the page shows: groups, filters,
+  counts, the headline. Pure.
+- `render.js`: turns that into HTML strings. Pure.
+- `app.js`: the only part that touches the document or the network (polling, clicks, the
+  screenshot viewer).
+
+`live/page.py` joins them into the one page the server sends and the report embeds. Because
+three of the four modules are pure functions, `node --test tests/web` checks them without a
+browser, and `pytest` runs those tests too when Node is installed.
+
+## Lessons: what a run says about journey
+
+`lessons/` closes the loop from a run back to journey's own design, with a person in it.
+
+1. `signals.collect` reads the step log, the journey list and the change log and counts
+   plain facts: guard refusals, moves held back because the screen changed, moves that
+   missed, unconfirmed "done" claims, walks that ran out of moves, research the app
+   contradicted, quotes not found on their page.
+2. `reflect` gives those facts to a model and asks what journey should do differently. A
+   suggestion is kept only if it cites a signal that exists and names a known area. Code
+   sets the confidence from the counts, not from the model's tone.
+3. `LessonBook` files it in `lessons.json`. The same lesson raised by a later run adds a
+   sighting to the one on file rather than a second entry.
+4. A person accepts or rejects it. Accepted lessons are implemented by hand.
+
+There is deliberately no path from a lesson to a prompt or a guard rule at run time. A
+model that could loosen its own guard by "learning" would undo the reason the guard is code.
+
+## Decisions worth knowing
+
+- **The model's output is data to validate, not text to trust.** Every answer is held to a
+  JSON schema by the CLI and then parsed again into bounded types (`JourneyOp.parse`,
+  `Turn.parse`). Journey names end up in an HTML page; the dashboard escapes everything
+  and the report escapes `</` inside its embedded JSON.
+- **Safety is code, not instruction.** The prompt asks the agent to behave; the guard makes
+  it impossible not to. A refusal is an ordinary result the agent reads on its next turn.
+- **Measurement is kept away from the thing measured.** The explorer's model never sees the
+  source map or the referee's readings.
+- **Injected clocks and sleeps everywhere time matters.** Stop rules, pacing and timestamps
+  are deterministic in tests.
+- **No required runtime dependencies.** The standard library, plus three tools the job
+  needs anyway (`claude`, `adb`, `git`). One optional extra (`fast`) buys speed and is
+  never needed for correctness. Dev tools are ruff, mypy (strict) and pytest.
+- **Every step is timed.** The step log records how long looking, deciding and acting took,
+  so "where does the time go" is answered from data.
+- **The dashboard asks cheaply.** Its state answer carries a fingerprint of the files
+  behind it; an unchanged state is answered with an empty "not modified", coverage is
+  worked out once per new step, and the page checks less often when nothing is running.
+- **Prompts are versioned modules** (`research/prompts.py`, `explore/prompts.py`); each run
+  records the version that produced it.

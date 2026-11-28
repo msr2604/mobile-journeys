@@ -1,0 +1,62 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "appjourney"
+dynamic = ["version"]
+description = "Finds the user journeys of a mobile app from public information, then walks them in the real app with an AI agent and records what it saw."
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.12"
+dependencies = []          # standard library only; `pip install appjourney[fast]` adds speed
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.11"]
+# Optional speed: a helper that reads the screen several times faster than plain adb, and
+# Pillow (which it brings) to shrink the model's copy of each screenshot.
+fast = ["uiautomator2>=3"]
+
+[project.scripts]
+journey = "journey.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+journey = ["catalog.toml", "live/web/*"]
+
+[tool.setuptools.dynamic]
+version = { attr = "journey.__version__" }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "tests"]
+addopts = "-q --strict-markers"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "C4", "PT", "RUF", "PL", "S"]
+ignore = [
+    "PLR2004",  # small literal numbers are clearer inline in parsers and tests
+    "PLR0913",  # a few constructors take many collaborators on purpose
+    "PLR0917",
+    "PLR0911",  # guard and dispatch functions return early, one rule per return
+    "PLR0912",
+    "S603",     # subprocess calls use fixed argument lists (adb, git, claude), never a shell
+    "S607",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S108", "PLR0915"]
+"src/journey/safety/*.py" = ["RUF001"]      # look-alike dashes and quotes are matched on purpose
+"src/journey/live/terminal.py" = ["RUF001"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = ["src"]

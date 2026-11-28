@@ -1,0 +1,59 @@
+"""Settings in one place. Defaults are the product's choices; the environment may override."""
+
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from journey.errors import ConfigError
+
+EFFORTS = ("low", "medium", "high", "xhigh", "max")
+
+
+@dataclass(frozen=True, slots=True)
+class Settings:
+    home: Path = field(default_factory=lambda: Path("workspace"))
+    model: str = "claude-opus-5-5"
+    effort: str = "high"             # research and list tidy-up: few calls, most judgement
+    # The explorer's moves: hundreds of calls, most of them simple ("tap Search").
+    explore_effort: str = "medium"
+    # Both loops stop when this long passes with no new journey (see journey.stopping).
+    quiet_seconds: float = 120.0
+    research_parallel: int = 4
+    # Safety valve, not a goal: one journey gets at most this many moves.
+    max_moves_per_journey: int = 30
+    # Free exploration (no journey left to walk) gets at most this many moves in a row.
+    max_free_moves: int = 40
+    # The model's copy of a screenshot: longest side in pixels (0 = full size). The saved
+    # screenshot is always the original.
+    model_image_side: int = 1200
+    # Before each decision the explorer waits for the screen to stop changing, at most this
+    # many seconds (0 = do not wait). See journey.explore.settle.
+    settle_seconds: float = 3.0
+
+    def __post_init__(self) -> None:
+        for effort in (self.effort, self.explore_effort):
+            if effort not in EFFORTS:
+                raise ConfigError(f"effort must be one of {EFFORTS}, not {effort!r}")
+        if self.quiet_seconds <= 0 or self.research_parallel < 1:
+            raise ConfigError("quiet_seconds must be positive and research_parallel at least 1")
+
+
+def load_settings(env: dict[str, str] | None = None) -> Settings:
+    """Settings from JOURNEY_* environment variables on top of the defaults."""
+    e = os.environ if env is None else env
+    base = Settings()
+    try:
+        return Settings(
+            home=Path(e.get("JOURNEY_HOME", str(base.home))).expanduser(),
+            model=e.get("JOURNEY_MODEL", base.model),
+            effort=e.get("JOURNEY_EFFORT", base.effort),
+            explore_effort=e.get("JOURNEY_EXPLORE_EFFORT", base.explore_effort),
+            quiet_seconds=float(e.get("JOURNEY_QUIET_SECONDS", base.quiet_seconds)),
+            research_parallel=int(e.get("JOURNEY_RESEARCH_PARALLEL", base.research_parallel)),
+            max_moves_per_journey=int(e.get("JOURNEY_MAX_MOVES", base.max_moves_per_journey)),
+            max_free_moves=int(e.get("JOURNEY_MAX_FREE_MOVES", base.max_free_moves)),
+            model_image_side=int(e.get("JOURNEY_IMAGE_SIDE", base.model_image_side)),
+            settle_seconds=float(e.get("JOURNEY_SETTLE_SECONDS", base.settle_seconds)),
+        )
+    except ValueError as err:
+        raise ConfigError(f"bad JOURNEY_* setting: {err}") from err

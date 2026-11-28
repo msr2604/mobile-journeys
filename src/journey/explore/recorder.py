@@ -1,0 +1,96 @@
+"""What a run leaves behind: screenshots, a step log, and a small record of the run itself."""
+
+import json
+from dataclasses import asdict, dataclass, field
+from typing import Any
+
+from journey.book import write_json
+from journey.imaging import shrink_to_jpeg
+from journey.workspace import RunSpace
+
+THUMB_SIDE = 520                     # longest side of a strip thumbnail, in pixels
+
+
+@dataclass(slots=True)
+class Step:
+    seq: int
+    at: str
+    journey_id: str
+    screen: str                      # the model's name for the screen
+    showing: tuple[str, ...]         # code screens in front (referee; never shown to the model)
+    thinking: str
+    action: str
+    outcome: str
+    done: bool
+    shot: str                        # screenshot file, relative to the run folder
+    signature: str
+    thumb: str = ""                  # the screenshot's small copy, when one was made
+    prev_worked: str = ""            # the agent's verdict on its previous action
+    prev_note: str = ""              # ...and what it saw
+    fresh_start: bool = False        # the app had just been reopened before this step
+    seconds: float = 0.0             # the model call
+    look_s: float = 0.0              # reading the screen (elements + screenshot + referee)
+    act_s: float = 0.0               # re-checking the screen and performing the action
+    total_s: float = 0.0             # the whole turn
+    relooks: int = 0                 # times the screen was still changing and was read again
+    tokens_in: int = 0
+    tokens_out: int = 0
+
+
+@dataclass(slots=True)
+class RunRecord:
+    run_id: str
+    app: str
+    platform: str
+    model: str
+    effort: str
+    prompt_version: str
+    device: str
+    app_version: str = ""
+    snapshot: str = ""
+    started_at: str = ""
+    finished_at: str = ""
+    stopped: str = ""
+    moves: int = 0
+    extra: dict[str, Any] = field(default_factory=dict)
+
+
+class Recorder:
+    def __init__(self, space: RunSpace) -> None:
+        self._space = space
+        space.shots.mkdir(parents=True, exist_ok=True)
+
+    def save_shot(self, seq: int, png: bytes) -> tuple[str, str]:
+        """Save the full-size screenshot and, when it can be made, a small copy for the
+        dashboard's strips. Returns (file, thumbnail or ""), relative to the run folder."""
+        name = f"shots/{seq:04d}.png"
+        (self._space.root / name).write_bytes(png)
+        small = shrink_to_jpeg(png, THUMB_SIDE)
+        if small is None:
+            return name, ""
+        thumb = f"thumbs/{seq:04d}.jpg"
+        (self._space.root / thumb).parent.mkdir(exist_ok=True)
+        (self._space.root / thumb).write_bytes(small)
+        return name, thumb
+
+    def read_shot(self, file: str) -> bytes:
+        return (self._space.root / file).read_bytes()
+
+    def log_step(self, step: Step) -> None:
+        with self._space.steps.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(asdict(step), ensure_ascii=False) + "\n")
+
+    def save_run(self, record: RunRecord) -> None:
+        write_json(self._space.meta, asdict(record))
+
+
+def read_steps(space: RunSpace) -> list[dict[str, Any]]:
+    if not space.steps.exists():
+        return []
+    steps = []
+    for line in space.steps.read_text(encoding="utf-8").splitlines():
+        try:
+            steps.append(json.loads(line))
+        except json.JSONDecodeError:
+            continue                 # the line being written right now
+    return steps

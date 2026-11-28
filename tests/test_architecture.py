@@ -1,0 +1,112 @@
+"""The module boundaries that docs/ARCHITECTURE.md promises, checked from the imports.
+
+These rules are what keeps the design honest as the code grows: research never reads the
+app's source, the explorer never sees the measuring stick, only the composition root picks
+real tools, and the dashboard only reads.
+"""
+
+import ast
+from pathlib import Path
+
+SRC = Path(__file__).resolve().parents[1] / "src" / "journey"
+
+
+def imports() -> dict[str, set[str]]:
+    """module ("explore.agent") -> everything it imports ("journey.book", "subprocess")."""
+    found: dict[str, set[str]] = {}
+    for path in SRC.rglob("*.py"):
+        name = ".".join(path.relative_to(SRC).with_suffix("").parts)
+        wanted: set[str] = set()
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Import):
+                wanted |= {alias.name for alias in node.names}
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                wanted.add(node.module)
+                wanted |= {f"{node.module}.{alias.name}" for alias in node.names}
+        found[name] = wanted
+    return found
+
+
+IMPORTS = imports()
+
+
+def package(module: str) -> str:
+    return module.split(".", maxsplit=1)[0]
+
+
+def uses(module: str, *targets: str) -> set[str]:
+    """Which of `targets` (journey sub-packages or modules) `module` imports."""
+    return {t for t in targets
+            if any(i == f"journey.{t}" or i.startswith(f"journey.{t}.") for i in IMPORTS[module])}
+
+
+def offenders(modules_in: str, *targets: str) -> dict[str, set[str]]:
+    return {m: hit for m in IMPORTS if package(m) == modules_in and (hit := uses(m, *targets))}
+
+
+def test_research_never_reads_the_app_or_its_source() -> None:
+    assert offenders("research", "source", "explore", "device", "coverage", "safety",
+                     "live", "lessons", "pipeline") == {}
+
+
+def test_the_explorer_never_sees_the_source_map_or_the_research_code() -> None:
+    assert offenders("explore", "source", "research", "live", "lessons", "pipeline") == {}
+
+
+def test_the_lower_layers_know_nothing_of_the_stages_above_them() -> None:
+    stages = ("research", "explore", "live", "lessons", "pipeline", "cli")
+    for layer in ("book", "device", "llm", "safety", "source", "coverage"):
+        assert offenders(layer, *stages) == {}, layer
+
+
+def test_the_journey_list_and_the_guard_stand_alone() -> None:
+    assert offenders("book", "llm", "device", "safety", "source", "coverage") == {}
+    assert offenders("safety", "llm", "book", "source", "coverage") == {}
+
+
+def public_names(module: str) -> set[str]:
+    """The classes and functions a module defines at its top level."""
+    path = SRC.joinpath(*module.split(".")).with_suffix(".py")
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    return {n.name for n in tree.body
+            if isinstance(n, ast.ClassDef | ast.FunctionDef) and not n.name.startswith("_")}
+
+
+def test_only_the_composition_root_picks_real_tools() -> None:
+    """A real tool is reached by its module or by its name re-exported from the package."""
+    adapters = {"device.android": "device", "device.reader": "device",
+                "llm.claude_code": "llm", "source.checkout": "source"}
+    may = {"pipeline", "doctor"}
+    seen: set[str] = set()
+    for adapter, home in adapters.items():
+        reexported = [f"{home}.{name}" for name in public_names(adapter)]
+        users = {m for m in IMPORTS if uses(m, adapter, *reexported) and package(m) != home}
+        assert users <= may, (adapter, users - may)
+        seen |= users
+    assert "pipeline" in seen           # the rule is looking at names that are really used
+
+
+def test_only_adapters_start_other_programs() -> None:
+    starters = {m for m, wanted in IMPORTS.items() if "subprocess" in wanted}
+    assert starters <= {"device.android", "device.reader", "llm.claude_code",
+                        "source.checkout", "imaging", "doctor"}, starters
+
+
+def test_the_dashboard_only_reads() -> None:
+    """It may use each stage's records and data types, never a stage's logic, a model or
+    a phone."""
+    readers = {"book", "catalog", "coverage", "errors", "imaging", "workspace", "live",
+               "explore.recorder", "lessons.lesson", "research.estimate", "source.model"}
+    for module, wanted in IMPORTS.items():
+        if package(module) != "live":
+            continue
+        inside = {i.removeprefix("journey.") for i in wanted if i.startswith("journey.")}
+        strangers = {i for i in inside
+                     if not any(i == r or i.startswith(f"{r}.") for r in readers)}
+        assert strangers == set(), (module, strangers)
+
+
+def test_nothing_reaches_back_into_the_pipeline_or_the_command_line() -> None:
+    for module in IMPORTS:
+        if module not in ("cli", "__main__", "pipeline"):
+            assert uses(module, "pipeline", "cli") == set(), module

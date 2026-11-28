@@ -1,0 +1,134 @@
+# The starting apps: open source, published on both Google Play and the App Store.
+# `account` says how much of the app works signed out (journey never signs in):
+#   "none"     everything works signed out
+#   "optional" most of it works signed out; some features need an account
+#   "required" little works signed out; expect most journeys to be out of scope
+#
+# `scope_rule` adds a reviewed, app-specific rule on top of the generic ones in
+# journey/source/scope.py: screens whose class name matches `pattern` get `scope`
+# ("sign_in" or "internal"). Every rule states why, so it can be checked.
+#
+# `sites` lists the maker's own web sites. A source on one of them (or on a store listing)
+# is first-party; a journey backed only by other pages is flagged as weaker evidence.
+
+[[app]]
+id = "wikipedia"
+name = "Wikipedia"
+kind = "reference"
+framework = "native"
+account = "optional"
+android_package = "org.wikipedia"
+ios_bundle = "org.wikimedia.wikipedia"
+android_repo = "wikimedia/apps-android-wikipedia"
+ios_repo = "wikimedia/wikipedia-ios"
+sites = ["wikipedia.org", "wikimedia.org", "mediawiki.org", "wikimediafoundation.org"]
+scope_rule = [
+    { pattern = "Notification", scope = "sign_in", why = "notifications are for signed-in editors" },
+    { pattern = "SuggestedEdits", scope = "sign_in", why = "suggested edits need an account" },
+    { pattern = "TempAccount|VanishAccount", scope = "sign_in", why = "account flows" },
+    { pattern = "UserContrib", scope = "sign_in", why = "a user's own contributions need an account" },
+    { pattern = "Watchlist", scope = "sign_in", why = "the watchlist needs an account" },
+    { pattern = "AnalyticsInspector|DatabasePopulation", scope = "internal", why = "debugging screens hidden from users" },
+]
+
+[[app]]
+id = "pocket-casts"
+name = "Pocket Casts"
+kind = "podcasts"
+framework = "native"
+account = "optional"
+android_package = "au.com.shiftyjelly.pocketcasts"
+ios_bundle = "au.com.shiftyjelly.podcasts"
+android_repo = "Automattic/pocket-casts-android"
+ios_repo = "Automattic/pocket-casts-ios"
+
+[[app]]
+id = "habitica"
+name = "Habitica"
+kind = "productivity"
+framework = "native"
+account = "required"
+android_package = "com.habitrpg.android.habitica"
+ios_bundle = "com.habitrpg.ios.Habitica"
+android_repo = "HabitRPG/habitica-android"
+ios_repo = "HabitRPG/habitica-ios"
+
+[[app]]
+id = "onebusaway"
+name = "OneBusAway"
+kind = "transit"
+framework = "native"
+account = "none"
+android_package = "com.joulespersecond.seattlebusbot"
+ios_bundle = "org.onebusaway.iphone"
+android_repo = "OneBusAway/onebusaway-android"
+ios_repo = "OneBusAway/onebusaway-ios"
+
+[[app]]
+id = "joplin"
+name = "Joplin"
+kind = "notes"
+framework = "react-native"
+account = "none"
+android_package = "net.cozic.joplin"
+ios_bundle = "net.cozic.joplin"
+android_repo = "laurent22/joplin"
+ios_repo = "laurent22/joplin"
+source_subdir = "packages/app-mobile"
+
+[[app]]
+id = "bluesky"
+name = "Bluesky"
+kind = "social"
+framework = "react-native"
+account = "required"
+android_package = "xyz.blueskyweb.app"
+ios_bundle = "xyz.blueskyweb.app"
+android_repo = "bluesky-social/social-app"
+ios_repo = "bluesky-social/social-app"
+
+[[app]]
+id = "lichess"
+name = "Lichess"
+kind = "games"
+framework = "flutter"
+account = "optional"
+android_package = "org.lichess.mobileV2"
+ios_bundle = "org.lichess.mobileV2"
+android_repo = "lichess-org/mobile"
+ios_repo = "lichess-org/mobile"
+
+[[app]]
+id = "open-food-facts"
+name = "Open Food Facts"
+kind = "food"
+framework = "flutter"
+account = "optional"
+android_package = "org.openfoodfacts.scanner"
+ios_bundle = "org.openfoodfacts.scanner"
+android_repo = "openfoodfacts/smooth-app"
+ios_repo = "openfoodfacts/smooth-app"
+source_subdir = "packages/smooth_app"
+
+[[app]]
+id = "kotlinconf"
+name = "KotlinConf"
+kind = "events"
+framework = "compose-multiplatform"
+account = "none"
+android_package = "com.jetbrains.kotlinconf"
+ios_bundle = "com.kotlinconf.iosapp"
+android_repo = "JetBrains/kotlinconf-app"
+ios_repo = "JetBrains/kotlinconf-app"
+
+[[app]]
+id = "ente-auth"
+name = "Ente Auth"
+kind = "security"
+framework = "flutter"
+account = "none"
+android_package = "io.ente.auth"
+ios_bundle = "io.ente.auth"
+android_repo = "ente-io/ente"
+ios_repo = "ente-io/ente"
+source_subdir = "mobile/apps/auth"

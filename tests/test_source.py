@@ -1,0 +1,210 @@
+"""Stage 2: screens, paths and scope read from a small made-up app's source."""
+
+from pathlib import Path
+
+import pytest
+
+from journey.catalog import App, Platform, ScopeRule
+from journey.source import Scope, analyze
+from journey.source.checkout import match_tag
+from journey.source.scan import strip_comments
+from journey.source.scope import sign_in_gate
+
+MANIFEST = """<manifest><application>
+  <activity android:name=".MainActivity"><intent-filter>
+    <category android:name="android.intent.category.LAUNCHER" /></intent-filter></activity>
+  <activity android:name=".ArticleActivity" />
+  <activity android:name=".LoginActivity" />
+  <activity android:name=".WatchlistActivity" />
+  <activity android:name=".DeveloperSettingsActivity" />
+  <activity android:name=".OrphanActivity" />
+  <activity android:name=".FeedbackActivity" />
+</application></manifest>"""
+
+KOTLIN = {
+    "MainActivity.kt": """
+        class MainActivity : BaseActivity() {
+            fun openArticle() { startActivity(ArticleActivity.newIntent(this)) }
+            // startActivity(OrphanActivity.newIntent(this))   a comment is not a path
+            fun openList() {
+                if (AccountUtil.isLoggedIn) {
+                    startActivity(WatchlistActivity.newIntent(this))
+                } else {
+                    startActivity(LoginActivity.newIntent(this))
+                }
+            }
+            fun tabs() = TabAdapter(this)
+            fun dev() { startActivity(DeveloperSettingsActivity.newIntent(this)) }
+        }""",
+    "BaseActivity.kt": "abstract class BaseActivity : AppCompatActivity()",
+    "ArticleActivity.kt": """
+        class ArticleActivity : BaseActivity() {
+            fun share() { ShareDialog().show(supportFragmentManager, "share") }
+        }""",
+    "ShareDialog.kt": "class ShareDialog : BottomSheetDialogFragment()",
+    "TabAdapter.kt": """
+        class TabAdapter(a: Any) {
+            fun create() = HistoryFragment.newInstance()
+        }""",
+    "HistoryFragment.kt": "class HistoryFragment : Fragment()",
+    "LoginActivity.kt": "class LoginActivity : BaseActivity()",
+    "WatchlistActivity.kt": "class WatchlistActivity : BaseActivity()",
+    "DeveloperSettingsActivity.kt": "class DeveloperSettingsActivity : BaseActivity()",
+    "OrphanActivity.kt": "class OrphanActivity : BaseActivity()",
+    "FeedbackActivity.kt": "class FeedbackActivity : BaseActivity()",
+    "test/FakeActivity.kt": "class FakeActivity : BaseActivity()",
+}
+
+
+def demo_app(framework: str = "native", scope_rule: tuple[ScopeRule, ...] = ()) -> App:
+    return App(id="demo", name="Demo", kind="reference", framework=framework,
+               account="optional", android_package="com.example", ios_bundle="com.example",
+               android_repo="x/y", ios_repo="x/z", scope_rule=scope_rule)
+
+
+@pytest.fixture
+def android_root(tmp_path: Path) -> Path:
+    src = tmp_path / "app/src/main"
+    (src / "java").mkdir(parents=True)
+    (src / "AndroidManifest.xml").write_text(MANIFEST)
+    for name, code in KOTLIN.items():
+        target = src / "java" / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(code)
+    return tmp_path
+
+
+def test_android_screens_and_paths_are_found(android_root: Path) -> None:
+    source = analyze(demo_app(), Platform.ANDROID, android_root)
+    kinds = {s.name: s.kind for s in source.screens}
+    assert kinds["MainActivity"] == "activity"
+    assert kinds["ShareDialog"] == "dialog"
+    assert kinds["HistoryFragment"] == "fragment"
+    assert "BaseActivity" not in kinds            # a base class is not a screen
+    assert "FakeActivity" not in kinds            # test code is not the app
+    paths = {(p.src, p.dst) for p in source.paths}
+    assert ("MainActivity", "ArticleActivity") in paths
+    assert ("ArticleActivity", "ShareDialog") in paths
+    assert ("MainActivity", "OrphanActivity") not in paths      # it was in a comment
+    assert source.start == "MainActivity"
+    site = next(p for p in source.paths if p.dst == "ArticleActivity").sites[0]
+    assert site.endswith("MainActivity.kt:3")                   # every path names its line
+
+
+def test_sign_in_and_internal_screens_are_out_of_scope_with_a_reason(android_root: Path) -> None:
+    source = analyze(demo_app(), Platform.ANDROID, android_root)
+    by_name = {s.name: s for s in source.screens}
+    assert by_name["LoginActivity"].scope is Scope.SIGN_IN
+    assert "name" in by_name["LoginActivity"].why
+    assert by_name["WatchlistActivity"].scope is Scope.SIGN_IN     # behind `if (isLoggedIn)`
+    assert "every way in" in by_name["WatchlistActivity"].why
+    assert by_name["DeveloperSettingsActivity"].scope is Scope.INTERNAL
+    assert by_name["ArticleActivity"].scope is Scope.IN
+    gated = next(p for p in source.paths if p.dst == "WatchlistActivity")
+    assert gated.scope is Scope.SIGN_IN
+    assert "isLoggedIn" in gated.why
+
+
+def test_a_screen_reached_through_a_helper_class_is_linked(android_root: Path) -> None:
+    """MainActivity opens HistoryFragment through TabAdapter, which is not a screen."""
+    source = analyze(demo_app(), Platform.ANDROID, android_root)
+    by_name = {s.name: s for s in source.screens}
+    assert by_name["HistoryFragment"].scope is Scope.IN
+    assert by_name["OrphanActivity"].scope is Scope.UNLINKED       # nothing leads to it
+    assert by_name["FeedbackActivity"].scope is Scope.UNLINKED
+    summary = source.summary()
+    assert summary["screens"] == 9
+    assert summary["screens_in_scope"] == 4
+    assert summary["screens_unlinked"] == 2
+
+
+def test_an_apps_own_reviewed_rules_are_applied(android_root: Path) -> None:
+    app = demo_app(scope_rule=(ScopeRule("History", "sign_in", "history needs an account"),))
+    source = analyze(app, Platform.ANDROID, android_root)
+    history = next(s for s in source.screens if s.name == "HistoryFragment")
+    assert history.scope is Scope.SIGN_IN
+    assert history.why == "app rule: history needs an account"
+
+
+def test_the_else_of_a_signed_out_check_counts_as_signed_in(tmp_path: Path) -> None:
+    (tmp_path / "A.kt").write_text("\n".join([
+        "fun open() {",
+        "    if (!AccountUtil.isLoggedIn) {",
+        "        startActivity(Promo.newIntent())",
+        "    } else {",
+        "        startActivity(Inbox.newIntent())",
+        "    }",
+        "    startActivity(Help.newIntent())",
+        "}"]))
+    assert sign_in_gate(tmp_path, "A.kt:3") == ""
+    assert "isLoggedIn" in sign_in_gate(tmp_path, "A.kt:5")
+    assert sign_in_gate(tmp_path, "A.kt:7") == ""
+    assert sign_in_gate(tmp_path, "A.kt:99") == ""
+
+
+def test_ios_screens_and_paths(tmp_path: Path) -> None:
+    (tmp_path / "AppDelegate.swift").write_text(
+        "class AppDelegate { func start() { let home = HomeViewController() } }")
+    (tmp_path / "HomeViewController.swift").write_text("""
+        class HomeViewController: UIViewController {
+            func open() { show(ArticleViewController(), sender: self) }
+            func settings() { present(UIHostingController(rootView: SettingsView())) }
+        }""")
+    (tmp_path / "ArticleViewController.swift").write_text(
+        "class ArticleViewController: BaseViewController {}")
+    (tmp_path / "BaseViewController.swift").write_text(
+        "class BaseViewController: UIViewController {}")
+    (tmp_path / "SettingsView.swift").write_text("struct SettingsView: View {}")
+    (tmp_path / "LoginViewController.swift").write_text(
+        "class LoginViewController: UIViewController {}")
+    source = analyze(demo_app(), Platform.IOS, tmp_path)
+    kinds = {s.name: s.kind for s in source.screens}
+    assert kinds == {"HomeViewController": "view_controller",
+                     "ArticleViewController": "view_controller",
+                     "SettingsView": "swiftui", "LoginViewController": "view_controller"}
+    assert ("HomeViewController", "ArticleViewController") in {(p.src, p.dst)
+                                                              for p in source.paths}
+    assert source.start == "HomeViewController"
+    assert next(s for s in source.screens if s.name.startswith("Login")).scope is Scope.SIGN_IN
+
+
+def test_compose_navigation_destinations_and_paths(tmp_path: Path) -> None:
+    main = tmp_path / "src/main"
+    main.mkdir(parents=True)
+    (main / "AndroidManifest.xml").write_text(MANIFEST.replace(
+        '<activity android:name=".ArticleActivity" />', ""))
+    (main / "MainActivity.kt").write_text("class MainActivity : ComponentActivity()")
+    (main / "Nav.kt").write_text("""
+        fun Graph(nav: NavController) {
+            NavHost(nav, startDestination = HomeRoute) {
+                composable<HomeRoute> { Home(onOpen = { nav.navigate(DetailRoute) }) }
+                composable<DetailRoute> { Detail() }
+            }
+        }""")
+    source = analyze(demo_app(framework="compose-multiplatform"), Platform.ANDROID, tmp_path)
+    paths = {(p.src, p.dst) for p in source.paths}
+    assert ("HomeRoute", "DetailRoute") in paths
+    assert ("MainActivity", "HomeRoute") in paths       # the activity hosts the graph
+    assert {s.name: s.kind for s in source.screens}["DetailRoute"] == "compose"
+
+
+def test_frameworks_the_reader_does_not_understand_are_said_so(android_root: Path) -> None:
+    source = analyze(demo_app(framework="flutter"), Platform.ANDROID, android_root)
+    assert any("floor" in note for note in source.notes)
+
+
+def test_comments_are_blanked_but_strings_and_line_numbers_are_kept() -> None:
+    code = 'val url = "https://example.org" // gone\n/* two\nlines */ val x = 1\n'
+    cleaned = strip_comments(code)
+    assert '"https://example.org"' in cleaned
+    assert "gone" not in cleaned
+    assert "two" not in cleaned
+    assert cleaned.count("\n") == code.count("\n")
+
+
+def test_the_tag_matching_the_installed_version_is_chosen() -> None:
+    tags = ["r/50619-r-2026-11-18", "r/50619-r-2026-11-18-fdroid", "v2.7", "v2.7.1"]
+    assert match_tag(tags, "50619-r-2026-11-18") == "r/50619-r-2026-11-18"
+    assert match_tag(tags, "2.7") == "v2.7"
+    assert match_tag(tags, "9.9") is None
+    assert match_tag(tags, "") is None

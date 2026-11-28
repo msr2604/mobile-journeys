@@ -1,0 +1,172 @@
+"""Stage 3: an AI agent walks the journeys in the real app.
+
+First it gets the app ready: past onboarding and first-launch prompts to its main screen.
+Those screens belong to no journey, so they stay out of every journey's screenshot strip.
+Then one loop, two modes:
+
+- *walking*: take the most important journey not walked yet, reopen the app, and move
+  through it one model-chosen action at a time until the model says it is completed,
+  blocked or not available (or the move budget runs out). Every screen on the way is
+  saved as that journey's next screenshot.
+- *looking around*: when no journey is left, explore freely for things users can do that
+  are not on the list. A new journey sends the loop back to walking.
+
+In both modes the model may add, update or remove journeys from what it sees; changes land
+in the book at once.
+
+Three habits keep the walk honest:
+
+- each turn the model first judges its own previous action against the new screen; that
+  verdict, not just "the tap was sent", is what it remembers
+- "completed" is a claim: a separate check looks at the last screenshots without the
+  agent's notes, and the journey is "unverified" unless that check confirms it
+- every walk that does not finish says what stopped it (sign-in, payment, the guard, the
+  move budget...) The run ends by the shared quiet rule (journey.stopping): two minutes
+of looking around with no new journey.
+
+The agent never touches the phone itself: actions go through the executor, which asks the
+guard first.
+
+This file is the loop over journeys. What happens inside one move (look, decide, act,
+record) is in `mover.py`.
+"""
+
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+
+from journey.book import Book, Journey, Status, Stopped
+from journey.book.book import Clock, utc_now
+from journey.catalog import App, Platform
+from journey.device.port import Device
+from journey.errors import PlanLimitError
+from journey.explore.mover import ACTOR, SETTLE_SECONDS, Mover
+from journey.explore.recorder import Recorder, RunRecord
+from journey.explore.turn import JourneyState
+from journey.explore.verifier import Verifier
+from journey.llm import LLM
+from journey.safety import Guard
+from journey.stopping import QuietWindow
+
+MAX_FAILURES = 3                 # model or phone failures in a row before the run stops
+SETUP_MOVES = 12                 # moves it may spend getting past first-launch screens
+
+
+@dataclass(frozen=True, slots=True)
+class ExploreResult:
+    moves: int
+    stopped: str
+
+
+class Explorer:
+    def __init__(self, *, llm: LLM, device: Device, guard: Guard, book: Book,
+                 recorder: Recorder, quiet: QuietWindow, app: App, platform: Platform,
+                 record: RunRecord, max_moves_per_journey: int = 30, max_free_moves: int = 40,
+                 should_stop: Callable[[], bool] = lambda: False,
+                 clock: Clock = utc_now, sleep: Callable[[float], None] = time.sleep,
+                 verifier: Verifier | None = None, setup_moves: int = SETUP_MOVES,
+                 settle_seconds: float = SETTLE_SECONDS) -> None:
+        self._book = book
+        self._recorder = recorder
+        self._quiet = quiet
+        self._record = record
+        self._max_moves = max_moves_per_journey
+        self._max_free = max_free_moves
+        self._setup_moves = setup_moves
+        self._should_stop = should_stop
+        self._clock = clock
+        self._mover = Mover(llm=llm, device=device, guard=guard, book=book, recorder=recorder,
+                            quiet=quiet, app=app, platform=platform, record=record,
+                            clock=clock, sleep=sleep, verifier=verifier,
+                            settle_seconds=settle_seconds)
+
+    # ---- the loop ------------------------------------------------------------------
+    def run(self) -> ExploreResult:
+        self._record.started_at = self._stamp()
+        self._recorder.save_run(self._record)
+        self._book.reset_walks(ACTOR)        # journeys a dead run left mid-walk
+        stopped = ""
+        try:
+            stopped = self._get_ready()
+            while not stopped:
+                journey = self._book.next_to_walk()
+                stopped = self._walk(journey) if journey else self._look_around()
+        except PlanLimitError as err:
+            stopped = f"paused: {err}"
+        self._record.finished_at, self._record.stopped = self._stamp(), stopped
+        self._record.moves = self._mover.moves
+        self._recorder.save_run(self._record)
+        self._book.set_phase("explore done", stopped, ACTOR)
+        return ExploreResult(self._mover.moves, stopped)
+
+    def _get_ready(self) -> str:
+        """Take the freshly opened app past onboarding to its main screen, so no journey's
+        walk (or screenshot strip) starts with first-launch screens. Returns why the whole
+        run must stop, or ""."""
+        self._book.set_phase("explore", "getting the app ready", ACTOR)
+        history: list[str] = []
+        notices: list[str] = []
+        self._mover.restart_app(notices)
+        for move in range(self._setup_moves):
+            halt = self._halt_reason()
+            if halt:
+                return halt
+            result = self._mover.move("", move, self._setup_moves, history, notices, setup=True)
+            if result.state is not JourneyState.WORKING:
+                break                        # the main screen is showing (or cannot be reached)
+        return ""
+
+    def _walk(self, journey: Journey) -> str:
+        """Walk one journey to its end. Returns why the whole run must stop, or ""."""
+        run_id = self._record.run_id
+        self._book.start_walk(journey.id, run_id, ACTOR)
+        self._book.set_phase("explore", f"walking: {journey.name}", ACTOR)
+        history: list[str] = []
+        notices: list[str] = []
+        self._mover.restart_app(notices)
+        for move in range(self._max_moves):
+            halt = self._halt_reason()
+            if halt:
+                self._book.set_status(journey.id, Status.PARTIAL, f"interrupted: {halt}",
+                                      ACTOR, run_id, Stopped.INTERRUPTED)
+                return halt
+            try:
+                result = self._mover.move(journey.id, move, self._max_moves, history, notices)
+            except PlanLimitError:
+                self._book.set_status(journey.id, Status.PROPOSED, "", ACTOR, run_id)
+                raise                    # not walked: it stays in the queue for the next run
+            if result.state is not JourneyState.WORKING:
+                return ""
+        self._book.set_status(journey.id, Status.PARTIAL,
+                              f"not finished within {self._max_moves} moves", ACTOR, run_id,
+                              Stopped.OUT_OF_MOVES)
+        return ""
+
+    def _look_around(self) -> str:
+        """Explore freely until a new journey turns up or the quiet rule ends the run."""
+        self._book.set_phase("explore", "looking around for journeys not on the list", ACTOR)
+        self._quiet.restart()
+        history: list[str] = []
+        notices: list[str] = []
+        self._mover.restart_app(notices)
+        for move in range(self._max_free):
+            halt = self._halt_reason()
+            if halt:
+                return halt
+            result = self._mover.move("", move, self._max_free, history, notices)
+            if result.added or self._book.next_to_walk() is not None:
+                return ""                # the loop walks the new (or reopened) journey next
+            if self._quiet.should_stop():
+                return (f"no new journey for {self._quiet.quiet_for:.0f} s "
+                        f"(rule: {self._quiet.seconds:.0f} s)")
+        return f"looked around for {self._max_free} moves and found nothing new"
+
+    def _halt_reason(self) -> str:
+        if self._should_stop():
+            return "stopped by a person"
+        if self._mover.failures >= MAX_FAILURES:
+            return f"the model or the phone failed {MAX_FAILURES} times in a row"
+        return ""
+
+    def _stamp(self) -> str:
+        return self._clock().strftime("%Y-%m-%dT%H:%M:%SZ")

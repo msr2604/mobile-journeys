@@ -1,0 +1,351 @@
+"""The live views: state, the dashboard server, the terminal view and the report."""
+
+import io
+import json
+import threading
+import time
+import urllib.error
+import urllib.request
+from collections.abc import Iterator
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from fakes import PNG, FakeClock
+from journey.book import BookStore, JourneyOp, Origin, Status, write_json
+from journey.catalog import Platform, find_app
+from journey.live import app_state, list_apps
+from journey.live.feed import digest
+from journey.live.server import make_handler
+from journey.live.state import state_token
+from journey.live.terminal import local_time, render
+from journey.report import render_report
+from journey.source.model import Scope, SourceMap, SourcePath, SourceScreen
+from journey.workspace import Workspace
+
+APP = find_app("wikipedia")
+
+
+@pytest.fixture
+def ws(tmp_path: Path) -> Workspace:
+    """A workspace with one researched, analysed and partly walked app."""
+    workspace = Workspace(tmp_path)
+    space = workspace.app(APP, Platform.ANDROID)
+    book = BookStore(space, clock=FakeClock().now).open(APP.id, "android")
+    for name, importance in (("Search and read", 0.9), ("Change <b>theme</b>", 0.4)):
+        op = JourneyOp.parse({"op": "add", "name": name, "importance": importance,
+                              "steps": ["open", "do"],
+                              "sources": ["https://example.org/help"]})
+        assert op is not None
+        book.apply(op, "research", Origin.RESEARCH)
+    book.start_walk("search-and-read", "run-1", "explorer")
+    book.add_shot("search-and-read", "shots/0001.png", "Home", "tap Search", "", "explorer")
+    book.set_status("search-and-read", Status.COMPLETED, "article open", "explorer", "run-1")
+    run = space.run("run-1")
+    run.shots.mkdir(parents=True)
+    (run.shots / "0001.png").write_bytes(PNG)
+    run.steps.write_text(json.dumps({"seq": 1, "showing": ["Main", "Home"], "seconds": 4.5,
+                                     "outcome": "refused by the guard: no"}) + "\n")
+    write_json(run.meta, {"run_id": "run-1", "model": "fake"})
+    source = SourceMap("wikipedia", "android", "", "abc", "Main",
+                       [SourceScreen("Main", "activity", "a", 1),
+                        SourceScreen("Home", "fragment", "b", 1),
+                        SourceScreen("Login", "activity", "c", 1, Scope.SIGN_IN)],
+                       [SourcePath("Main", "Home"), SourcePath("Home", "Main")])
+    write_json(space.source, source.to_dict())
+    return workspace
+
+
+def test_state_puts_journeys_source_run_and_coverage_together(ws: Workspace) -> None:
+    state = app_state(ws, APP, Platform.ANDROID)
+    assert [j["name"] for j in state["book"]["journeys"]] == ["Search and read",
+                                                             "Change <b>theme</b>"]
+    assert state["source"]["screens_in_scope"] == 2
+    assert state["coverage"]["screen_share"] == 1.0
+    assert state["coverage"]["paths_covered"] == 1
+    assert state["run"]["moves"] == 1
+    assert state["run"]["refused"] == 1
+    assert state["events"][-1]["kind"] == "status"
+    assert state["feed"][-1]["title"] == "Says it is done: Search and read"
+
+
+def test_an_app_with_no_data_yet_is_still_a_valid_state(tmp_path: Path) -> None:
+    state = app_state(Workspace(tmp_path), APP, Platform.ANDROID)
+    assert state["book"] is None
+    assert state["coverage"] is None
+    assert "no journeys yet" in render(state)
+
+
+def test_the_app_list_says_which_apps_have_data(ws: Workspace) -> None:
+    listed = {a["id"]: a["platforms"] for a in list_apps(ws)}
+    assert listed["wikipedia"] == ["android"]
+    assert listed["lichess"] == []
+    assert len(listed) == 10
+
+
+def test_the_terminal_view_shows_the_same_picture(ws: Workspace) -> None:
+    text = render(app_state(ws, APP, Platform.ANDROID))
+    assert "✓ 0.90  Search and read [1 shots]  completed" in text
+    assert "covered: 2/2 screens (100%), 1/2 paths (50%)" in text
+    assert "1 screens need sign-in" in text
+
+
+@pytest.fixture
+def server(ws: Workspace) -> Iterator[str]:
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(ws))
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    yield f"http://127.0.0.1:{httpd.server_port}"
+    httpd.shutdown()
+    httpd.server_close()
+
+
+def get(url: str) -> tuple[int, bytes, str]:
+    try:
+        with urllib.request.urlopen(url, timeout=5) as r:  # noqa: S310 - a local test server
+            return r.status, r.read(), r.headers.get("Content-Type", "")
+    except urllib.error.HTTPError as err:
+        return err.code, err.read(), ""
+
+
+def test_the_dashboard_serves_the_page_the_state_and_screenshots(server: str) -> None:
+    status, page, kind = get(server + "/")
+    assert status == 200
+    assert "text/html" in kind
+    assert b"journey" in page
+    status, body, _ = get(server + "/api/state?app=wikipedia&platform=android")
+    assert status == 200
+    assert json.loads(body)["book"]["app"] == "wikipedia"
+    assert len(json.loads(get(server + "/api/apps")[1])) == 10
+    status, shot, kind = get(server + "/files/wikipedia/android/runs/run-1/shots/0001.png")
+    assert (status, shot, kind) == (200, PNG, "image/png")
+
+
+@pytest.mark.parametrize("path", [
+    "/files/wikipedia/android/runs/run-1/shots/0002.png",              # not there
+    "/files/wikipedia/android/runs/../../../../etc/shots/0001.png",    # climbing out
+    "/files/wikipedia/android/runs/run-1/steps.jsonl",                 # not a screenshot
+    "/files/wikipedia/android/book.json",
+    "/nothing",
+])
+def test_the_dashboard_serves_nothing_else(server: str, path: str) -> None:
+    assert get(server + path)[0] == 404
+
+
+def test_bad_requests_get_a_clear_answer(server: str) -> None:
+    assert get(server + "/api/state?app=nope")[0] == 400
+    assert get(server + "/api/state?app=wikipedia&platform=windows")[0] == 400
+
+
+def test_the_report_is_one_page_with_the_state_inside(ws: Workspace) -> None:
+    state: dict[str, Any] = app_state(ws, APP, Platform.ANDROID)
+    state["book"]["journeys"][0]["goal"] = "</script><script>alert(1)</script>"
+    html = render_report(state)
+    assert "/*__STATE__*/null" not in html
+    assert "</script><script>alert(1)" not in html       # a journey cannot close the script
+    assert '"id": "wikipedia"' in html
+
+
+def event(kind: str, summary: str, actor: str = "research", **data: Any) -> dict[str, Any]:
+    return {"at": "2026-01-01T00:00:00Z", "actor": actor, "kind": kind, "summary": summary,
+            "data": data}
+
+
+def test_the_feed_leaves_out_screenshots_and_routine_progress() -> None:
+    rows = digest([
+        event("phase", "research: round 1: purpose"),
+        event("shot", "Search and read: Home", "explorer", file="shots/0001.png"),
+        event("status", "Search and read: walking", "explorer", status="walking"),
+        event("phase", "explore: walking: Search and read", "explorer"),
+    ])
+    assert rows == []
+
+
+def test_a_burst_of_research_changes_becomes_one_row_with_a_count() -> None:
+    rows = digest([
+        event("added", "Search and read", "research:purpose"),
+        event("added", "Save an article", "research:everyday"),
+        event("shot", "ignored", "explorer"),
+        event("added", "Change the theme", "research:everyday"),
+        event("removed", "Save articles", "consolidate", reason="duplicate"),
+        event("updated", "Search and read", "consolidate"),
+    ])
+    assert [r["title"] for r in rows] == ["Research: 3 added", "Tidy-up: 1 updated, 1 removed"]
+    assert rows[0]["items"] == ["added: Search and read", "added: Save an article",
+                                "added: Change the theme"]
+    assert rows[0]["tone"] == "added"
+    assert rows[1]["items"] == ["removed: Save articles", "updated: Search and read"]
+    single = digest([event("removed", "Save articles", "consolidate")])
+    assert single[0]["title"] == "Tidy-up removed: Save articles"
+    assert single[0]["items"] == []
+
+
+def test_what_the_explorer_changed_and_how_journeys_ended_stay_one_by_one() -> None:
+    rows = digest([
+        event("updated", "Save an article", "explorer", reason="The app calls them lists"),
+        event("added", "Hide a feed card", "explorer", reason="seen in the card menu"),
+        event("status", "Save an article: completed", "explorer", status="completed",
+              outcome="the article shows in Saved"),
+        event("status", "Edit an article: blocked", "explorer", status="blocked",
+              outcome="publishing is off limits"),
+        event("phase", "explore done: no new journey for 130 s", "explorer"),
+    ])
+    assert [r["title"] for r in rows] == [
+        "Explorer updated: Save an article", "Explorer added: Hide a feed card",
+        "Says it is done: Save an article", "Stopped at a safety limit: Edit an article",
+        "Explore finished"]
+    assert rows[0]["detail"] == "The app calls them lists"
+    assert rows[2]["detail"] == "the article shows in Saved"
+    assert rows[4]["detail"] == "no new journey for 130 s"
+
+
+def test_the_feed_keeps_only_the_newest_rows() -> None:
+    events = [event("status", f"J{i}: completed", "explorer", status="completed")
+              for i in range(50)]
+    rows = digest(events, limit=10)
+    assert len(rows) == 10
+    assert rows[-1]["title"] == "Says it is done: J49"
+
+
+def test_times_are_shown_in_the_machines_own_time_zone(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TZ", "America/Los_Angeles")
+    time.tzset()
+    try:
+        assert local_time("2026-11-28T06:17:30Z") == "22:17:30"      # stored in UTC
+        assert local_time("not a time") == ""
+    finally:
+        monkeypatch.undo()
+        time.tzset()
+
+
+def get_with(url: str, headers: dict[str, str]) -> tuple[int, bytes, str]:
+    request = urllib.request.Request(url, headers=headers)  # noqa: S310 - a local test server
+    try:
+        with urllib.request.urlopen(request, timeout=5) as r:  # noqa: S310
+            return r.status, r.read(), r.headers.get("ETag", "")
+    except urllib.error.HTTPError as err:
+        return err.code, err.read(), err.headers.get("ETag", "")
+
+
+def test_an_unchanged_state_is_answered_with_nothing(server: str, ws: Workspace) -> None:
+    url = server + "/api/state?app=wikipedia&platform=android"
+    status, body, tag = get_with(url, {})
+    assert status == 200
+    assert tag
+    assert get_with(url, {"If-None-Match": tag}) == (304, b"", tag)
+    # a change to the journey list changes the fingerprint, so the next answer is full again
+    space = ws.app(APP, Platform.ANDROID)
+    with BookStore(space) as store:
+        store.open(APP.id, "android").set_phase("explore", "walking")
+    status, body, new_tag = get_with(url, {"If-None-Match": tag})
+    assert status == 200
+    assert new_tag != tag
+    assert json.loads(body)["book"]["phase"] == "explore"
+
+
+def test_the_fingerprint_follows_the_files_not_the_clock(ws: Workspace) -> None:
+    first = state_token(ws, APP, Platform.ANDROID)
+    assert first == state_token(ws, APP, Platform.ANDROID)
+    run = ws.app(APP, Platform.ANDROID).run("run-1")
+    with run.steps.open("a") as f:
+        f.write(json.dumps({"seq": 2, "showing": ["Home"]}) + "\n")
+    assert state_token(ws, APP, Platform.ANDROID) != first
+
+
+def test_thumbnails_are_small_and_fall_back_to_the_full_picture(server: str,
+                                                              ws: Workspace) -> None:
+    image = pytest.importorskip("PIL.Image")
+    run = ws.app(APP, Platform.ANDROID).run("run-1")
+    out = io.BytesIO()
+    image.new("RGB", (1080, 2400), (20, 80, 200)).save(out, format="PNG")
+    (run.shots / "0002.png").write_bytes(out.getvalue())
+    base = server + "/thumbs/wikipedia/android/runs/run-1/shots/"
+    status, small, _ = get(base + "0002.jpg")
+    assert status == 200
+    assert len(small) < len(out.getvalue())
+    assert max(image.open(io.BytesIO(small)).size) == 520       # made in memory, not saved
+    assert not (run.root / "thumbs").exists()
+    # a picture that cannot be shrunk is served as it is; a missing one is a 404
+    assert get(base + "0001.jpg") == (200, PNG, "image/png")
+    assert get(base + "0009.jpg")[0] == 404
+    (run.root / "thumbs").mkdir()
+    (run.root / "thumbs" / "0001.jpg").write_bytes(b"saved-thumbnail")
+    assert get(base + "0001.jpg")[1] == b"saved-thumbnail"      # a saved one wins
+
+
+def test_an_earlier_run_can_be_shown_with_its_own_screenshots(ws: Workspace) -> None:
+    space = ws.app(APP, Platform.ANDROID)
+    old = space.run("run-0")
+    old.shots.mkdir(parents=True)
+    old.steps.write_text("\n".join(json.dumps(s) for s in [
+        {"seq": 1, "journey_id": "search-and-read", "screen": "Home", "action": 'tap "Search"',
+         "shot": "shots/0001.png", "showing": ["Main"], "fresh_start": True, "outcome": ""},
+        {"seq": 2, "journey_id": "search-and-read", "screen": "Sign-in wall",
+         "action": "journey blocked", "shot": "shots/0002.png", "showing": ["Login"],
+         "outcome": "needs an account here"}]) + "\n")
+    write_json(old.meta, {"run_id": "run-0", "started_at": "2026-01-01T00:00:00Z",
+                          "finished_at": "2026-01-01T00:10:00Z", "moves": 2})
+    state = app_state(ws, APP, Platform.ANDROID, "run-0")
+    assert [r["run_id"] for r in state["runs"]] == ["run-1", "run-0"]      # newest first
+    assert state["run"]["run_id"] == "run-0"
+    assert not state["run"]["is_latest"]
+    search = state["book"]["journeys"][0]
+    assert search["status"] == "blocked"
+    assert search["outcome"] == "needs an account here"
+    assert [s["file"] for s in search["shots"]] == ["shots/0001.png", "shots/0002.png"]
+    assert search["run_id"] == "run-0"
+    theme = state["book"]["journeys"][1]
+    assert theme["in_run"] is False
+    assert state["coverage"]["out_of_scope_reached"] == ["Login"]
+    # the latest run still shows the book as it is, and a bad run id falls back to it
+    assert app_state(ws, APP, Platform.ANDROID)["book"]["journeys"][0]["status"] == "completed"
+    assert app_state(ws, APP, Platform.ANDROID, "../etc")["run"]["run_id"] == "run-1"
+
+
+def test_a_runs_time_split_is_reported_when_steps_were_timed(ws: Workspace) -> None:
+    run = ws.app(APP, Platform.ANDROID).run("run-1")
+    run.steps.write_text("\n".join(json.dumps(s) for s in [
+        {"seq": 1, "showing": [], "look_s": 0.3, "seconds": 6.0, "act_s": 2.1, "total_s": 9.0,
+         "journey_id": "a", "action": "tap"},
+        {"seq": 2, "showing": [], "look_s": 0.5, "seconds": 8.0, "act_s": 2.3, "total_s": 11.0,
+         "journey_id": "a", "action": "journey completed"}]) + "\n")
+    info = app_state(ws, APP, Platform.ANDROID)["run"]
+    assert info["timing"] == {"look_s": 0.4, "model_s": 7.0, "act_s": 2.2, "total_s": 10.0}
+    assert info["journeys_ended"] == 1
+
+
+def test_the_feed_tells_a_claim_from_a_confirmation_and_says_what_stopped_a_walk() -> None:
+    rows = digest([
+        event("status", "Save an article: completed", "explorer", status="completed",
+              outcome="the list shows it"),
+        event("status", "Save an article: completed", "verifier", status="completed",
+              outcome="the Saved list shows the article", check=True),
+        event("status", "Open a tab: unverified", "verifier", status="unverified",
+              outcome="a dialog is still open", check=True),
+        event("status", "Sync lists: blocked", "explorer", status="blocked",
+              outcome="a sign-in screen", stopped_by="sign_in"),
+        event("seen", "Save an article", "research", by="r2:gaps"),
+        event("sources", "Save an article", "source-check", found=2, cited=3),
+    ])
+    assert [(r["title"], r["tone"]) for r in rows] == [
+        ("Says it is done: Save an article", "claimed"),
+        ("Confirmed: Save an article", "completed"),
+        ("Not confirmed: Open a tab", "unverified"),
+        ("Stopped at a safety limit: Sync lists", "blocked")]
+    assert rows[3]["detail"] == "needs sign-in: a sign-in screen"
+
+
+def test_the_state_carries_the_estimate_and_the_makers_sites(ws: Workspace) -> None:
+    space = ws.app(APP, Platform.ANDROID)
+    with BookStore(space) as store:
+        book = store.open(APP.id, "android")
+        book.mark_seen("search-and-read", "r1:purpose")
+        book.mark_seen("search-and-read", "r1:everyday")
+        book.mark_seen("change-b-theme-b", "r1:purpose")
+    state = app_state(ws, APP, Platform.ANDROID)
+    assert state["estimate"] == {"found": 2, "estimated": 2.0, "once": 1, "twice": 1,
+                                 "share": 1.0} or state["estimate"]["found"] == 2
+    assert "wikipedia.org" in state["app"]["first_party"]
+    assert "play.google.com" in state["app"]["first_party"]

@@ -1,0 +1,156 @@
+"""Stand-ins for the outside world: a scripted model, a clock you move by hand, and a phone
+that is a small state machine. Tests use these instead of mocks, so they read like the
+real thing."""
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from journey.device.port import Element, Observation
+from journey.errors import LLMError
+from journey.llm import Reply, Request
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"\0" * 16
+
+
+class FakeClock:
+    """Monotonic seconds and wall time that only move when told to."""
+
+    def __init__(self) -> None:
+        self.t = 0.0
+
+    def __call__(self) -> float:
+        return self.t
+
+    def advance(self, seconds: float) -> None:
+        self.t += seconds
+
+    def now(self) -> datetime:
+        return datetime(2026, 1, 1, tzinfo=UTC) + timedelta(seconds=self.t)
+
+
+class FakeLLM:
+    """Answers from a function of the request, and remembers every request."""
+
+    def __init__(self, answer: Callable[[Request], dict[str, Any] | Exception],
+                 clock: FakeClock | None = None, seconds: float = 0.0) -> None:
+        self._answer = answer
+        self._clock = clock
+        self._seconds = seconds
+        self.requests: list[Request] = []
+
+    def ask(self, request: Request) -> Reply:
+        self.requests.append(request)
+        if self._clock is not None:
+            self._clock.advance(self._seconds)
+        answer = self._answer(request)
+        if isinstance(answer, Exception):
+            raise answer
+        return Reply(data=answer, model="fake", seconds=self._seconds)
+
+
+def failing(message: str = "boom") -> LLMError:
+    return LLMError(message)
+
+
+def el(index: int, label: str, *, cls: str = "android.widget.Button", clickable: bool = True,
+       bounds: tuple[int, int, int, int] | None = None, package: str = "com.example",
+       **more: Any) -> Element:
+    top = 300 + index * 120
+    return Element(index=index, cls=cls, text=label, package=package, clickable=clickable,
+                   bounds=bounds or (100, top, 980, top + 100), **more)
+
+
+@dataclass
+class FakeScreen:
+    name: str
+    elements: list[Element]
+    showing: tuple[str, ...] = ()
+    # label tapped -> name of the next screen
+    taps: dict[str, str] = field(default_factory=dict)
+    foreground: str = "com.example"
+
+
+class FakePhone:
+    """A phone whose app is a handful of screens linked by taps."""
+
+    serial = "emulator-test"
+
+    def __init__(self, screens: list[FakeScreen], start: str, package: str = "com.example") -> None:
+        self.screens = {s.name: s for s in screens}
+        self.start = start
+        self.package = package
+        self.current = start
+        self.history: list[str] = [start]
+        self.inputs: list[str] = []
+        self.typed: list[str] = []
+        self.keyboard = False
+        self.looks_with_picture = 0
+
+    # ---- Device -------------------------------------------------------------------
+    def observe(self, screenshot: bool = True) -> Observation:
+        self.looks_with_picture += screenshot
+        screen = self.screens[self.current]
+        return Observation(png=PNG if screenshot else b"", elements=tuple(screen.elements),
+                           foreground=screen.foreground, size=(1080, 2400),
+                           keyboard=self.keyboard)
+
+    def tap(self, x: int, y: int) -> None:
+        self.inputs.append(f"tap {x},{y}")
+        screen = self.screens[self.current]
+        hits = [e for e in screen.elements if e.contains(x, y)]
+        if hits:
+            target = min(hits, key=lambda e: e.area)
+            self._go(screen.taps.get(target.label, self.current))
+
+    def long_press(self, x: int, y: int) -> None:
+        self.inputs.append(f"long_press {x},{y}")
+
+    def swipe(self, x1: int, y1: int, x2: int, y2: int, ms: int = 400) -> None:
+        self.inputs.append(f"swipe {x1},{y1}->{x2},{y2}")
+
+    def type_text(self, text: str) -> None:
+        self.inputs.append(f"type {text}")
+        self.typed.append(text)
+
+    def press_back(self) -> None:
+        self.inputs.append("back")
+        if self.keyboard:
+            self.keyboard = False
+        elif len(self.history) > 1:
+            self.history.pop()
+            self.current = self.history[-1]
+
+    def press_enter(self) -> None:
+        self.inputs.append("enter")
+
+    def hide_keyboard(self) -> bool:
+        was, self.keyboard = self.keyboard, False
+        return was
+
+    def launch(self, package: str) -> None:
+        self.inputs.append("launch")
+        self.current, self.history = self.start, [self.start]
+
+    def stop(self, package: str) -> None:
+        self.inputs.append("stop")
+
+    def foreground(self) -> str:
+        return self.screens[self.current].foreground
+
+    def showing(self, package: str) -> str:
+        names = self.screens[self.current].showing
+        if not names:
+            return ""
+        lines = [f"  ACTIVITY {package}/.{names[0]} abc pid=1"]
+        for name in names[1:]:
+            lines += [f"      {name}{{abc123}} (id)", "        mState=7 mHidden=false",
+                      "        mView=android.widget.FrameLayout{abc V.E...}"]
+        return "\n".join(lines)
+
+    # ---- helpers ------------------------------------------------------------------
+    def _go(self, name: str) -> None:
+        if name != self.current:
+            self.current = name
+            self.history.append(name)

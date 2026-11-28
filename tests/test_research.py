@@ -1,0 +1,193 @@
+"""Stage 1: research rounds, live updates, tidy-up and the stop rule."""
+
+import json
+from pathlib import Path
+from typing import Any
+
+from fakes import FakeClock, FakeLLM, failing
+from journey.book import Book, BookStore, JourneyOp, Origin, Status, read_events
+from journey.catalog import Platform, find_app
+from journey.errors import PlanLimitError
+from journey.llm import Request
+from journey.research import Researcher, prompts
+from journey.research.lenses import FIRST_ROUND
+from journey.stopping import QuietWindow
+from journey.workspace import AppSpace
+
+APP = find_app("wikipedia")
+
+
+def add(name: str, **more: Any) -> dict[str, Any]:
+    return {"op": "add", "id": "", "name": name, "goal": f"wants to {name.lower()}",
+            "steps": ["open the app", "do it"], "importance": 0.5, "needs_account": False,
+            "reason": "help page", "sources": ["https://example.org/help"], **more}
+
+
+def researcher(tmp_path: Path, llm: FakeLLM, clock: FakeClock, parallel: int = 2) -> Researcher:
+    space = AppSpace(tmp_path)
+    book = BookStore(space, clock=clock.now).open(APP.id, "android")
+    return Researcher(llm, book, space, QuietWindow(120, clock), parallel=parallel)
+
+
+def lens_of(request: Request) -> str:
+    return next((lens.key for lens in FIRST_ROUND if lens.brief in request.prompt), "later")
+
+
+def test_it_researches_in_rounds_until_nothing_new_turns_up(tmp_path: Path) -> None:
+    clock = FakeClock()
+    first = {"purpose": [add("Search and read", importance=0.9)],
+             "everyday": [add("Save an article"), add("Search and read")]}
+
+    def answer(request: Request) -> dict[str, Any]:
+        if not request.web:                              # the tidy-up call
+            return {"summary": "tidy", "ops": []}
+        return {"summary": "found", "ops": first.pop(lens_of(request), [])}
+
+    llm = FakeLLM(answer, clock, seconds=150)
+    result = researcher(tmp_path, llm, clock).run(APP, Platform.ANDROID)
+
+    assert result.journeys == 2                          # the duplicate was merged
+    assert result.rounds == 2                            # round 2 found nothing: stop
+    assert "no new journey" in result.stopped
+    web = [r for r in llm.requests if r.web]
+    assert all(r.blocked_domains == prompts.BLOCKED_DOMAINS for r in web)
+    assert "Target platform: Android" in web[0].prompt
+    raw = sorted(p.name for p in (tmp_path / "research").iterdir())
+    assert raw[0].startswith("round-01-")                # every reply is kept for audit
+
+
+def test_journeys_show_up_live_while_research_is_still_going(tmp_path: Path) -> None:
+    clock = FakeClock()
+    seen_by_later_probes: list[int] = []
+
+    def answer(request: Request) -> dict[str, Any]:
+        if not request.web:
+            return {"summary": "", "ops": []}
+        saved = json.loads((tmp_path / "book.json").read_text()) \
+            if (tmp_path / "book.json").exists() else {"journeys": []}
+        seen_by_later_probes.append(len(saved["journeys"]))
+        return {"summary": "", "ops": [add(f"Journey {len(llm.requests)}")]}
+
+    llm = FakeLLM(answer, clock, seconds=10)
+    researcher(tmp_path, llm, clock, parallel=1).run(APP, Platform.ANDROID)
+    # each probe saw on disk what the probes before it had added
+    assert seen_by_later_probes[:3] == [0, 1, 2]
+    kinds = [e["kind"] for e in read_events(AppSpace(tmp_path), 500)]
+    assert "added" in kinds
+    assert "phase" in kinds
+
+
+def test_tidy_up_may_merge_but_never_add(tmp_path: Path) -> None:
+    clock = FakeClock()
+
+    def answer(request: Request) -> dict[str, Any]:
+        if request.web:
+            fresh = lens_of(request) == "purpose"
+            return {"summary": "", "ops": [add("Find an article"), add("Search for an article")]
+                    if fresh else []}
+        return {"summary": "", "ops": [
+            {**add("Invented journey")},
+            {"op": "remove", "id": "find-an-article", "name": "", "goal": "", "steps": [],
+             "importance": 0, "needs_account": False,
+             "reason": "duplicate of search-for-an-article", "sources": []}]}
+
+    llm = FakeLLM(answer, clock, seconds=150)
+    r = researcher(tmp_path, llm, clock)
+    r.run(APP, Platform.ANDROID)
+    saved = json.loads((tmp_path / "book.json").read_text())
+    live = [j["name"] for j in saved["journeys"] if j["status"] != "removed"]
+    assert live == ["Search for an article"]
+
+
+def test_a_failed_probe_does_not_sink_the_round(tmp_path: Path) -> None:
+    clock = FakeClock()
+
+    def answer(request: Request) -> dict[str, Any] | Exception:
+        if not request.web:
+            return {"summary": "", "ops": []}
+        if lens_of(request) == "purpose":
+            return failing("the web tool timed out")
+        return {"summary": "", "ops": [add("Save an article")] if lens_of(request) == "everyday"
+                else []}
+
+    llm = FakeLLM(answer, clock, seconds=150)
+    result = researcher(tmp_path, llm, clock).run(APP, Platform.ANDROID)
+    assert result.journeys == 1
+
+
+def test_a_plan_limit_pauses_research_and_says_so(tmp_path: Path) -> None:
+    clock = FakeClock()
+    llm = FakeLLM(lambda request: PlanLimitError("usage limit reached"), clock)
+    result = researcher(tmp_path, llm, clock).run(APP, Platform.ANDROID)
+    assert result.stopped.startswith("paused")
+    assert result.journeys == 0
+
+
+def test_a_round_with_no_answer_at_all_is_tried_again_not_taken_as_quiet(tmp_path: Path) -> None:
+    clock = FakeClock()
+    calls = {"web": 0}
+
+    def answer(request: Request) -> dict[str, Any] | Exception:
+        if not request.web:
+            return {"summary": "", "ops": []}
+        calls["web"] += 1
+        if calls["web"] <= 2:                       # the whole first round fails
+            return failing("network down")
+        return {"summary": "", "ops": [add("Search and read")] if calls["web"] == 3 else []}
+
+    llm = FakeLLM(answer, clock, seconds=200)
+    result = researcher(tmp_path, llm, clock, parallel=1).run(APP, Platform.ANDROID)
+    assert result.journeys == 1                     # it did not stop after the dead round
+    assert "no new journey" in result.stopped
+    lenses = [lens_of(r) for r in llm.requests if r.web]
+    assert lenses[:3] == ["purpose", "purpose", "purpose"]   # the same lens, tried again
+
+
+def test_research_gives_up_when_the_model_never_answers(tmp_path: Path) -> None:
+    clock = FakeClock()
+    llm = FakeLLM(lambda request: failing("network down"), clock, seconds=10)
+    result = researcher(tmp_path, llm, clock).run(APP, Platform.ANDROID)
+    assert result.stopped == "no answer from the model in 2 rounds in a row"
+
+
+def test_removed_journeys_are_listed_so_a_probe_does_not_add_them_back(tmp_path: Path) -> None:
+    clock = FakeClock()
+    removal = {"op": "remove", "id": "play-a-game", "name": "", "goal": "", "steps": [],
+               "importance": 0, "needs_account": False, "reason": "not offered on Android",
+               "sources": []}
+    state = {"round": 0}
+
+    def answer(request: Request) -> dict[str, Any]:
+        if not request.web:
+            return {"summary": "", "ops": [removal]}
+        state["round"] += 1
+        return {"summary": "", "ops": [add("Play a game")]}     # every probe keeps adding it
+
+    llm = FakeLLM(answer, clock, seconds=150)
+    result = researcher(tmp_path, llm, clock, parallel=1).run(APP, Platform.ANDROID)
+    assert result.rounds == 2                       # the re-add is not "new": research stops
+    later = [r for r in llm.requests if r.web][1].prompt
+    assert "do not add these" in later
+    assert "Play a game: not offered on Android" in later
+
+
+def test_what_a_walk_saw_in_the_app_is_given_to_research_as_fact(tmp_path: Path) -> None:
+    book = Book("demo", "android", clock=FakeClock().now)
+    for name in ("Change the theme", "Search and read", "Play a game"):
+        op = JourneyOp.parse({"op": "add", "name": name})
+        assert op is not None
+        book.apply(op, "research", Origin.RESEARCH)
+    fix = JourneyOp.parse({"op": "update", "id": "change-the-theme", "steps": ["Tap 'Theme'"],
+                           "reason": "the app calls it 'Theme', under the Aa button"})
+    assert fix is not None
+    book.apply(fix, "explorer", Origin.EXPLORER)
+    book.set_status("search-and-read", Status.COMPLETED, "article shown", "explorer")
+
+    prompt = prompts.probe_prompt(APP, Platform.ANDROID, "help pages", book.journeys)
+
+    assert "checked in the app: the app calls it 'Theme', under the Aa button" in prompt
+    assert "checked in the app: walked to its result" in prompt
+    assert prompt.count("checked in the app") == 2            # not the one nobody walked
+    assert "outranks any web page" in prompts.SYSTEM
+    assert "needs_first" in prompts.SYSTEM
+    assert "signed-out" in prompts.SYSTEM

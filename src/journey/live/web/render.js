@@ -1,0 +1,191 @@
+// HTML for each part of the page, as strings built from the state. Pure: no DOM, no clock
+// except the `now` passed in. Everything that came from a model or a web page goes through
+// `esc`, so a journey name can never become markup.
+import { esc, pct, span, localTime, webAddress, plural } from "./format.js";
+import { STATUS, STOPPED, FILTERS, counts, visible, grouped, summaryLine, evidence, timing, shotUrl, journeysOf } from "./model.js";
+
+const CHECK_MARK = {found: "quote found", not_found: "quote not on the page",
+                    unreachable: "page could not be read"};
+
+export function statusPill(status) {
+  const s = STATUS[status] || {icon: "·", label: status, tone: "idle"};
+  return `<span class="status tone-${s.tone}"><span aria-hidden="true">${s.icon}</span>${esc(s.label)}</span>`;
+}
+
+// The headline: how far the walk is, in one number, with the split underneath.
+export function headline(state) {
+  const js = journeysOf(state);
+  if (!state.book) return `<div class="n">No journeys yet</div><div class="l">Run research for ${esc(state.app.name)} to list its user journeys.</div>`;
+  const c = counts(js);
+  const share = n => (c.inScope ? (100 * n / c.inScope).toFixed(1) : 0);
+  return `<div class="n">${c.walked} <small>of ${c.inScope} journeys walked</small></div>` +
+    `<div class="bar" role="img" aria-label="${c.completed} completed, ${c.look} worth a look, ${c.absent} not in the app, ${c.todo} to walk">` +
+    `<i class="done" style="width:${share(c.completed)}%"></i><i class="look" style="width:${share(c.look)}%"></i>` +
+    `<i class="absent" style="width:${share(c.absent)}%"></i></div>` +
+    `<div class="legend"><span><b>${c.completed}</b> completed</span><span><b>${c.look}</b> worth a look</span>` +
+    `<span><b>${c.absent}</b> not in the app</span><span><b>${c.todo}</b> to walk</span>` +
+    `<span><b>${c.locked}</b> need sign-in</span><span><b>${c.found}</b> found in the app</span></div>`;
+}
+
+// The supporting numbers, as a quiet list beside the headline.
+export function metrics(state, now) {
+  const rows = [];
+  const src = state.source, cov = state.coverage, run = state.run, est = state.estimate;
+  if (src) {
+    const see = cov ? ` <button type="button" class="link" data-open="coverage">see which</button>` : "";
+    rows.push(["Screens covered", cov ? `<b>${pct(cov.screen_share)}</b> <small>${cov.screens_reached} of ${src.screens_in_scope} in scope</small>${see}` : `<small>not walked yet · ${src.screens_in_scope} in scope</small>`]);
+    rows.push(["Paths covered", cov ? `<b>${pct(cov.path_share)}</b> <small>${cov.paths_covered} of ${src.paths_in_scope} in scope</small>` : `<small>not walked yet · ${src.paths_in_scope} in scope</small>`]);
+  } else {
+    rows.push(["Coverage", `<small>source not analysed: run <code>journey analyze</code></small>`]);
+  }
+  if (est) rows.push(["Journeys found", `<b>${est.found} of about ${Math.round(est.estimated)}</b> <small>estimated · ${est.once} found by one search only</small>`]);
+  if (run) {
+    rows.push(["Moves", `<b>${esc(run.moves)}</b> <small>${esc(run.refused)} refused by the guard` +
+      (run.missed ? ` · ${esc(run.missed)} did not work` : "") + `</small>`]);
+    const t = timing(state, now);
+    if (t) {
+      const bits = [];
+      if (t.perMoveMs) bits.push(`${Math.round(t.perMoveMs / 1000)} s per move`);
+      if (t.split) bits.push(`look ${t.split.look_s} · model ${t.split.model_s} · act ${t.split.act_s}`);
+      if (t.leftMs) bits.push(`about ${span(t.leftMs)} left`);
+      else if (run.stopped) bits.push(esc(run.stopped));
+      rows.push([t.finished ? "Run time" : "Running for", `<b id="elapsed">${span(t.elapsedMs)}</b> <small>${bits.join(" · ")}</small>`]);
+    }
+  }
+  const lessons = state.lessons;
+  if (lessons && lessons.to_review) {
+    rows.push(["Lessons", `<b>${esc(lessons.to_review)}</b> <small>to review: suggested changes to journey itself · run <code>journey lessons</code></small>` +
+      `<details><summary>show them</summary><ul>${lessons.titles.map(t => `<li>${esc(t)}</li>`).join("")}</ul></details>`]);
+  }
+  return rows.map(([name, value]) => `<dt>${esc(name)}</dt><dd>${value}</dd>`).join("");
+}
+
+export function filterBar(journeys, active) {
+  return FILTERS.map(f => {
+    const n = journeys.filter(f.keep).length;
+    return `<button type="button" class="filter" role="tab" data-filter="${f.key}" aria-selected="${f.key === active}">${esc(f.label)} ${n}</button>`;
+  }).join("");
+}
+
+function evidenceChips(state, j) {
+  const seen = (j.seen_by || []).length;
+  let html = seen ? `<span class="chip">found by ${plural(seen, "search", "searches")}</span>` : "";
+  const e = evidence(j, state.app.first_party);
+  if (e) html += `<span class="chip tone-${e.weak ? "warn" : "ok"}">${e.found} of ${plural(e.cited, "source")} confirmed${e.why ? " · " + e.why : ""}</span>`;
+  return html;
+}
+
+function sources(j) {
+  return (j.evidence || []).map(e => {
+    const url = webAddress(e.source);
+    if (!url) return "";
+    return `<div><a href="${esc(url.href)}" target="_blank" rel="noopener noreferrer">${esc(url.hostname)}</a>` +
+      (e.checked ? ` · ${esc(CHECK_MARK[e.checked] || e.checked)}` : "") +
+      (e.page_date ? ` · ${esc(e.page_date)}` : "") + (e.platform ? ` · ${esc(e.platform)}` : "") +
+      (e.quote ? `<br><q>${esc(e.quote)}</q>` : "") + `</div>`;
+  }).join("");
+}
+
+function strip(state, j, embedded) {
+  return (j.shots || []).map((s, i) =>
+    `<button type="button" class="shot" data-journey="${esc(j.id)}" data-index="${i}" aria-label="Screenshot ${s.seq}: ${esc(s.screen)}">` +
+    `<img loading="lazy" src="${esc(shotUrl(state, j, s, true, embedded))}" alt="">` +
+    `<div class="cap"><b>${s.seq}. ${esc(s.screen)}</b><br>${esc(s.action)}</div></button>`).join("");
+}
+
+// One journey. Closed, it is a single line; open, it shows everything known about it.
+export function journeyRow(state, j, open, embedded) {
+  const shots = (j.shots || []).length;
+  const absent = state.run && !state.run.is_latest && j.in_run === false;
+  const head = `<button type="button" data-toggle="${esc(j.id)}" aria-expanded="${open}">` +
+    statusPill(j.status) +
+    `<span class="name">${esc(j.name)}</span>` +
+    `<span class="side">${shots ? plural(shots, "screen") : ""}` +
+    `<span class="weight" title="importance ${Number(j.importance).toFixed(2)}"><i style="width:${pct(j.importance)}"></i></span>` +
+    `<span class="caret" aria-hidden="true">›</span></span>` +
+    `<span class="line">${esc(summaryLine(j))}</span></button>`;
+  if (!open) return `<article class="journey ${esc(j.status)}${absent ? " absent" : ""}" data-id="${esc(j.id)}">${head}</article>`;
+  const steps = (j.steps || []).map(s => `<li>${esc(s)}</li>`).join("");
+  const links = sources(j), pictures = strip(state, j, embedded);
+  const body = `<div class="body"><p class="goal">${esc(j.goal)}</p>` +
+    `<div class="chips"><span class="chip">${j.origin === "explorer" ? "found in the app" : "from research"}</span>` +
+    (j.corrected ? `<span class="chip tone-info">changed by the walk</span>` : "") +
+    (j.stopped_by ? `<span class="chip">stopped: ${esc(STOPPED[j.stopped_by] || j.stopped_by)}</span>` : "") +
+    evidenceChips(state, j) + `</div>` +
+    (j.outcome ? `<p>${esc(j.outcome)}</p>` : "") +
+    (j.check ? `<p><b>Second look:</b> ${esc(j.check)}</p>` : "") +
+    (j.app_note ? `<p><b>What the app showed:</b> ${esc(j.app_note)}</p>` : "") +
+    (pictures ? `<div class="strip">${pictures}</div>` : "") +
+    (j.needs_first ? `<p><b>Needed first:</b> ${esc(j.needs_first)}</p>` : "") +
+    `<h3>Expected steps</h3><ol>${steps}</ol>` +
+    (j.done_when ? `<p><b>Done when:</b> ${esc(j.done_when)}</p>` : "") +
+    (links ? `<h3>Sources</h3><div class="src">${links}</div>` : "") + `</div>`;
+  return `<article class="journey open ${esc(j.status)}${absent ? " absent" : ""}" data-id="${esc(j.id)}">${head}${body}</article>`;
+}
+
+// The whole list: grouped by what to do about each journey, after filter and search.
+// ui = {filter, query, open: Set of journey ids, closed: Set of section keys}
+export function journeyList(state, ui, embedded) {
+  const all = journeysOf(state);
+  if (!all.length) return `<div class="empty">No journeys yet.</div>`;
+  const shown = visible(all, ui.filter, ui.query);
+  if (!shown.length) return `<div class="empty">No journey matches.</div>`;
+  return grouped(shown).map(section => {
+    const closed = ui.closed.has(section.key);
+    const rows = closed ? "" : section.items.map(j =>
+      journeyRow(state, j, ui.open.has(j.id) || j.status === "walking", embedded)).join("");
+    return `<div class="group"><button type="button" data-section="${section.key}" aria-expanded="${!closed}">` +
+      `<h2>${esc(section.title)}</h2><span class="count">${section.items.length}</span></button></div>${rows}`;
+  }).join("");
+}
+
+export function feed(state, everyEvent, openGroups) {
+  const time = at => `<time title="${esc(at)}">${esc(localTime(at))}</time>`;
+  let html;
+  if (everyEvent) {
+    html = (state.events || []).slice().reverse().map(e =>
+      `<div class="ev">${time(e.at)}<span class="k">${esc(e.kind)}</span> ${esc(e.summary)} · ${esc(e.actor)}</div>`).join("");
+  } else {
+    html = (state.feed || []).slice().reverse().map(row => {
+      const key = row.at + row.title;
+      const items = (row.items || []).length
+        ? `<details data-key="${esc(key)}"${openGroups.has(key) ? " open" : ""}><summary>show them</summary>` +
+          `<ul>${row.items.map(i => `<li>${esc(i)}</li>`).join("")}</ul></details>` : "";
+      return `<div class="ev">${time(row.at)}<span class="k">${esc(row.title)}</span>` +
+        (row.detail ? `<div class="why">${esc(row.detail)}</div>` : "") + items + `</div>`;
+    }).join("");
+  }
+  return html || `<div class="empty">Nothing yet.</div>`;
+}
+
+export function coverageSheet(c) {
+  const list = (title, items, empty) => `<div><h2>${esc(title)} (${items.length})</h2>` +
+    (items.length ? `<ul>${items.map(i => `<li>${esc(i)}</li>`).join("")}</ul>`
+                  : `<p class="note">${esc(empty)}</p>`) + `</div>`;
+  return `<p class="note">${esc(c.screens_reached)} of ${esc(c.screens_in_scope)} in-scope screens reached ` +
+    `(${pct(c.screen_share)}) · ${esc(c.paths_covered)} of ${esc(c.paths_in_scope)} paths taken (${pct(c.path_share)})</p>` +
+    `<div class="cols">` +
+    list("Screens reached", c.reached, "none yet") +
+    list("Screens not reached", c.missed, "every in-scope screen was reached") +
+    list("Paths taken", c.covered_paths, "none yet") +
+    list("Reached, but out of scope", c.out_of_scope_reached, "none") +
+    list("Reached, not in the source map", c.unknown_reached, "none") + `</div>`;
+}
+
+export function runOptions(state) {
+  const runs = state.runs || [], picked = state.run ? state.run.run_id : "";
+  return runs.map((r, i) => {
+    const when = r.started_at ? new Date(r.started_at).toLocaleString([], {month: "short",
+      day: "numeric", hour: "2-digit", minute: "2-digit"}) : r.run_id;
+    return `<option value="${esc(r.run_id)}"${r.run_id === picked ? " selected" : ""}>` +
+      `${i === 0 ? "Latest run" : "Run"} · ${esc(when)} · ${esc(r.moves)} moves</option>`;
+  }).join("") || `<option value="">no runs yet</option>`;
+}
+
+export function freshnessText(f) {
+  const at = f.changed ? ` · last change ${localTime(new Date(f.changed).toISOString())}` : "";
+  if (f.kind === "report") return "report" + at;
+  if (f.kind === "down") return `dashboard server not reachable (last answer ${span(f.since)} ago)`;
+  if (f.kind === "idle") return "nothing running" + at;
+  return `live · checked ${span(f.since)} ago` + at + (f.quiet ? ` · no change for ${span(f.quiet)}` : "");
+}

@@ -1,0 +1,204 @@
+"""Research that can be checked: quotes looked up on the cited page, sightings counted,
+and an estimate of how many journeys were missed."""
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from fakes import FakeClock, FakeLLM
+from journey.book import Book, BookStore, Checked, JourneyOp, Origin
+from journey.catalog import Platform, find_app
+from journey.llm import Request
+from journey.research import Researcher
+from journey.research.estimate import chao1
+from journey.research.lenses import FIRST_ROUND
+from journey.research.sources import (
+    SourceChecker,
+    fetch_public_page,
+    is_public_host,
+    page_text,
+    quote_on_page,
+)
+from journey.stopping import QuietWindow
+from journey.workspace import AppSpace
+
+APP = find_app("wikipedia")
+PAGE = """<html><head><style>p { color: red }</style><script>var x = "Save articles";</script>
+</head><body><h1>Reading lists</h1><p>Tap the bookmark icon to save an article to a
+reading&nbsp;list. Saved articles are <b>available offline</b>, even without a connection.</p>
+</body></html>"""
+
+
+def source(url: str, quote: str = "") -> dict[str, str]:
+    return {"url": url, "quote": quote, "page_date": "2026-05-01", "platform": "android"}
+
+
+def add(name: str, sources: list[Any] | None = None, **more: Any) -> dict[str, Any]:
+    return {"op": "add", "id": "", "name": name, "goal": "a goal", "steps": ["open", "do"],
+            "done_when": f"{name} is shown", "importance": 0.5, "needs_account": False,
+            "reason": "help page", "sources": sources or [], **more}
+
+
+def book_with(*ops: dict[str, Any]) -> Book:
+    book = Book("demo", "android", clock=FakeClock().now)
+    for raw in ops:
+        op = JourneyOp.parse(raw)
+        assert op is not None
+        book.apply(op, "research", Origin.RESEARCH)
+    return book
+
+
+# ---- quotes ---------------------------------------------------------------------------
+
+def test_a_quote_is_found_despite_markup_spacing_and_case() -> None:
+    text = page_text(PAGE)
+    assert "var x" not in text                              # scripts and styles are not text
+    assert quote_on_page("Tap the bookmark icon to save an article to a reading list", text)
+    assert quote_on_page("saved articles are AVAILABLE OFFLINE", text)
+    assert not quote_on_page("Tap the star icon to share an article with friends", text)
+    assert not quote_on_page("", text)
+
+
+def test_a_quote_the_page_reflowed_still_counts_but_a_paraphrase_does_not() -> None:
+    text = page_text(PAGE)
+    nearly = ("Tap the bookmark icon to save an article to a reading list. Saved articles "
+              "are available offline, even with no connection.")     # one word differs
+    assert quote_on_page(nearly, text)
+    paraphrase = "You can keep any article for later by bookmarking it and reading it offline"
+    assert not quote_on_page(paraphrase, text)
+
+
+def test_every_cited_page_is_opened_once_and_the_verdict_is_recorded(tmp_path: Path) -> None:
+    opened: list[str] = []
+    pages = {"https://help.example/lists": page_text(PAGE), "https://blog.example/post": "x"}
+
+    def fetch(url: str) -> str | None:
+        opened.append(url)
+        return pages.get(url)
+
+    book = book_with(
+        add("Save an article", [source("https://help.example/lists",
+                                       "Tap the bookmark icon to save an article"),
+                                source("https://blog.example/post", "saved for later reading"),
+                                source("https://gone.example/404", "anything")]),
+        add("Read offline", [source("https://help.example/lists",
+                                    "Saved articles are available offline")]))
+    checker = SourceChecker(fetch=fetch, cache_dir=tmp_path)
+    assert checker.check(book) == 3
+    saved = book.get("save-an-article")
+    assert saved is not None
+    assert [e.checked for e in saved.evidence] == [Checked.FOUND, Checked.NOT_FOUND,
+                                                  Checked.UNREACHABLE]
+    assert saved.sources_found == 1
+    assert len(opened) == 3
+    assert opened.count("https://help.example/lists") == 1      # two journeys, one fetch
+    assert checker.check(book) == 0                              # nothing left to check
+    assert len(list(tmp_path.glob("*.txt"))) == 2                # page text kept for audit
+
+
+def test_a_source_without_a_quote_is_not_counted_as_support() -> None:
+    book = book_with(add("Save an article", ["https://help.example/lists"]))
+    SourceChecker(fetch=lambda url: page_text(PAGE)).check(book)
+    saved = book.get("save-an-article")
+    assert saved is not None
+    assert saved.evidence[0].checked is Checked.NOT_FOUND
+
+
+@pytest.mark.parametrize("url", [
+    "file:///etc/passwd", "ftp://example.org/x", "http://localhost:8787/api/apps",
+    "http://127.0.0.1/", "http://10.0.0.5/admin", "http://[::1]/", "not a url",
+])
+def test_the_checker_never_opens_local_or_non_web_addresses(url: str) -> None:
+    assert fetch_public_page(url) is None
+
+
+def test_private_addresses_are_recognised() -> None:
+    assert not is_public_host("localhost")
+    assert not is_public_host("192.168.1.1")
+    assert not is_public_host("no-such-host.invalid")
+
+
+# ---- sightings and the estimate ---------------------------------------------------------
+
+def test_each_search_that_finds_a_journey_is_recorded_once() -> None:
+    book = Book("demo", "android", clock=FakeClock().now)
+    op = JourneyOp.parse(add("Save an article"))
+    assert op is not None
+    book.apply(op, "research", Origin.RESEARCH, "r1:purpose")
+    book.apply(op, "research", Origin.RESEARCH, "r1:everyday")      # found again: same journey
+    book.apply(op, "research", Origin.RESEARCH, "r1:everyday")
+    assert book.mark_seen("save-an-article", "r2:gaps")
+    assert not book.mark_seen("save-an-article", "r2:gaps")         # already recorded
+    assert not book.mark_seen("no-such-journey", "r2:gaps")
+    saved = book.get("save-an-article")
+    assert saved is not None
+    assert saved.seen_by == ("r1:purpose", "r1:everyday", "r2:gaps")
+    assert saved.done_when == "Save an article is shown"
+
+
+def test_merging_a_duplicate_keeps_its_sightings_and_sources() -> None:
+    book = Book("demo", "android", clock=FakeClock().now)
+    for name, sighting, url in (("Save an article", "r1:purpose", "https://a.example"),
+                                ("Bookmark an article", "r1:voice", "https://b.example")):
+        op = JourneyOp.parse(add(name, [source(url, "q")]))
+        assert op is not None
+        book.apply(op, "research", Origin.RESEARCH, sighting)
+    assert book.absorb("save-an-article", "bookmark-an-article")
+    kept = book.get("save-an-article")
+    assert kept is not None
+    assert kept.seen_by == ("r1:purpose", "r1:voice")
+    assert [e.source for e in kept.evidence] == ["https://a.example", "https://b.example"]
+    assert not book.absorb("save-an-article", "save-an-article")
+
+
+def test_the_estimate_rises_with_journeys_found_only_once() -> None:
+    everything_found_often = chao1([3, 4, 2, 5])
+    assert everything_found_often is not None
+    assert everything_found_often.estimated == 4                  # nothing suggests a miss
+    many_singletons = chao1([1, 1, 1, 1, 2, 2, 3])
+    assert many_singletons is not None
+    assert (many_singletons.once, many_singletons.twice) == (4, 2)
+    assert many_singletons.estimated == 7 + 4 * 4 / (2 * 2)       # 11: about 4 more to find
+    assert round(many_singletons.share, 2) == 0.64
+    assert chao1([1, 1, 1]).estimated == 3 + 3 * 2 / 2            # type: ignore[union-attr]
+    assert chao1([]) is None
+    assert chao1([0, 0]) is None                                  # older research: no record
+
+
+def test_research_records_sightings_checks_sources_and_reports_the_estimate(
+        tmp_path: Path) -> None:
+    clock = FakeClock()
+    space = AppSpace(tmp_path)
+    lens = {FIRST_ROUND[0].brief: "purpose", FIRST_ROUND[1].brief: "everyday"}
+
+    def answer(request: Request) -> dict[str, Any]:
+        if not request.web:
+            return {"summary": "", "ops": [], "also_found": []}
+        key = next((v for k, v in lens.items() if k in request.prompt), "later")
+        if key == "purpose":
+            return {"summary": "", "also_found": [], "ops": [
+                add("Search and read", [source("https://help.example/lists",
+                                               "Tap the bookmark icon")]),
+                add("Save an article")]}
+        if key == "everyday":
+            return {"summary": "", "ops": [add("Search and read")], "also_found": []}
+        return {"summary": "", "ops": [], "also_found": ["save-an-article", "nonsense"]}
+
+    with BookStore(space, clock=clock.now) as store:
+        book = store.open(APP.id, "android")
+        checker = SourceChecker(fetch=lambda url: page_text(PAGE))
+        result = Researcher(FakeLLM(answer, clock, seconds=150), book, space,
+                            QuietWindow(120, clock), parallel=2,
+                            checker=checker).run(APP, Platform.ANDROID)
+    search = book.get("search-and-read")
+    saved = book.get("save-an-article")
+    assert search is not None
+    assert saved is not None
+    assert set(search.seen_by) == {"r1:purpose", "r1:everyday"}
+    assert saved.seen_by[0] == "r1:purpose"
+    assert len(saved.seen_by) >= 2                      # later rounds reported finding it too
+    assert search.evidence[0].checked is Checked.FOUND
+    assert result.estimate is not None
+    assert result.estimate.found == 2
+    assert "found 2 of an estimated 2 journeys" in result.stopped

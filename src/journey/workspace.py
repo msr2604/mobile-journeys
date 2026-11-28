@@ -1,0 +1,97 @@
+"""Where everything journey writes lives. One place knows the folder layout.
+
+    <home>/apps/<app>/<platform>/book.json        the journey list (live views read this)
+    <home>/apps/<app>/<platform>/events.jsonl     every change to it, in order
+    <home>/apps/<app>/<platform>/research/        raw research replies, for audit
+    <home>/apps/<app>/<platform>/source.json      screens and paths counted from source
+    <home>/apps/<app>/<platform>/runs/<run>/      one exploration: steps, shots, coverage
+    <home>/sources/<owner>_<repo>/                source checkouts
+    <home>/lessons.json                           suggested changes to journey itself
+"""
+
+from dataclasses import dataclass
+from pathlib import Path
+
+from journey.catalog import App, Platform
+
+
+@dataclass(frozen=True, slots=True)
+class AppSpace:
+    """The folder of one app on one platform."""
+
+    root: Path
+
+    @property
+    def book(self) -> Path:
+        return self.root / "book.json"
+
+    @property
+    def events(self) -> Path:
+        return self.root / "events.jsonl"
+
+    @property
+    def research(self) -> Path:
+        return self.root / "research"
+
+    @property
+    def source(self) -> Path:
+        return self.root / "source.json"
+
+    @property
+    def runs(self) -> Path:
+        return self.root / "runs"
+
+    def run(self, run_id: str) -> "RunSpace":
+        return RunSpace(self.runs / run_id)
+
+    def latest_run(self) -> "RunSpace | None":
+        if not self.runs.is_dir():
+            return None
+        runs = sorted(p for p in self.runs.iterdir() if p.is_dir())
+        return RunSpace(runs[-1]) if runs else None
+
+
+@dataclass(frozen=True, slots=True)
+class RunSpace:
+    """The folder of one exploration run."""
+
+    root: Path
+
+    @property
+    def meta(self) -> Path:
+        return self.root / "run.json"
+
+    @property
+    def steps(self) -> Path:
+        return self.root / "steps.jsonl"
+
+    @property
+    def shots(self) -> Path:
+        return self.root / "shots"
+
+    @property
+    def coverage(self) -> Path:
+        return self.root / "coverage.json"
+
+    @property
+    def report(self) -> Path:
+        return self.root / "report.html"
+
+    @property
+    def stop_flag(self) -> Path:
+        return self.root / "stop"
+
+
+@dataclass(frozen=True, slots=True)
+class Workspace:
+    home: Path
+
+    def app(self, app: App, platform: Platform) -> AppSpace:
+        return AppSpace(self.home / "apps" / app.id / platform.value)
+
+    @property
+    def lessons(self) -> Path:
+        return self.home / "lessons.json"
+
+    def checkout(self, repo: str) -> Path:
+        return self.home / "sources" / repo.replace("/", "_")

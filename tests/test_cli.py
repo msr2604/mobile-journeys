@@ -1,0 +1,133 @@
+"""The command line, the catalog, settings and the pipeline wiring."""
+
+import argparse
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from fakes import FakeClock, FakeLLM
+from journey import cli, pipeline
+from journey.catalog import Platform, all_apps, find_app
+from journey.config import Settings, load_settings
+from journey.errors import ConfigError
+from journey.llm import Request
+from journey.research.sources import SourceChecker
+from journey.workspace import Workspace
+
+
+def test_the_catalog_has_the_ten_starting_apps() -> None:
+    apps = all_apps()
+    assert len(apps) == 10
+    assert apps[0].id == "wikipedia"
+    assert len({a.id for a in apps}) == 10
+    assert all(a.android_package and a.ios_bundle and a.android_repo for a in apps)
+
+
+@pytest.mark.parametrize("key", ["wikipedia", "Wikipedia", "org.wikipedia",
+                                 "org.wikimedia.wikipedia"])
+def test_an_app_is_found_by_id_name_package_or_bundle(key: str) -> None:
+    assert find_app(key).id == "wikipedia"
+
+
+def test_an_unknown_app_names_the_known_ones() -> None:
+    with pytest.raises(ConfigError, match="known apps: wikipedia"):
+        find_app("tiktok")
+
+
+def test_defaults_are_opus_at_high_effort_and_a_two_minute_quiet_rule() -> None:
+    settings = load_settings({})
+    assert settings.model == "claude-opus-5-5"
+    assert settings.effort == "high"
+    assert settings.explore_effort == "medium"
+    assert settings.quiet_seconds == 120
+
+
+def test_settings_come_from_the_environment_and_are_checked() -> None:
+    settings = load_settings({"JOURNEY_HOME": "/tmp/j", "JOURNEY_EFFORT": "medium",
+                              "JOURNEY_QUIET_SECONDS": "30"})
+    assert settings.home == Path("/tmp/j")
+    assert settings.quiet_seconds == 30
+    with pytest.raises(ConfigError):
+        load_settings({"JOURNEY_EFFORT": "extreme"})
+    with pytest.raises(ConfigError):
+        load_settings({"JOURNEY_QUIET_SECONDS": "soon"})
+
+
+def test_apps_command_lists_the_catalog(capsys: pytest.CaptureFixture[str]) -> None:
+    assert cli.main(["apps"]) == 0
+    out = capsys.readouterr().out
+    assert "wikipedia" in out
+    assert "ente-auth" in out
+
+
+def test_errors_are_one_clear_line_not_a_traceback(
+        capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path) -> None:
+    monkeypatch.setenv("JOURNEY_HOME", str(tmp_path))
+    assert cli.main(["status", "tiktok"]) == 2
+    assert "unknown app" in capsys.readouterr().err
+    assert cli.main(["report", "wikipedia"]) == 2
+    assert "no run yet" in capsys.readouterr().err
+
+
+def test_status_and_stop_work_on_an_empty_workspace(
+        capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path) -> None:
+    monkeypatch.setenv("JOURNEY_HOME", str(tmp_path))
+    assert cli.main(["status", "wikipedia"]) == 0
+    assert "no journeys yet" in capsys.readouterr().out
+    assert cli.main(["stop", "wikipedia"]) == 0
+    assert (tmp_path / "apps/wikipedia/android/stop").exists()
+
+
+def context(tmp_path: Path) -> pipeline.Context:
+    return pipeline.Context(Settings(home=tmp_path, quiet_seconds=1), Workspace(tmp_path),
+                            find_app("wikipedia"), Platform.ANDROID)
+
+
+def test_research_writes_the_book_the_explorer_starts_from(tmp_path: Path) -> None:
+    clock = FakeClock()
+    done: set[str] = set()
+
+    def answer(request: Request) -> dict[str, Any]:
+        first = request.web and not done
+        done.add("x")
+        return {"summary": "", "ops": [{
+            "op": "add", "id": "", "name": "Search and read", "goal": "find things",
+            "steps": ["search", "read"], "importance": 0.9, "needs_account": False,
+            "reason": "help page", "sources": ["https://example.org"]}] if first else []}
+
+    ctx = context(tmp_path)
+    offline = SourceChecker(fetch=lambda url: None)          # tests never touch the network
+    result = pipeline.research(ctx, llm=FakeLLM(answer, clock), checker=offline)
+    assert result.journeys == 1
+    assert ctx.space.book.exists()
+    assert not ctx.stop_requested()
+
+
+def test_a_stop_request_ends_research_after_the_current_round(tmp_path: Path) -> None:
+    ctx = context(tmp_path)
+
+    def answer(request: Request) -> dict[str, Any]:
+        (ctx.space.root / "stop").write_text("stop")
+        return {"summary": "", "ops": []}
+
+    offline = SourceChecker(fetch=lambda url: None)
+    done = pipeline.research(ctx, llm=FakeLLM(answer), checker=offline)
+    assert done.stopped == "stopped by a person"
+
+
+def test_exploring_needs_journeys_first_and_android(tmp_path: Path) -> None:
+    with pytest.raises(ConfigError, match="research"):
+        pipeline.explore(context(tmp_path))
+    ios = pipeline.Context(Settings(home=tmp_path), Workspace(tmp_path),
+                           find_app("wikipedia"), Platform.IOS)
+    with pytest.raises(ConfigError, match="Android"):
+        pipeline.explore(ios)
+
+
+def test_every_command_the_parser_knows_has_a_handler() -> None:
+    subcommands = next(a for a in cli.build_parser()._actions
+                       if isinstance(a, argparse._SubParsersAction)).choices
+    assert set(subcommands) == set(cli.WORKSPACE_COMMANDS) | set(cli.APP_COMMANDS)

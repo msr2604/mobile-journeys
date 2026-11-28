@@ -1,0 +1,110 @@
+"""Android's UiAutomator dump turned into a flat list of elements.
+
+Three things real apps do that a naive reader gets wrong are handled here:
+- a row's label often sits in a child TextView: clickable nodes take their children's text
+- menu and list items say clickable="false" although tapping them works (AdapterView)
+- Jetpack Compose puts a button's text beside the tappable box, not inside it: a nameless
+  tappable box takes the text that lies inside its area
+"""
+
+import hashlib
+import re
+import xml.etree.ElementTree as ET
+
+from journey.device.port import Element
+
+_EDITABLE = re.compile(r"EditText|TextField|SearchView|AutoComplete", re.I)
+_ADAPTER_VIEWS = ("ListView", "GridView", "DropDownListView", "ExpandableListView")
+_NUMBERS = re.compile(r"\d+")
+
+
+def _bounds(raw: str) -> tuple[int, int, int, int]:
+    n = [int(v) for v in _NUMBERS.findall(raw or "")[:4]]
+    return (n[0], n[1], n[2], n[3]) if len(n) == 4 else (0, 0, 0, 0)
+
+
+def parse(xml: str) -> list[Element]:
+    """Flatten a UiAutomator XML dump into elements, in document order."""
+    try:
+        root = ET.fromstring(xml)  # noqa: S314
+    except ET.ParseError:
+        return []
+    out: list[Element] = []
+    owned: set[int] = set()        # text nodes whose text was given to a clickable parent
+
+    def walk(node: ET.Element, owner: Element | None, in_list: bool, adapter: bool) -> None:
+        el = None
+        if node.tag == "node":
+            a = node.attrib
+            cls = a.get("class", "")
+            el = Element(
+                index=len(out), cls=cls, text=a.get("text", ""),
+                desc=a.get("content-desc", ""), resource_id=a.get("resource-id", ""),
+                package=a.get("package", ""), bounds=_bounds(a.get("bounds", "")),
+                clickable=a.get("clickable") == "true",
+                long_clickable=a.get("long-clickable") == "true",
+                scrollable=a.get("scrollable") == "true",
+                checkable=a.get("checkable") == "true", checked=a.get("checked") == "true",
+                enabled=a.get("enabled", "true") == "true",
+                focused=a.get("focused") == "true", password=a.get("password") == "true",
+                selected=a.get("selected") == "true",
+                editable=bool(_EDITABLE.search(cls)), in_list=in_list or adapter)
+            if adapter and not el.clickable and el.enabled:
+                el.clickable = True              # an item of a ListView or a menu drop-down
+            out.append(el)
+            if owner is not None and not el.clickable:
+                text = (el.text or el.desc).strip()
+                if text:
+                    owner.child_text.append(text)
+                    owned.add(el.index)
+        next_owner = el if el is not None and el.clickable else owner
+        is_list = el is not None and el.scrollable
+        is_adapter = el is not None and any(
+            el.cls.endswith(c) or f"${c}" in el.cls for c in _ADAPTER_VIEWS)
+        for child in node:
+            walk(child, next_owner, in_list or is_list, is_adapter)
+
+    walk(root, None, False, False)
+    _name_by_area(out, owned)
+    return out
+
+
+def _name_by_area(elements: list[Element], owned: set[int]) -> None:
+    """Give a nameless tappable box the text of plain elements lying inside it (Compose)."""
+    tappable = [e for e in elements if (e.clickable or e.long_clickable) and e.area > 0]
+    if not tappable:
+        return
+    too_big = max(e.area for e in elements) * 0.6     # a dialog's outside is not a button
+    for t in elements:
+        text = (t.text or t.desc).strip()
+        if not text or t.clickable or t.index in owned or t.area <= 0:
+            continue
+        cx, cy = t.center
+        boxes = [b for b in tappable
+                 if b.package == t.package and b.area < too_big and b.contains(cx, cy)]
+        if boxes:
+            box = min(boxes, key=lambda b: b.area)
+            if not (box.text or box.desc).strip():
+                box.child_text.append(text)
+
+
+def in_front(elements: list[Element], package: str) -> list[Element]:
+    """Only the elements of the window in front, re-numbered from 0.
+
+    A reader may return every window on screen (the keyboard, the status bar). Those are
+    not the app: listing them would bury the app's own controls and invite taps on them.
+    When nothing belongs to `package` (it is unknown, or the tree is of another window),
+    the elements are returned as they are."""
+    mine = [e for e in elements if e.package == package]
+    if not package or not mine:
+        return elements
+    for index, element in enumerate(mine):
+        element.index = index
+    return mine
+
+
+def signature(elements: list[Element] | tuple[Element, ...]) -> str:
+    """A short fingerprint of what is on screen, to notice "that changed nothing"."""
+    parts = sorted(f"{e.cls.rsplit('.', 1)[-1]}|{e.resource_id}|{e.label[:24]}|{e.checked}"
+                   for e in elements if e.area > 0)
+    return hashlib.sha1("\n".join(parts).encode(), usedforsecurity=False).hexdigest()[:12]
