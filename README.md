@@ -1,5 +1,7 @@
 # mobile-journeys
 
+[![ci](https://github.com/msr2604/mobile-journeys/actions/workflows/ci.yml/badge.svg)](https://github.com/msr2604/mobile-journeys/actions/workflows/ci.yml)
+
 *Created by Mayuresh Raut · [Apache-2.0](LICENSE) · [how to cite](#citing-journey)*
 
 The project is **mobile-journeys**; the command you type is `journey`, and this page calls
@@ -26,7 +28,7 @@ and each stands alone: use one, several, or one on a single screenshot with no a
 [Commands](#commands) · [What you get](#what-you-get) · [Is the result right?](#is-the-result-right) ·
 [Modules](#modules) · [Safety](#safety) · [Settings](#settings) · [Apps](#apps) · [Add your own app](#add-your-own-app) ·
 [Troubleshooting](#troubleshooting) · [For developers](#for-developers) ·
-[Glossary](#glossary) · [Citing journey](#citing-journey)
+[Glossary](#glossary) · [Citing journey](#citing-journey) · [Who uses it](#who-uses-it)
 
 ## How it works
 
@@ -630,6 +632,11 @@ button gives the entry from [CITATION.cff](CITATION.cff):
   license = {Apache-2.0}
 }
 ```
+
+## Who uses it
+
+Using journey? Add yourself to [ADOPTERS.md](ADOPTERS.md) with one line; it helps others
+see what the project is good for.
 
 ## License
 

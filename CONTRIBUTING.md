@@ -78,6 +78,13 @@ why. Rules are never moved from code into a prompt.
 Add a block to `src/journey/catalog.toml`. If some of its screens need an account and the
 generic rules miss them, add a `scope_rule` with a pattern and the reason.
 
+## Releasing
+
+[RELEASING.md](RELEASING.md) has the steps for a new version and the one-time setup behind
+them (PyPI, the release archive, the traffic token). The version is written in
+`src/journey/__init__.py`, `CITATION.cff` and `CHANGELOG.md`; a test fails when they
+disagree.
+
 ## Licensing of contributions
 
 journey was created by Mayuresh Raut and is licensed under the Apache License 2.0. By
