@@ -7,6 +7,7 @@ import time
 import urllib.error
 import urllib.request
 from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -19,7 +20,7 @@ from journey.catalog import Platform, find_app
 from journey.live import app_state, list_apps
 from journey.live.feed import digest
 from journey.live.server import make_handler
-from journey.live.state import state_token
+from journey.live.state import module_walk, state_token
 from journey.live.terminal import local_time, render
 from journey.report import render_report
 from journey.source.model import Scope, SourceMap, SourcePath, SourceScreen
@@ -422,3 +423,31 @@ def test_a_damaged_saved_file_is_said_in_words_not_a_dropped_connection(
     assert status == 500
     assert b"A saved file of Wikipedia could not be read" in body
     assert str(space.root).encode() in body
+
+
+def test_a_walk_made_for_modules_is_shown_while_it_goes(ws: Workspace) -> None:
+    space = ws.app(APP, Platform.ANDROID)
+    assert module_walk(space) is None                    # no walk: nothing to show
+    now = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
+    stamp = now.strftime("%Y-%m-%dT%H:%M:%SZ")
+    walk = space.walk("dark")
+    walk.root.mkdir(parents=True)
+    write_json(walk.book, {"phase": "explore", "updated_at": stamp, "journeys": [
+        {"id": "a", "name": "Search", "status": "completed"},
+        {"id": "b", "name": "Save", "status": "walking"},
+        {"id": "c", "name": "Share", "status": "proposed"}]})
+    assert module_walk(space, now) == {"walk": "dark", "journey": "Save", "ended": 1,
+                                       "total": 3, "updated_at": stamp}
+    # a walk that finished, or whose process died long ago, is not going on
+    assert module_walk(space, now + timedelta(hours=1)) is None
+    write_json(walk.book, {"phase": "explore done", "updated_at": stamp, "journeys": []})
+    assert module_walk(space, now) is None
+
+
+def test_the_fingerprint_follows_a_walk_made_for_modules(ws: Workspace) -> None:
+    space = ws.app(APP, Platform.ANDROID)
+    before = state_token(ws, APP, Platform.ANDROID)
+    walk = space.walk("plain")
+    walk.root.mkdir(parents=True)
+    write_json(walk.book, {"phase": "explore", "journeys": []})
+    assert state_token(ws, APP, Platform.ANDROID) != before

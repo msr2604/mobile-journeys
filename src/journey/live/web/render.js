@@ -259,7 +259,13 @@ export function runOptions(state) {
 // now is shown; once it is done, why it stopped is kept as a tooltip and not spelled out.
 const PHASE = {"": "Idle", "idle": "Idle", "research": "Researching", "research done": "Research finished",
                "explore": "Walking the app", "explore done": "Walk finished"};
-export function phaseWords(book) {
+export function phaseWords(book, walk) {
+  if (walk) {        // a walk made for modules is going on: that is what the app is doing
+    const name = walk.walk.replace(/-/g, " ");
+    return {label: `Walking for modules (${name})`,
+            detail: `${walk.ended} of ${walk.total} done` + (walk.journey ? ` · now: ${walk.journey}` : ""),
+            why: ""};
+  }
   if (!book) return {label: "No journeys yet", detail: "", why: ""};
   const phase = book.phase || "", done = phase.endsWith("done"), detail = book.phase_detail || "";
   return {label: PHASE[phase] || phase, detail: done ? "" : detail, why: done ? detail : ""};

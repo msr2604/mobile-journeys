@@ -25,6 +25,7 @@ journey report wikipedia        # report.html: the dashboard frozen, no server n
 - coverage, moves, time and model cost, and a feed of what changed
 - a page per journey with what every module found
 - a page to pick modules, which writes the `journey build` command for you to copy
+- while `journey build` walks, which walk it is on, the journey and how many are done
 
 It starts nothing and changes nothing: it binds to 127.0.0.1, answers only to a local
 host name, handles only GET, and serves only the page, the state and screenshots from

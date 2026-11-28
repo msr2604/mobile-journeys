@@ -50,6 +50,7 @@ export function journeysOf(state) {
 // A stage is running when the book says so and the newest run is the one shown. Research
 // runs before there is any run at all.
 export function isRunning(state) {
+  if (state && state.module_walk) return true;            // a walk made for modules
   return !!(state && state.book && (!state.run || state.run.is_latest)
     && /^(explore|research)$/.test(state.book.phase || ""));
 }
@@ -134,7 +135,8 @@ export function shotUrl(state, journey, shot, small, embedded) {
 
 // What the header's freshness note says, and how urgent it is.
 export function freshness(state, now, checkedAt, reachable, embedded, staleMs) {
-  const changed = state.book ? new Date(state.book.updated_at).getTime() : 0;
+  const changed = Math.max(state.book ? new Date(state.book.updated_at).getTime() : 0,
+    state.module_walk ? new Date(state.module_walk.updated_at).getTime() || 0 : 0);
   const quiet = changed ? now - changed : 0;
   const running = isRunning(state);
   if (embedded) return {tone: "", dot: "", kind: "report", changed};

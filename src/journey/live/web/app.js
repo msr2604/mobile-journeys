@@ -117,7 +117,7 @@ function tick() {            // every second: freshness and the running clock, n
 
 function render() {
   const book = state.book, src = state.source, run = state.run;
-  const stage = phaseWords(book);
+  const stage = phaseWords(book, state.module_walk);
   $("phase").innerHTML = "";
   $("phase").title = stage.why;                 // why it stopped: there for whoever hovers
   const strong = document.createElement("b");

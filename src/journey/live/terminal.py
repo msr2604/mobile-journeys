@@ -28,6 +28,10 @@ def render(state: dict[str, Any], width: int = 100) -> str:
     phase = book.get("phase", "")
     detail = book.get("phase_detail", "")
     lines.append(f"  phase: {phase}" + (f" - {detail}" if detail else ""))
+    walk = state.get("module_walk")
+    if walk:
+        lines.append(f"  module walk: {walk['walk']}, {walk['ended']} of {walk['total']} "
+                     "journeys done" + (f"; now: {walk['journey']}" if walk["journey"] else ""))
     counts = ", ".join(f"{n} {status}" for status, n in sorted(book.get("counts", {}).items()))
     lines.append(f"  journeys: {counts or 'none'}")
     source, coverage = state.get("source"), state.get("coverage")

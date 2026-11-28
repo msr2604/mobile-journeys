@@ -6,11 +6,16 @@ Two things keep it cheap to ask for again and again:
 - `state_token` is a fingerprint of the files behind the picture. A viewer that already has
   the picture for that token is told "nothing changed" without the picture being rebuilt.
 - coverage is worked out once per (source map, step log) pair and remembered.
+
+A walk made for modules (`journey build`) runs on a copy of the list in its own folder
+(`walks/<walk>/`), so the real list does not show it. `module_walk` reads that copy, so a
+viewer can see the walk while it goes.
 """
 
 import hashlib
 import json
 from collections.abc import Sequence
+from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -30,6 +35,9 @@ FEED_WINDOW = 600         # raw events the condensed feed is built from
 ENDED = {"journey completed": "completed", "journey blocked": "blocked",
          "journey not_available": "not_found"}
 STORES = ("play.google.com", "apps.apple.com")      # a store listing is the maker's own page
+# A walk whose list has not changed for this long is not running any more (its process was
+# killed before it could say it was done).
+WALK_STALE_S = 900
 
 
 def list_apps(ws: Workspace) -> list[dict[str, Any]]:
@@ -75,7 +83,39 @@ def app_state(ws: Workspace, app: App, platform: Platform, run_id: str = "",
         "run": _run(run_space, steps, is_latest),
         "runs": list_runs(space),
         "coverage": _coverage(space, run_space) if source and steps else None,
+        "module_walk": module_walk(space),
     }
+
+
+def module_walk(space: AppSpace, now: datetime | None = None) -> dict[str, Any] | None:
+    """The walk made for modules that is going on now, or None: which walk, which journey
+    it is on, and how many of its journeys have ended."""
+    now = now or datetime.now(UTC)
+    found = None
+    for book_file in _walk_books(space):
+        book = _read_json(book_file)
+        if book.get("phase") != "explore":
+            continue
+        try:
+            changed = datetime.strptime(str(book.get("updated_at", "")),
+                                        "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+        except ValueError:
+            continue
+        if (now - changed).total_seconds() > WALK_STALE_S:
+            continue
+        journeys = [j for j in book.get("journeys", []) if isinstance(j, dict)]
+        walking = next((j.get("name", "") for j in journeys if j.get("status") == "walking"), "")
+        ended = sum(1 for j in journeys if j.get("status") not in ("proposed", "walking"))
+        here = {"walk": book_file.parent.name, "journey": walking, "ended": ended,
+                "total": len(journeys), "updated_at": book.get("updated_at", "")}
+        if found is None or here["updated_at"] > found["updated_at"]:
+            found = here
+    return found
+
+
+def _walk_books(space: AppSpace) -> list[Path]:
+    folder = space.root / "walks"
+    return sorted(folder.glob("*/book.json")) if folder.is_dir() else []
 
 
 def state_token(ws: Workspace, app: App, platform: Platform, run_id: str = "") -> str:
@@ -83,7 +123,8 @@ def state_token(ws: Workspace, app: App, platform: Platform, run_id: str = "") -
     the files behind it, without reading them."""
     space = ws.app(app, platform)
     run_space = _pick_run(space, run_id)
-    files = [space.book, space.events, space.source, ws.lessons, space.results]
+    files = [space.book, space.events, space.source, ws.lessons, space.results,
+             *_walk_books(space)]
     if run_space is not None:
         files += [run_space.meta, run_space.steps]
     runs = len(list(space.runs.iterdir())) if space.runs.is_dir() else 0

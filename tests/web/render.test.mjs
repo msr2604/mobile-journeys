@@ -256,3 +256,11 @@ test("a screen reader hears the state when it changes, not the seconds", () => {
   assert.equal(freshnessAnnouncement({kind: "idle"}), "Nothing is running.");
   assert.equal(freshnessAnnouncement({kind: "report"}), "");
 });
+
+test("a walk made for modules is what the header says the app is doing", () => {
+  const words = phaseWords({phase: "explore done", phase_detail: "quiet"},
+                           {walk: "large-text", journey: "Save", ended: 4, total: 30});
+  assert.equal(words.label, "Walking for modules (large text)");
+  assert.equal(words.detail, "4 of 30 done · now: Save");
+  assert.equal(phaseWords({phase: "explore done", phase_detail: "quiet"}, null).label, "Walk finished");
+});

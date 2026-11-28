@@ -119,3 +119,8 @@ test("freshness: idle, live, stale and unreachable are told apart", () => {
   assert.equal(freshness(going, at("14:00"), at("13:00"), false, false, 180_000).kind, "down");
   assert.equal(freshness(going, at("14:00"), 0, true, true, 180_000).kind, "report");
 });
+
+test("a walk made for modules counts as running, so the page checks often", () => {
+  assert.equal(isRunning({book: {phase: "explore done"}, run: {is_latest: true},
+                          module_walk: {walk: "plain", updated_at: "2026-01-01T00:00:00Z"}}), true);
+});
