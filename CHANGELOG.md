@@ -37,6 +37,11 @@ First public version, created by Mayuresh Raut.
   Non-text Contrast), and something that vanishes once its colour is gone is filed under
   1.4.1 Use of Color, not 1.4.11. Faint things in reviews saved before this stay under
   1.4.11.
+- Colours finds a text field's underline where it is drawn, also a few pixels above the
+  bottom of the field as a classic Android field draws it, and measures the field's hint
+  above that line, so the line is not taken for the hint's letters or makes it look like
+  large text. When a drawer, bottom sheet or dialog is open, text on the page beneath,
+  which may be under a shade with no element of its own, can pass but is never failed.
 - Largest text says, from code alone, when a control the journey used is no longer on
   the screen at 200%. The scorecard says it is evidence on its rules, not a claim of
   conformance.

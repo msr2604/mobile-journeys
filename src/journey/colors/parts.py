@@ -9,7 +9,8 @@ measured without guessing what a designer meant:
   close cross). Its drawing is measured against the background in its own box, the same
   way the letters of a text are.
 - The edge of a text field: where to type. The field is measured against the screen just
-  outside it, by its fill or by its border or underline, whichever stands out more.
+  outside it, by its fill, its border, or the line under its text, whichever stands out
+  more. The line is found where it is drawn, on the field's edge or a few pixels above it.
 
 An icon below 3 to 1 fails. A text field whose edge is below it is one to look at, not a
 failure: the rule asks for an edge only when people need it to tell that it is a field, and
@@ -18,7 +19,8 @@ a field's hint text or a search bar's place on the screen often does that.
 A part with something drawn over it (a panel, a sheet, a menu) is not measured: what is in
 its box is the thing on top. The screen's elements come in the order they are drawn, so an
 element later in the list that lies over the middle of the part, and is not inside it, is
-on top of it.
+on top of it. Nor is a part beneath an open drawer, bottom sheet or dialog, whose shade often
+has no element of its own (journey.colors.contrast says how such a layer is known).
 
 Left to the model's eye, and said so: a switch's or a checkbox's state, a selected tab,
 the outline of a button with words on it (its words already say what it is), and anything
@@ -39,8 +41,10 @@ from journey.colors.contrast import (
     _hex,
     _ink,
     _letters,
+    beneath,
     can_measure,
     covered,
+    field_line,
     ratio,
     shown,
 )
@@ -83,6 +87,7 @@ def measure_parts(png: bytes, elements: tuple[Element, ...] | list[Element]
         return []
     found: list[PartContrast] = []
     listed = list(elements)
+    under = beneath(listed, image.size)
     for at, e in enumerate(listed):
         if len(found) >= MAX_PARTS:
             break
@@ -92,6 +97,9 @@ def measure_parts(png: bytes, elements: tuple[Element, ...] | list[Element]
         measured = (_icon if kind == ICON else _field)(image, e)
         if measured is not None:
             value, colour, background = measured
+            if at in under and value < NEEDED:
+                continue                         # beneath an open layer: maybe shaded
+                #                                  (see contrast.measure); never failed
             found.append(PartContrast(e.index, kind, _name(e), shown(value), NEEDED,
                                       value >= NEEDED, _hex(colour), _hex(background)))
     return sorted(found, key=lambda p: p.ratio)
@@ -144,8 +152,10 @@ def _icon(image: Any, e: Element) -> tuple[float, RGB, RGB] | None:
 
 
 def _field(image: Any, e: Element) -> tuple[float, RGB, RGB] | None:
-    """The field against the screen just outside it: by its fill, or by a border or an
-    underline drawn along its edge, whichever stands out more."""
+    """The field against the screen just outside it: by its fill, by a border drawn along
+    its edge, or by the line it draws under its text, whichever stands out more. The line
+    is looked for where it is: a classic Android field draws it a few pixels above the
+    bottom of its box, not on it, where the ring along the edge would miss it."""
     width, height = image.size
     x1, y1, x2, y2 = e.bounds
     outside = _merge([image.crop(r) for r in _ring(x1 - EDGE, y1 - EDGE, x2 + EDGE, y2 + EDGE,
@@ -161,7 +171,9 @@ def _field(image: Any, e: Element) -> tuple[float, RGB, RGB] | None:
     total = sum(n for n, _ in edge) or 1
     border = max((c for n, c in edge if n >= BORDER_SHARE * total),
                  key=lambda c: ratio(c, around), default=around)
-    best = max((fill, border), key=lambda c: ratio(c, around))
+    line = field_line(inside)
+    underline = line[1] if line is not None else around
+    best = max((fill, border, underline), key=lambda c: ratio(c, around))
     return ratio(best, around), best, around
 
 

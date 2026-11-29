@@ -41,8 +41,15 @@ Path("red-weak.png").write_bytes(simulate(png, "protan") or b"")
    pixels, against the WCAG numbers (4.5 to 1; 3 to 1 for large text). And of every icon
    (a control with no words) against its background, and every text field's edge against
    the screen around it: 3 to 1. An icon below fails; a field with no visible edge is
-   one to look at, since its hint may show where to type. A part with something drawn
-   over it is not measured.
+   one to look at, since its hint may show where to type. A field's edge is its fill,
+   its border, or the line under its text, found where it is drawn (a classic Android
+   field draws it a few pixels above the bottom of its box); the field's own text is
+   measured above that line. A part with something drawn over it is not measured. When
+   a drawer, bottom sheet or dialog is open (known from the elements: a sheet's or a
+   dialog's id, a DrawerLayout's open drawer, or a wordless clickable shade over the
+   whole screen), the page beneath may be shaded with no element of its own, or may not
+   be (a panel that draws no shade), and code cannot tell: what passes there is kept,
+   and what would fail is handed on, never failed.
 2. **Code renders** the screen for red-weak, green-weak, blue-weak and no-colour vision.
 3. **The model looks** at the original next to those four and reports meaning carried by
    colour alone, states that look alike, what vanishes once its colour is gone, and faint

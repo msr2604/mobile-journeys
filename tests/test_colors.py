@@ -7,7 +7,7 @@ import pytest
 
 from fakes import FakeLLM, el
 from journey.colors import KINDS, luminance, measure, measure_parts, ratio, review, simulate
-from journey.colors.contrast import ink_share, shown
+from journey.colors.contrast import beneath, ink_share, on_top, shown
 from journey.colors.module import COLOURS, findings_of
 from journey.colors.vision import MATRICES
 from journey.imaging import brightness, theme_of
@@ -308,7 +308,9 @@ def test_a_screen_is_light_or_dark_by_most_of_its_pixels() -> None:
 def drawn(shapes: list[tuple[str, tuple[int, int, int, int], tuple[int, int, int]]],
           background: tuple[int, int, int] = (255, 255, 255)) -> bytes:
     """A flat screen with shapes: "plus" draws an icon (a cross of lines), "box" a filled
-    rectangle, "outline" a 3-pixel border, "underline" a 3-pixel line along the bottom."""
+    rectangle, "outline" a 3-pixel border, "underline" a 3-pixel line along the bottom,
+    "inset" the same line 12 pixels above the bottom and 6 in from the sides, as a classic
+    Android field draws it, "hint" a small line of pale text near the top."""
     image = pytest.importorskip("PIL.Image")
     draw = pytest.importorskip("PIL.ImageDraw")
     img = image.new("RGB", (400, 800), background)
@@ -324,6 +326,11 @@ def drawn(shapes: list[tuple[str, tuple[int, int, int, int], tuple[int, int, int
             pen.rectangle((x1, y1, x2 - 1, y2 - 1), outline=colour, width=3)
         elif shape == "underline":
             pen.rectangle((x1, y2 - 3, x2 - 1, y2 - 1), fill=colour)
+        elif shape == "inset":
+            pen.rectangle((x1 + 6, y2 - 15, x2 - 7, y2 - 13), fill=colour)
+        elif shape == "hint":
+            for y in (y1 + 10, y1 + 16):
+                pen.rectangle((x1 + 10, y, x1 + 160, y + 2), fill=colour)
     out = io.BytesIO()
     img.save(out, format="PNG")
     return out.getvalue()
@@ -413,3 +420,124 @@ def test_a_weak_icon_fails_the_screen_and_a_field_with_no_edge_asks_for_a_look()
     assert "may not see where to type" in note[0].detail
     assert set(COLOURS.rules) >= {"icon_contrast", "field_contrast"}
     assert COLOURS.rules["icon_contrast"] == ("1.4.11",)
+
+
+def test_a_fields_underline_is_found_where_it_is_drawn_not_only_on_its_edge() -> None:
+    """A classic Android field draws its underline a few pixels above the bottom of its
+    box. The ring along the edge misses it; the line is looked for in the bottom band."""
+    pytest.importorskip("PIL.Image")
+    boxes = {"inset": (20, 100, 380, 160), "faint inset": (20, 200, 380, 260),
+             "boxed": (20, 300, 380, 360)}
+    png = drawn([("inset", boxes["inset"], (40, 40, 200)),
+                 ("inset", boxes["faint inset"], (215, 215, 215)),
+                 ("outline", boxes["boxed"], (110, 110, 110))])
+    found = {p.name: p for p in measure_parts(
+        png, [field(i, name, bounds) for i, (name, bounds) in enumerate(boxes.items())])}
+    assert found["inset"].passes
+    assert found["inset"].ratio == pytest.approx(ratio((40, 40, 200), (255, 255, 255)), 0.01)
+    assert found["inset"].colour == "#2828c8"
+    assert not found["faint inset"].passes                      # found, and too pale
+    assert found["faint inset"].ratio > 1.3
+    assert found["boxed"].passes                                 # a border still counts
+
+
+def test_a_fields_hint_is_measured_above_its_underline() -> None:
+    """The underline is not the hint's ink, and does not make the hint look tall."""
+    pytest.importorskip("PIL.Image")
+    bounds = (20, 100, 380, 160)
+    png = drawn([("hint", bounds, (170, 170, 170)), ("inset", bounds, (30, 30, 30))])
+    found = measure(png, [field(0, "Search", bounds)], points_per_pixel=1.0)
+    assert [(m.text_colour, m.needed, m.passes) for m in found] == [("#aaaaaa", 4.5, False)]
+    plain = measure(png, [el(0, "Search", clickable=False, bounds=bounds)],
+                    points_per_pixel=1.0)                        # not a field: no line looked for
+    assert plain[0].text_colour == "#1e1e1e"
+
+
+def sheet_screen() -> tuple[bytes, list[Element]]:
+    """A page dimmed beneath an open bottom sheet: the shade has no element of its own."""
+    image = pytest.importorskip("PIL.Image")
+    draw = pytest.importorskip("PIL.ImageDraw")
+    img = image.open(io.BytesIO(picture((120, 120, 120), [((20, 100, 380, 140), (60, 60, 60))])))
+    pen = draw.Draw(img)                                         # above: dimmed page text
+    pen.rectangle((0, 500, 399, 799), fill=(255, 255, 255))      # the sheet
+    for y in range(606, 634, 8):
+        pen.rectangle((26, y, 374, y + 3), fill=(150, 150, 150))   # its faint text
+    out = io.BytesIO()
+    img.save(out, format="PNG")
+    page = el(0, "Page text", clickable=False, bounds=(20, 100, 380, 140))
+    shade = Element(index=1, cls="android.view.View", resource_id="app:id/touch_outside",
+                    clickable=True, bounds=(0, 0, 400, 800))
+    sheet = Element(index=2, cls="android.widget.FrameLayout",
+                    resource_id="app:id/design_bottom_sheet", bounds=(0, 500, 400, 800))
+    text = el(3, "Sheet text", clickable=False, bounds=(20, 600, 380, 640))
+    return out.getvalue(), [page, shade, sheet, text]
+
+
+def test_only_the_open_sheet_is_measured_and_the_page_beneath_is_handed_on() -> None:
+    png, elements = sheet_screen()
+    found = {m.text: m for m in measure(png, elements, points_per_pixel=1.0)}
+    assert (found["Page text"].hidden, found["Page text"].passes) == (True, True)
+    assert (found["Sheet text"].hidden, found["Sheet text"].passes) == (False, False)
+    page, _, _, text = elements
+    alone = measure(png, [page, text], points_per_pixel=1.0)     # no sheet: both measured
+    assert [(m.text, m.hidden, m.passes) for m in alone] == [
+        ("Page text", False, False), ("Sheet text", False, False)]
+
+
+def test_an_open_layer_is_known_by_its_id_its_drawer_or_a_wordless_cover() -> None:
+    page = el(0, "Page", clickable=False, bounds=(20, 100, 380, 140))
+    size = (400, 800)
+    dialog = Element(index=1, cls="android.widget.LinearLayout",
+                     resource_id="android:id/parentPanel", bounds=(40, 200, 360, 500))
+    assert beneath([page, dialog], size) == {0}
+    layout = Element(index=1, cls="androidx.drawerlayout.widget.DrawerLayout",
+                     bounds=(0, 0, 400, 800))
+    content = Element(index=2, cls="android.widget.FrameLayout", bounds=(0, 0, 400, 800))
+    words = el(3, "Article", clickable=False, bounds=(20, 300, 380, 340))
+    drawer = Element(index=4, cls="android.widget.FrameLayout", bounds=(100, 0, 400, 800))
+    item = el(5, "Contents", bounds=(120, 100, 380, 140))
+    opened = [page, layout, content, words, drawer, item]
+    assert on_top(opened, size) == 4
+    assert beneath(opened, size) == {0, 3}                       # not its containers
+    assert beneath([page, layout, content, words], size) == set()   # closed: not there
+    toolbar = el(6, "Title", clickable=False, bounds=(0, 0, 400, 60))
+    assert on_top([page, layout, content, drawer, item, toolbar], size) is None  # not one
+    cover = Element(index=1, cls="android.view.View", clickable=True, bounds=(0, 0, 400, 800))
+    assert beneath([page, cover, item], size) == {0}
+    assert beneath([page, cover], size) == set()                 # nothing drawn after it
+    named = Element(index=1, cls="android.view.View", desc="Close", clickable=True,
+                    bounds=(0, 0, 400, 800))
+    assert beneath([page, named, item], size) == set()           # it has words: not a shade
+
+
+def test_a_part_beneath_an_open_sheet_is_not_measured() -> None:
+    pytest.importorskip("PIL.Image")
+    png = drawn([("plus", (20, 20, 80, 80), (200, 200, 200))])
+    share = icon(0, "Share", (20, 20, 80, 80))
+    sheet = Element(index=1, cls="android.widget.FrameLayout",
+                    resource_id="app:id/design_bottom_sheet", bounds=(0, 500, 400, 800))
+    assert [p.name for p in measure_parts(png, [share])] == ["Share"]
+    assert measure_parts(png, [share, sheet]) == []
+
+
+def test_clear_text_beside_an_open_panel_is_still_measured_and_only_a_fail_is_held_back() -> None:
+    """A panel may draw no shade (Wikipedia's Contents): code cannot tell. Text that is
+    clear enough even so is measured as ever; only one that would fail is handed on."""
+    image = pytest.importorskip("PIL.Image")
+    draw = pytest.importorskip("PIL.ImageDraw")
+    img = image.new("RGB", (400, 800), (255, 255, 255))
+    pen = draw.Draw(img)
+    for y in range(106, 134, 8):
+        pen.rectangle((26, y, 374, y + 3), fill=(0, 0, 0))          # black on white: clear
+    for y in range(206, 234, 8):
+        pen.rectangle((26, y, 374, y + 3), fill=(190, 190, 190))    # faint
+    out = io.BytesIO()
+    img.save(out, format="PNG")
+    clear = el(0, "Clear page text", clickable=False, bounds=(20, 100, 380, 140))
+    faint = el(1, "Faint page text", clickable=False, bounds=(20, 200, 380, 240))
+    sheet = Element(index=2, cls="android.widget.FrameLayout",
+                    resource_id="app:id/design_bottom_sheet", bounds=(0, 500, 400, 800))
+    found = {m.text: m for m in measure(out.getvalue(), [clear, faint, sheet],
+                                        points_per_pixel=1.0)}
+    assert (found["Clear page text"].hidden, found["Clear page text"].passes) == (False, True)
+    assert (found["Faint page text"].hidden, found["Faint page text"].passes) == (True, True)

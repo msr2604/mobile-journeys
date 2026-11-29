@@ -21,15 +21,24 @@ Four things are left out, and said so:
 
 - Text of a control that is switched off: the rule does not apply to inactive controls.
 - Text with something drawn over its middle (a sheet or a dialog opened on top of it):
-  its pixels are the cover's, not its own. Handed on like the next one. Known limit: a
-  dimming that is painted with no element of its own (the shade beside an open drawer)
-  cannot be seen in the screen's elements, and text under it is measured as it looks.
+  its pixels are the cover's, not its own. Handed on like the next one. So is the page
+  beneath an open drawer, bottom sheet or dialog: the shade that darkens it is often
+  painted with no element of its own, so its text would measure low. Such a layer is
+  known from the elements: a bottom sheet's or a dialog's own id (`design_bottom_sheet`,
+  `touch_outside`, `parentPanel`), the open drawer of a DrawerLayout (a child as tall as
+  it, at one side, at least 40% as wide), or a clickable element with no words that
+  covers nearly the whole screen with more drawn after it. Then only the text drawn after
+  the layer begins is measured. Known limit: a dimming with none of these signs is
+  measured as it looks.
 - Text whose box shows almost no contrast (under 1.5 to 1). Nearly always it is covered
   by something else (a panel opened over it); rarely it is written too faintly to see.
   Code cannot tell which, so it is not counted as a failure but handed on as "could not
   be seen in its box", for the model's review to look at.
 - Text over a photo has no single background: reported as "over a picture", also for the
   review to look at. Text drawn inside an image is not seen at all.
+
+A text field's own text (its hint, or what was typed) is measured above the line the
+field draws under it, so the line's colour and height are not taken for the letters'.
 
 Needs Pillow. Without it `measure` returns nothing.
 """
@@ -55,6 +64,11 @@ MIN_SHARE = 0.004            # the strongest pixels making up this share of the 
 HIDDEN = 1.5                 # below this ratio nothing readable is drawn in the box
 BUSY_COLOURS = 60            # more distinct colours than this: a picture, not a flat ground
 MAX_BOXES = 150
+LINE_SHARE = 0.8             # a line under a field's text crosses at least this share of it
+# An open layer (a bottom sheet, a dialog, a drawer) the page beneath is shaded under:
+LAYER_IDS = {"design_bottom_sheet", "touch_outside", "parentPanel"}
+DRAWER_SHARE = 0.4           # an open drawer is at least this share of its DrawerLayout's width
+COVER_SHARE = 0.9            # a wordless clickable element over this share of the screen
 RGB = tuple[int, int, int]
 
 
@@ -110,6 +124,7 @@ def measure(png: bytes, elements: tuple[Element, ...] | list[Element],
     found = []
     listed = list(elements)
     place = {id(e): n for n, e in enumerate(listed)}
+    under = beneath(listed, image.size)
     texts = [e for e in listed if e.text.strip() and not e.password and e.enabled]
     for e in texts[:MAX_BOXES]:
         x1, y1, x2, y2 = (max(0, e.bounds[0]), max(0, e.bounds[1]),
@@ -117,6 +132,11 @@ def measure(png: bytes, elements: tuple[Element, ...] | list[Element],
         if x2 - x1 < 8 or y2 - y1 < 8:
             continue
         box = image.crop((x1, y1, x2, y2))
+        line = field_line(box) if e.editable else None
+        if line is not None:
+            if line[0] < 8:
+                continue                         # nothing but the line: no text to see
+            box = box.crop((0, 0, box.width, line[0]))   # the letters, not the line
         colours = _colours(box)
         if len(colours) < 2:
             continue                             # nothing drawn in this box
@@ -128,13 +148,18 @@ def measure(png: bytes, elements: tuple[Element, ...] | list[Element],
             continue
         ink = _ink(_colours(_letters(box, background)), background)
         measured = ratio(ink, background)
-        if measured < HIDDEN or covered(e, listed[place[id(e)] + 1:]):
-            found.append(TextContrast(e.index, text, shown(measured), NORMAL, True, _hex(ink),
-                                      _hex(background), hidden=True))
-            continue
+        at = place[id(e)]
         one_line = "\n" not in e.text and len(e.text) <= LARGE_TEXT_CHARS
         font = _ink_height(box, background) * scale / ink_share(e.text)
         needed = LARGE if one_line and font >= LARGE_TEXT_POINTS else NORMAL
+        # Beneath an open drawer, sheet or dialog the page may be under a shade, or may not
+        # (a panel that draws none): code cannot tell. Text that is clear enough even so is
+        # measured as ever; text that is not is handed on, never failed for a shade.
+        shaded = at in under and measured < needed
+        if measured < HIDDEN or shaded or covered(e, listed[at + 1:]):
+            found.append(TextContrast(e.index, text, shown(measured), NORMAL, True, _hex(ink),
+                                      _hex(background), hidden=True))
+            continue
         found.append(TextContrast(e.index, text, shown(measured), needed, measured >= needed,
                                   _hex(ink), _hex(background)))
     return sorted(found, key=lambda c: (c.over_picture or c.hidden, c.ratio))
@@ -166,6 +191,89 @@ def covered(e: Element, later: list[Element]) -> bool:
         if not inside and o.area > 0 and ox1 <= cx < ox2 and oy1 <= cy < oy2:
             return True
     return False
+
+
+def beneath(elements: list[Element], size: tuple[int, int]) -> set[int]:
+    """The places in `elements` of what lies beneath an open drawer, bottom sheet or
+    dialog: drawn before the layer began, and not a container of it. Empty when no such
+    layer is open."""
+    start = on_top(elements, size)
+    if start is None:
+        return set()
+    lx1, ly1, lx2, ly2 = elements[start].bounds
+    return {at for at, e in enumerate(elements[:start])
+            if not (e.bounds[0] <= lx1 and e.bounds[1] <= ly1
+                    and e.bounds[2] >= lx2 and e.bounds[3] >= ly2)}
+
+
+def on_top(elements: list[Element], size: tuple[int, int]) -> int | None:
+    """Where the topmost open drawer, bottom sheet or dialog begins in the order the
+    screen is drawn, or None: a sheet's or a dialog's own id, the open drawer of a
+    DrawerLayout, or a clickable element with no words over nearly the whole screen that
+    has more drawn after it (the shade one taps to close what is open)."""
+    screen = size[0] * size[1]
+    starts = []
+    for at, e in enumerate(elements):
+        if e.resource_id.rsplit("/", 1)[-1] in LAYER_IDS:
+            starts.append(at)
+        elif e.cls.endswith("DrawerLayout"):
+            drawer = _open_drawer(e, elements[at + 1:])
+            if drawer is not None:
+                starts.append(at + 1 + drawer)
+        elif (e.clickable and not e.label and screen and e.area >= COVER_SHARE * screen
+              and at + 1 < len(elements)):
+            starts.append(at)
+    return max(starts, default=None)
+
+
+def _open_drawer(layout: Element, later: list[Element]) -> int | None:
+    """The place in `later` of the DrawerLayout's open drawer: as tall as the layout, at
+    its left or right side, between 40% and 90% of its width, and with everything drawn
+    after it in the layout lying wholly within it (its own items, never the page's). None
+    when the drawer is closed: a closed drawer is not on the screen."""
+    x1, y1, x2, y2 = layout.bounds
+    width = x2 - x1
+
+    def within(e: Element, box: tuple[int, int, int, int]) -> bool:
+        cx, cy = e.center
+        return box[0] <= cx < box[2] and box[1] <= cy < box[3]
+
+    for n, e in enumerate(later):
+        ex1, ey1, ex2, ey2 = e.bounds
+        if not within(e, layout.bounds):
+            continue
+        if ((ey1, ey2) != (y1, y2) or (ex1 != x1 and ex2 != x2)
+                or not DRAWER_SHARE * width <= ex2 - ex1 <= 0.9 * width):
+            continue
+        if all(o.bounds[0] >= ex1 and o.bounds[1] >= ey1 and o.bounds[2] <= ex2
+               and o.bounds[3] <= ey2 for o in later[n + 1:] if within(o, layout.bounds)):
+            return n
+    return None
+
+
+def field_line(box: Any) -> tuple[int, RGB] | None:
+    """The line a text field draws under its text, wherever it is: on the field's edge or
+    a few pixels above it (a classic Android field draws its underline inset). The lowest
+    band of rows, in the bottom third of the box, that one colour other than the field's
+    own crosses almost from side to side. Its first row, and its colour that stands out
+    most from the field's; None when there is no such line."""
+    width, height = box.size
+    if width < 8 or height < 8:
+        return None
+    fill = _colours(box)[0][1]
+    top, colour = -1, fill
+    for y in range(height - 1, height - 1 - height // 3, -1):
+        n, main = _colours(box.crop((0, y, width, y + 1)))[0]
+        if n >= LINE_SHARE * width and _group(main) != _group(fill):
+            top = y
+            colour = max((colour, main), key=lambda c: ratio(c, fill))
+        elif top >= 0:
+            break                                # the line has ended
+    return (top, colour) if top >= 0 else None
+
+
+def _group(colour: RGB) -> RGB:
+    return colour[0] >> 3, colour[1] >> 3, colour[2] >> 3
 
 
 def _letters(box: Any, background: RGB) -> Any:
@@ -215,7 +323,7 @@ def _colours(box: Any) -> list[tuple[int, RGB]]:
     worked out from it is not shifted by the grouping."""
     groups: dict[RGB, list[int]] = {}
     for count, (r, g, b) in box.getcolors(maxcolors=box.width * box.height) or []:
-        group = groups.setdefault((r >> 3, g >> 3, b >> 3), [0, 0, 0, 0])
+        group = groups.setdefault(_group((r, g, b)), [0, 0, 0, 0])
         group[0] += count
         group[1] += r * count
         group[2] += g * count
