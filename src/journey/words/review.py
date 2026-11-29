@@ -3,7 +3,7 @@
 People with cognitive or learning disabilities, people reading in a second language, and
 anyone in a hurry depend on plain words: a button that says what it does, an error that
 says what went wrong and what to do, the same thing called by the same name everywhere
-(WCAG 2.2: 3.3.1 Error Identification, 3.3.2 Labels or Instructions, 2.4.6 Headings and
+(WCAG 2.2: 3.3.3 Error Suggestion, 3.3.2 Labels or Instructions, 2.4.6 Headings and
 Labels, 3.2.4 Consistent Identification).
 
 Input: the words on one screen, or on the screens of one journey. Output: one

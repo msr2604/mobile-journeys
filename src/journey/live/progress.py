@@ -146,7 +146,10 @@ def _read(path: Path) -> dict[str, Any]:
 # ---- with no record to go by -------------------------------------------------------------------
 
 def walk_label(folder: str) -> str:
-    """"large-text" -> "Large text walk"."""
+    """"large-text" -> "Large text walk"; the second pass ("capture") by its own name, as
+    the build's plan calls it."""
+    if folder == "capture":
+        return "Second pass (pictures)"
     name = folder.replace("-", " ")
     return f"{name[:1].upper()}{name[1:]} walk"
 

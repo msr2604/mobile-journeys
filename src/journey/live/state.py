@@ -126,7 +126,8 @@ def app_state(ws: Workspace, app: App, platform: Platform, run_id: str = "",
         "walks_about": dict(walks_about or {}),
         # the moves of what is shown: the walk picked or followed, else the run
         "moves": _moves(run_space, steps, book,
-                        f"the {following.root.name} walk" if following else "this run"),
+                        ("the second pass" if following.root.name == "capture"
+                         else f"the {following.root.name} walk") if following else "this run"),
     }
 
 
