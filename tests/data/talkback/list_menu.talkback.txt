@@ -1,0 +1,5 @@
+264 888 807 1011	Edit name/description. In list. 5 items
+264 1014 807 1137	Save all for offline
+264 1140 807 1263	Remove all from offline
+264 1266 807 1389	Export list
+264 1392 807 1515	Delete list

@@ -1,0 +1,4 @@
+0 231 1077 399	Community. Community-related content
+0 402 1077 567	For you. Personalized content
+12 87 135 210	Go back. Button
+150 111 639 180	Default feed view

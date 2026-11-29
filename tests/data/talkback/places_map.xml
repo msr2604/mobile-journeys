@@ -1,0 +1,39 @@
+<hierarchy rotation="0">
+ <node class="android.widget.FrameLayout" bounds="[0,0][1080,2400]">
+  <node class="android.widget.LinearLayout" bounds="[0,0][1080,2400]">
+   <node class="android.widget.FrameLayout" bounds="[0,0][1080,2400]">
+    <node resource-id="org.wikipedia:id/action_bar_root" class="android.widget.FrameLayout" bounds="[0,0][1080,2400]">
+     <node resource-id="android:id/content" class="android.widget.FrameLayout" bounds="[0,0][1080,2400]">
+      <node resource-id="org.wikipedia:id/fragment_container" class="android.widget.FrameLayout" bounds="[0,0][1080,2400]">
+       <node class="android.widget.FrameLayout" bounds="[0,0][1080,2400]">
+        <node resource-id="org.wikipedia:id/mapView" class="android.widget.FrameLayout" content-desc="Showing a Map created with MapLibre. Scroll by dragging two fingers. Zoom by pinching two fingers." clickable="true" focusable="true" long-clickable="true" bounds="[0,0][1080,2400]">
+         <node class="android.view.SurfaceView" bounds="[0,0][1080,2400]" />
+         <node class="android.widget.ImageView" content-desc="Attribution icon. Activate to show attribution dialog." clickable="true" focusable="true" bounds="[42,2187][97,2242]" />
+        </node>
+        <node resource-id="org.wikipedia:id/controlsContainer" class="android.widget.LinearLayout" bounds="[0,63][1080,2337]">
+         <node resource-id="org.wikipedia:id/searchContainer" class="androidx.cardview.widget.CardView" bounds="[21,74][1059,200]">
+          <node class="android.widget.LinearLayout" bounds="[21,74][1059,200]">
+           <node resource-id="org.wikipedia:id/backButton" class="android.widget.ImageView" content-desc="Back" clickable="true" focusable="true" bounds="[21,74][147,200]" />
+           <node text="Search places" resource-id="org.wikipedia:id/searchTextView" class="android.widget.TextView" clickable="true" focusable="true" bounds="[147,74][807,200]" />
+           <node resource-id="org.wikipedia:id/langCodeButton" class="android.widget.FrameLayout" content-desc="Filter language" clickable="true" focusable="true" bounds="[807,74][933,200]">
+            <node text="EN" resource-id="org.wikipedia:id/langCodeText" class="android.widget.TextView" bounds="[842,110][897,163]" />
+           </node>
+           <node resource-id="org.wikipedia:id/tabsButton" class="android.widget.FrameLayout" content-desc="Show tabs" clickable="true" focusable="true" bounds="[933,74][1059,200]">
+            <node text="10" resource-id="org.wikipedia:id/tabsCountText" class="android.widget.TextView" bounds="[968,110][1023,163]" />
+           </node>
+          </node>
+         </node>
+         <node resource-id="org.wikipedia:id/viewButtonsGroup" class="android.widget.LinearLayout" bounds="[392,221][687,337]">
+          <node text="Map" resource-id="org.wikipedia:id/mapViewButton" class="android.widget.RadioButton" checkable="true" checked="true" clickable="true" focusable="true" bounds="[392,221][550,337]" />
+          <node text="List" resource-id="org.wikipedia:id/listViewButton" class="android.widget.RadioButton" checkable="true" clickable="true" focusable="true" bounds="[542,221][687,337]" />
+         </node>
+        </node>
+        <node resource-id="org.wikipedia:id/myLocationButton" class="android.widget.Button" clickable="true" focusable="true" bounds="[891,2148][1038,2295]" />
+       </node>
+      </node>
+     </node>
+    </node>
+   </node>
+  </node>
+ </node>
+</hierarchy>

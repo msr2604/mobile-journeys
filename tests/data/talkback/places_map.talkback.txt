@@ -1,0 +1,9 @@
+0 0 1077 2397	Showing a Map created with MapLibre. Scroll by dragging two fingers. Zoom by pinching two fingers.
+42 2187 96 2241	Attribution icon. Activate to show attribution dialog.. Button
+21 75 144 198	Back. Button
+147 75 804 198	Search places
+807 75 930 198	Filter language
+933 75 1056 198	Show tabs. Out of list
+393 222 549 336	checked. Map. Radio button. 1 of 2
+543 222 684 336	not checked. List. Radio button. 2 of 2. In list. 2 items
+891 2148 1035 2292	Button

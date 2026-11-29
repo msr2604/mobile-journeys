@@ -1,0 +1,43 @@
+<hierarchy rotation="0">
+ <node class="android.widget.FrameLayout" bounds="[263,886][808,1516]">
+  <node class="android.widget.FrameLayout" bounds="[263,886][808,1516]">
+   <node class="android.widget.ListView" focusable="true" bounds="[263,886][808,1516]">
+    <node class="android.widget.LinearLayout" bounds="[263,886][808,1012]">
+     <node resource-id="org.wikipedia:id/content" class="android.widget.LinearLayout" bounds="[263,886][808,1012]">
+      <node class="android.widget.RelativeLayout" bounds="[305,920][766,977]">
+       <node text="Edit name/description" resource-id="org.wikipedia:id/title" class="android.widget.TextView" bounds="[305,920][766,977]" />
+      </node>
+     </node>
+    </node>
+    <node class="android.widget.LinearLayout" bounds="[263,1012][808,1138]">
+     <node resource-id="org.wikipedia:id/content" class="android.widget.LinearLayout" bounds="[263,1012][808,1138]">
+      <node class="android.widget.RelativeLayout" bounds="[305,1046][766,1103]">
+       <node text="Save all for offline" resource-id="org.wikipedia:id/title" class="android.widget.TextView" bounds="[305,1046][766,1103]" />
+      </node>
+     </node>
+    </node>
+    <node class="android.widget.LinearLayout" bounds="[263,1138][808,1264]">
+     <node resource-id="org.wikipedia:id/content" class="android.widget.LinearLayout" bounds="[263,1138][808,1264]">
+      <node class="android.widget.RelativeLayout" bounds="[305,1172][766,1229]">
+       <node text="Remove all from offline" resource-id="org.wikipedia:id/title" class="android.widget.TextView" bounds="[305,1172][766,1229]" />
+      </node>
+     </node>
+    </node>
+    <node class="android.widget.LinearLayout" bounds="[263,1264][808,1390]">
+     <node resource-id="org.wikipedia:id/content" class="android.widget.LinearLayout" bounds="[263,1264][808,1390]">
+      <node class="android.widget.RelativeLayout" bounds="[305,1298][766,1355]">
+       <node text="Export list" resource-id="org.wikipedia:id/title" class="android.widget.TextView" bounds="[305,1298][766,1355]" />
+      </node>
+     </node>
+    </node>
+    <node class="android.widget.LinearLayout" bounds="[263,1390][808,1516]">
+     <node resource-id="org.wikipedia:id/content" class="android.widget.LinearLayout" bounds="[263,1390][808,1516]">
+      <node class="android.widget.RelativeLayout" bounds="[305,1424][766,1481]">
+       <node text="Delete list" resource-id="org.wikipedia:id/title" class="android.widget.TextView" bounds="[305,1424][766,1481]" />
+      </node>
+     </node>
+    </node>
+   </node>
+  </node>
+ </node>
+</hierarchy>

@@ -1,0 +1,12 @@
+0 75 144 219	Navigate up. Button
+159 105 354 186	Games
+954 84 1077 207	More. Button. Out of list
+42 231 306 354	Selected. English. Check box
+330 231 540 354	Not selected. español. Check box
+564 231 780 354	Not selected. français. Check box
+804 231 1020 354	Not selected. Deutsch. Check box
+1044 231 1077 354	Not selected. Check box. In list. 5 items
+42 399 546 480	Which came first?. Out of list
+42 525 879 1401	November 29. The Modoc War begins with the Battle of Lost River.. The Meiji Constitution goes into effect in Japan, and the first Diet convenes.. disabled
+351 1236 837 1359	Play today's game. Button
+924 525 1077 1401	November 28. You're on question 4.. In list. 5 items

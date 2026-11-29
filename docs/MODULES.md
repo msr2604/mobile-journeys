@@ -204,6 +204,12 @@ $0.21: five of its moves were replayed, and the model made six (confirming the a
 ready, where a picture had closed a panel, and judging the end). Every run's own cost is
 on the dashboard.
 
+What the screen reader says is simulated in code, from the screen's tree, not heard from a
+real one. Measured against TalkBack on 20 native Wikipedia screens it makes 249 of
+TalkBack's 250 stops, in the same order, and no stop TalkBack does not make; it does not
+read web content, headings or the hints TalkBack adds
+([how close it is](../src/journey/screenreader/README.md#how-close-it-is-to-talkback)).
+
 What this is not: a replacement for testing with people who use these tools every day, or
 a statement that an app conforms to WCAG. A machine can show that a rule is broken; it
 cannot show that a rule is met. The scorecard says "no problem found", never "passes".

@@ -1,0 +1,14 @@
+21 75 144 198	Back. Button
+147 75 804 198	Search places
+807 75 930 198	Filter language
+933 75 1056 198	Show tabs. Out of list
+393 222 549 336	not checked. Map. Radio button. 1 of 2
+543 222 684 336	checked. List. Radio button. 2 of 2. In list. 2 items
+0 360 1077 618	Eiffel Tower. Tower in Paris, France
+0 621 1077 942	Organisation internationale de la Francophonie. International organization
+0 945 1077 1203	Champ de Mars. Public park in Paris, France
+0 1206 1077 1527	International Chamber of Commerce. Global business organization and dispute resolver
+0 1530 1077 1788	Exposition Universelle (1900). World's Fair held in Paris, France
+0 1791 1077 2049	Passy station. Métro station in Paris, France
+0 2052 1077 2310	Bir-Hakeim station. Metro station in Paris, France
+0 2313 1077 2334	Iéna station, Metro station in Paris, France. In list. 53 items

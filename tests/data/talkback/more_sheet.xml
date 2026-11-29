@@ -1,0 +1,46 @@
+<hierarchy rotation="0">
+ <node class="android.widget.FrameLayout" bounds="[0,0][1080,2400]">
+  <node class="android.widget.LinearLayout" bounds="[0,0][1080,2400]">
+   <node class="android.widget.FrameLayout" bounds="[0,0][1080,2400]">
+    <node resource-id="org.wikipedia:id/action_bar_root" class="android.widget.FrameLayout" bounds="[0,0][1080,2400]">
+     <node resource-id="android:id/content" class="android.widget.FrameLayout" bounds="[0,0][1080,2400]">
+      <node resource-id="org.wikipedia:id/container" class="android.widget.FrameLayout" bounds="[0,0][1080,2400]">
+       <node resource-id="org.wikipedia:id/coordinator" class="android.view.ViewGroup" bounds="[0,0][1080,2400]">
+        <node resource-id="org.wikipedia:id/touch_outside" class="android.view.View" clickable="true" bounds="[0,0][1080,2400]" />
+        <node resource-id="org.wikipedia:id/design_bottom_sheet" class="android.widget.FrameLayout" bounds="[0,1695][1080,2400]">
+         <node class="android.widget.FrameLayout" bounds="[0,1695][1080,2337]">
+          <node class="android.widget.ScrollView" focusable="true" bounds="[0,1695][1080,2337]">
+           <node class="android.widget.LinearLayout" bounds="[0,1695][1080,2337]">
+            <node resource-id="org.wikipedia:id/main_drawer_account_container" class="android.widget.LinearLayout" clickable="true" focusable="true" bounds="[0,1706][1080,1832]">
+             <node resource-id="org.wikipedia:id/main_drawer_account_avatar" class="android.widget.ImageView" bounds="[42,1737][105,1800]" />
+             <node text="Log in / join Wikipedia" resource-id="org.wikipedia:id/main_drawer_login_button" class="android.widget.TextView" bounds="[168,1706][584,1832]" />
+            </node>
+            <node class="android.view.View" bounds="[0,1832][1080,1833]" />
+            <node resource-id="org.wikipedia:id/main_drawer_games_hub_container" class="android.widget.LinearLayout" clickable="true" focusable="true" bounds="[0,1833][1080,1959]">
+             <node class="android.widget.ImageView" bounds="[42,1864][105,1927]" />
+             <node text="Games" class="android.widget.TextView" bounds="[168,1867][1038,1924]" />
+            </node>
+            <node resource-id="org.wikipedia:id/main_drawer_places_container" class="android.widget.LinearLayout" clickable="true" focusable="true" bounds="[0,1959][1080,2085]">
+             <node class="android.widget.ImageView" bounds="[42,1990][105,2053]" />
+             <node text="Places" class="android.widget.TextView" bounds="[168,1993][1038,2050]" />
+            </node>
+            <node resource-id="org.wikipedia:id/main_drawer_settings_container" class="android.widget.LinearLayout" clickable="true" focusable="true" bounds="[0,2085][1080,2211]">
+             <node class="android.widget.ImageView" bounds="[42,2116][105,2179]" />
+             <node text="Settings" class="android.widget.TextView" bounds="[168,2119][1038,2176]" />
+            </node>
+            <node resource-id="org.wikipedia:id/main_drawer_donate_container" class="android.widget.LinearLayout" clickable="true" focusable="true" bounds="[0,2211][1080,2337]">
+             <node class="android.widget.ImageView" bounds="[42,2242][105,2305]" />
+             <node text="Donate" class="android.widget.TextView" bounds="[168,2245][1038,2302]" />
+            </node>
+           </node>
+          </node>
+         </node>
+        </node>
+       </node>
+      </node>
+     </node>
+    </node>
+   </node>
+  </node>
+ </node>
+</hierarchy>

@@ -1,0 +1,5 @@
+0 1707 1077 1830	Log in / join Wikipedia
+0 1833 1077 1956	Games
+0 1959 1077 2082	Places
+0 2085 1077 2208	Settings
+0 2211 1077 2334	Donate

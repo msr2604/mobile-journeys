@@ -1,0 +1,22 @@
+0 63 1077 2334	List
+0 75 144 219	Navigate up. Button
+168 99 948 192	Editing. Moon. Edit box
+951 99 1053 189	Clear query. Button. Out of list
+21 234 261 357	selected. Tab. ENGLISH
+42 264 102 324	selected. EN. 1 of 5
+264 234 510 357	Tab. ESPAÑOL
+285 264 345 324	ES. 2 of 5
+513 234 774 357	Tab. FRANÇAIS
+534 264 594 324	FR. 3 of 5
+777 234 873 357	Tab. DEUTSCH
+798 264 858 324	DE. 4 of 5. In list. 5 items
+876 234 1056 357	more. Button. Out of list
+0 360 1077 588	Moon. Natural satellite orbiting Earth
+0 591 1077 819	Moon landing. Arrival of a spacecraft on the Moon's surface
+0 822 1077 1050	Moons of Saturn. Natural satellites of the planet Saturn
+0 1053 1077 1326	Moon landing conspiracy theories. Claims that the Apollo Moon landings were faked
+0 1329 1077 1557	Sun Myung Moon. Korean religious leader (1920–2012)
+0 1560 1077 1788	Moons of Jupiter. Natural satellites of the planet Jupiter
+0 1791 1077 2019	Moon Knight. Marvel Comics fictional character
+0 2022 1077 2250	Keith Moon. English rock drummer (1946–1978)
+0 2253 1077 2334	Moonlight (2016 film). In list. 30 items

@@ -1,0 +1,16 @@
+42 1146 177 1269	Reading
+42 1272 1035 1326	140%
+42 1338 123 1419	Decrease text size
+126 1356 951 1401	69%. Slider
+954 1338 1035 1419	Increase text size
+147 1464 528 1587	sans-serif. Button
+552 1464 933 1587	serif. Button
+138 1632 1035 1755	ON. Reading focus mode. Switch
+138 1737 747 1773	Hides edit features and bottom toolbar on scroll
+42 1863 156 1911	Theme
+291 1926 393 2028	Aa. Button
+423 1926 525 2028	Aa. Button
+555 1926 657 2028	Aa. Button. disabled
+684 1926 786 2028	Aa. Button. disabled
+42 2043 1035 2166	ON. Match system theme. Switch
+42 2169 1035 2292	ON. Image dimming (in Dark theme). Switch. disabled

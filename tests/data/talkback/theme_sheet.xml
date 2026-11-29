@@ -1,0 +1,52 @@
+<hierarchy rotation="0">
+ <node class="android.widget.FrameLayout" bounds="[0,0][1080,2400]">
+  <node class="android.widget.LinearLayout" bounds="[0,0][1080,2400]">
+   <node class="android.widget.FrameLayout" bounds="[0,0][1080,2400]">
+    <node resource-id="org.wikipedia:id/action_bar_root" class="android.widget.FrameLayout" bounds="[0,0][1080,2400]">
+     <node resource-id="android:id/content" class="android.widget.FrameLayout" bounds="[0,0][1080,2400]">
+      <node resource-id="org.wikipedia:id/container" class="android.widget.FrameLayout" bounds="[0,0][1080,2400]">
+       <node resource-id="org.wikipedia:id/coordinator" class="android.view.ViewGroup" bounds="[0,0][1080,2400]">
+        <node resource-id="org.wikipedia:id/touch_outside" class="android.view.View" clickable="true" bounds="[0,0][1080,2400]" />
+        <node resource-id="org.wikipedia:id/design_bottom_sheet" class="android.widget.FrameLayout" bounds="[0,1112][1080,2400]">
+         <node class="android.widget.FrameLayout" bounds="[0,1112][1080,2337]">
+          <node class="android.widget.ScrollView" focusable="true" bounds="[0,1112][1080,2337]">
+           <node class="android.widget.LinearLayout" bounds="[0,1112][1080,2337]">
+            <node class="android.view.View" bounds="[508,1133][571,1144]" />
+            <node text="Reading" resource-id="org.wikipedia:id/textSettingsCategory" class="android.widget.TextView" bounds="[42,1144][179,1270]" />
+            <node text="140%" resource-id="org.wikipedia:id/text_size_percent" class="android.widget.TextView" bounds="[42,1270][1038,1327]" />
+            <node class="android.widget.LinearLayout" bounds="[42,1338][1038,1422]">
+             <node text="T" resource-id="org.wikipedia:id/buttonDecreaseTextSize" class="android.widget.TextView" content-desc="Decrease text size" clickable="true" focusable="true" bounds="[42,1338][126,1422]" />
+             <node text="9.0" resource-id="org.wikipedia:id/text_size_seek_bar" class="android.widget.SeekBar" focusable="true" bounds="[126,1356][954,1403]" />
+             <node text="T" resource-id="org.wikipedia:id/buttonIncreaseTextSize" class="android.widget.TextView" content-desc="Increase text size" clickable="true" focusable="true" bounds="[954,1338][1038,1422]" />
+            </node>
+            <node resource-id="org.wikipedia:id/fontFamilyContainer" class="android.widget.LinearLayout" bounds="[146,1464][934,1590]">
+             <node text="sans-serif" resource-id="org.wikipedia:id/button_font_family_sans_serif" class="android.widget.Button" clickable="true" focusable="true" bounds="[146,1464][529,1590]" />
+             <node text="serif" resource-id="org.wikipedia:id/button_font_family_serif" class="android.widget.Button" clickable="true" focusable="true" bounds="[550,1464][934,1590]" />
+            </node>
+            <node resource-id="org.wikipedia:id/readingFocusModeContainer" class="android.widget.LinearLayout" bounds="[42,1632][1038,1758]">
+             <node class="android.widget.ImageView" bounds="[42,1664][105,1727]" />
+             <node text="Reading focus mode" resource-id="org.wikipedia:id/theme_chooser_reading_focus_mode_switch" class="android.widget.Switch" checkable="true" checked="true" clickable="true" focusable="true" bounds="[137,1632][1038,1758]" />
+            </node>
+            <node text="Hides edit features and bottom toolbar on scroll" resource-id="org.wikipedia:id/theme_chooser_reading_focus_mode_description" class="android.widget.TextView" bounds="[137,1737][749,1776]" />
+            <node class="android.view.View" bounds="[42,1818][1038,1819]" />
+            <node text="Theme" class="android.widget.TextView" bounds="[42,1861][158,1912]" />
+            <node class="android.widget.LinearLayout" bounds="[42,1912][1038,2043]">
+             <node text="Aa" resource-id="org.wikipedia:id/button_theme_light" class="android.widget.Button" clickable="true" focusable="true" bounds="[291,1925][396,2030]" />
+             <node text="Aa" resource-id="org.wikipedia:id/button_theme_sepia" class="android.widget.Button" clickable="true" focusable="true" bounds="[422,1925][527,2030]" />
+             <node text="Aa" resource-id="org.wikipedia:id/button_theme_dark" class="android.widget.Button" clickable="true" enabled="false" focusable="true" bounds="[553,1925][658,2030]" />
+             <node text="Aa" resource-id="org.wikipedia:id/button_theme_black" class="android.widget.Button" clickable="true" enabled="false" focusable="true" bounds="[684,1925][789,2030]" />
+            </node>
+            <node text="Match system theme" resource-id="org.wikipedia:id/theme_chooser_match_system_theme_switch" class="android.widget.Switch" checkable="true" checked="true" clickable="true" focusable="true" bounds="[42,2043][1038,2169]" />
+            <node text="Image dimming (in Dark theme)" resource-id="org.wikipedia:id/theme_chooser_dark_mode_dim_images_switch" class="android.widget.Switch" checkable="true" checked="true" clickable="true" enabled="false" focusable="true" bounds="[42,2169][1038,2295]" />
+           </node>
+          </node>
+         </node>
+        </node>
+       </node>
+      </node>
+     </node>
+    </node>
+   </node>
+  </node>
+ </node>
+</hierarchy>

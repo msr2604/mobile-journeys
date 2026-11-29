@@ -1,0 +1,8 @@
+0 294 1077 468	Default feed view. Choose which feed displays first when you open the app
+42 558 228 609	Community
+0 633 1077 804	Modules. Turn on or off "Community" feed modules
+42 897 162 948	For you
+0 972 1077 1143	Modules. Turn on or off "For you" feed modules
+0 1146 1077 1317	What's driving your feed. Topics and articles shaping your content
+12 87 135 210	Go back. Button
+150 111 915 180	Customize your Home feed

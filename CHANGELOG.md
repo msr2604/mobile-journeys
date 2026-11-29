@@ -142,3 +142,12 @@ First public version, created by Mayuresh Raut.
   say when it is slow; a median over 3 s is a lesson signal (`slow_screen_reads`), so
   `journey reflect` can suggest checking what else is running on the machine. Runs saved
   before this show nothing.
+- The simulated screen reader was measured against TalkBack on 20 native Wikipedia
+  screens: it makes 249 of TalkBack's 250 stops (240 before), 97% under the same name
+  (89% before), in the same order, and no stop TalkBack does not make (11 before). Text
+  inside a control with a name of its own is no longer a stop; a focusable part of a row
+  is a stop of its own and not in the row's name; a scroll view is not a stop; a Compose
+  card in a same-size outer box is one stop; a small control floating over a map or a
+  list is not counted as an order jump. The recorded screens are test data, and what is
+  not modelled (web content, headings, TalkBack's hints) is listed in the screen reader's
+  README.

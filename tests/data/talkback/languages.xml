@@ -1,0 +1,72 @@
+<hierarchy rotation="0">
+ <node class="android.widget.FrameLayout" bounds="[0,0][1080,2400]">
+  <node class="android.widget.LinearLayout" bounds="[0,0][1080,2400]">
+   <node class="android.widget.FrameLayout" bounds="[0,0][1080,2400]">
+    <node resource-id="org.wikipedia:id/action_bar_root" class="android.widget.FrameLayout" bounds="[0,0][1080,2400]">
+     <node resource-id="android:id/content" class="android.widget.FrameLayout" bounds="[0,0][1080,2400]">
+      <node resource-id="org.wikipedia:id/fragment_container" class="android.widget.FrameLayout" bounds="[0,0][1080,2400]">
+       <node class="android.widget.LinearLayout" bounds="[0,63][1080,2337]">
+        <node resource-id="org.wikipedia:id/toolbar" class="android.view.ViewGroup" bounds="[0,63][1080,231]">
+         <node class="android.widget.ImageButton" content-desc="Navigate up" clickable="true" focusable="true" bounds="[0,73][147,220]" />
+         <node text="Wikipedia languages" class="android.widget.TextView" bounds="[157,104][744,189]" />
+         <node class="androidx.appcompat.widget.LinearLayoutCompat" bounds="[975,73][1080,220]">
+          <node class="android.widget.ImageView" content-desc="More options" clickable="true" focusable="true" long-clickable="true" bounds="[975,83][1080,209]" />
+         </node>
+        </node>
+        <node resource-id="org.wikipedia:id/wikipedia_languages_recycler" class="androidx.recyclerview.widget.RecyclerView" focusable="true" bounds="[0,231][1080,2337]">
+         <node class="android.widget.LinearLayout" bounds="[0,231][1080,378]">
+          <node text="Your languages" resource-id="org.wikipedia:id/section_header_text" class="android.widget.TextView" bounds="[42,252][302,378]" />
+         </node>
+         <node class="android.widget.LinearLayout" clickable="true" focusable="true" long-clickable="true" bounds="[0,378][1080,504]">
+          <node text="1" resource-id="org.wikipedia:id/wiki_language_order" class="android.widget.TextView" bounds="[16,378][142,504]" />
+          <node resource-id="org.wikipedia:id/wiki_language_code" class="android.widget.FrameLayout" focusable="true" bounds="[179,409][242,472]">
+           <node text="EN" resource-id="org.wikipedia:id/langCodeText" class="android.widget.TextView" bounds="[183,414][238,467]" />
+          </node>
+          <node text="English" resource-id="org.wikipedia:id/wiki_language_title" class="android.widget.TextView" bounds="[242,401][933,480]" />
+          <node resource-id="org.wikipedia:id/wiki_language_drag_handle" class="android.widget.ImageView" bounds="[933,378][1080,504]" />
+         </node>
+         <node class="android.widget.LinearLayout" clickable="true" focusable="true" long-clickable="true" bounds="[0,504][1080,630]">
+          <node text="2" resource-id="org.wikipedia:id/wiki_language_order" class="android.widget.TextView" bounds="[16,504][142,630]" />
+          <node resource-id="org.wikipedia:id/wiki_language_code" class="android.widget.FrameLayout" focusable="true" bounds="[179,535][242,598]">
+           <node text="ES" resource-id="org.wikipedia:id/langCodeText" class="android.widget.TextView" bounds="[183,540][238,593]" />
+          </node>
+          <node text="Español" resource-id="org.wikipedia:id/wiki_language_title" class="android.widget.TextView" bounds="[242,527][933,606]" />
+          <node resource-id="org.wikipedia:id/wiki_language_drag_handle" class="android.widget.ImageView" bounds="[933,504][1080,630]" />
+         </node>
+         <node class="android.widget.LinearLayout" clickable="true" focusable="true" long-clickable="true" bounds="[0,630][1080,756]">
+          <node text="3" resource-id="org.wikipedia:id/wiki_language_order" class="android.widget.TextView" bounds="[16,630][142,756]" />
+          <node resource-id="org.wikipedia:id/wiki_language_code" class="android.widget.FrameLayout" focusable="true" bounds="[179,661][242,724]">
+           <node text="FR" resource-id="org.wikipedia:id/langCodeText" class="android.widget.TextView" bounds="[183,666][238,719]" />
+          </node>
+          <node text="Français" resource-id="org.wikipedia:id/wiki_language_title" class="android.widget.TextView" bounds="[242,653][933,732]" />
+          <node resource-id="org.wikipedia:id/wiki_language_drag_handle" class="android.widget.ImageView" bounds="[933,630][1080,756]" />
+         </node>
+         <node class="android.widget.LinearLayout" clickable="true" focusable="true" long-clickable="true" bounds="[0,756][1080,882]">
+          <node text="4" resource-id="org.wikipedia:id/wiki_language_order" class="android.widget.TextView" bounds="[16,756][142,882]" />
+          <node resource-id="org.wikipedia:id/wiki_language_code" class="android.widget.FrameLayout" focusable="true" bounds="[179,787][242,850]">
+           <node text="DE" resource-id="org.wikipedia:id/langCodeText" class="android.widget.TextView" bounds="[183,792][238,845]" />
+          </node>
+          <node text="Deutsch" resource-id="org.wikipedia:id/wiki_language_title" class="android.widget.TextView" bounds="[242,779][933,858]" />
+          <node resource-id="org.wikipedia:id/wiki_language_drag_handle" class="android.widget.ImageView" bounds="[933,756][1080,882]" />
+         </node>
+         <node class="android.widget.LinearLayout" clickable="true" focusable="true" long-clickable="true" bounds="[0,882][1080,1008]">
+          <node text="5" resource-id="org.wikipedia:id/wiki_language_order" class="android.widget.TextView" bounds="[16,882][142,1008]" />
+          <node resource-id="org.wikipedia:id/wiki_language_code" class="android.widget.FrameLayout" focusable="true" bounds="[179,913][242,976]">
+           <node text="IT" resource-id="org.wikipedia:id/langCodeText" class="android.widget.TextView" bounds="[183,918][238,971]" />
+          </node>
+          <node text="Italiano" resource-id="org.wikipedia:id/wiki_language_title" class="android.widget.TextView" bounds="[242,905][933,984]" />
+          <node resource-id="org.wikipedia:id/wiki_language_drag_handle" class="android.widget.ImageView" bounds="[933,882][1080,1008]" />
+         </node>
+         <node class="android.widget.LinearLayout" clickable="true" focusable="true" bounds="[0,1008][1080,1149]">
+          <node class="android.widget.ImageView" bounds="[47,1047][110,1110]" />
+          <node text="Add language" resource-id="org.wikipedia:id/wiki_language_title" class="android.widget.TextView" bounds="[142,1008][1080,1149]" />
+         </node>
+        </node>
+       </node>
+      </node>
+     </node>
+    </node>
+   </node>
+  </node>
+ </node>
+</hierarchy>

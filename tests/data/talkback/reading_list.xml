@@ -1,0 +1,66 @@
+<hierarchy rotation="0">
+ <node class="android.widget.FrameLayout" bounds="[0,0][1080,2400]">
+  <node class="android.widget.LinearLayout" bounds="[0,0][1080,2400]">
+   <node class="android.widget.FrameLayout" bounds="[0,0][1080,2400]">
+    <node resource-id="org.wikipedia:id/action_bar_root" class="android.widget.FrameLayout" bounds="[0,0][1080,2400]">
+     <node resource-id="android:id/content" class="android.widget.FrameLayout" bounds="[0,0][1080,2400]">
+      <node resource-id="org.wikipedia:id/fragment_container" class="android.widget.FrameLayout" bounds="[0,0][1080,2400]">
+       <node resource-id="org.wikipedia:id/fragment_reading_list_coordinator" class="android.widget.ScrollView" scrollable="true" bounds="[0,63][1080,2337]">
+        <node resource-id="org.wikipedia:id/reading_list_app_bar" class="android.widget.LinearLayout" bounds="[0,63][1080,693]">
+         <node resource-id="org.wikipedia:id/reading_list_toolbar_container" class="android.widget.FrameLayout" bounds="[0,63][1080,693]">
+          <node resource-id="org.wikipedia:id/reading_list_header" class="android.widget.FrameLayout" bounds="[0,63][1080,693]">
+           <node resource-id="org.wikipedia:id/reading_list_header_image_gradient" class="android.view.View" bounds="[0,63][1080,693]" />
+           <node resource-id="org.wikipedia:id/reading_list_header_image_container" class="android.widget.LinearLayout" bounds="[0,63][1080,693]">
+            <node class="android.widget.LinearLayout" bounds="[0,63][1080,377]">
+             <node resource-id="org.wikipedia:id/reading_list_header_image_0" class="android.widget.ImageView" bounds="[0,63][359,377]" />
+             <node resource-id="org.wikipedia:id/reading_list_header_image_1" class="android.widget.ImageView" bounds="[360,63][719,377]" />
+             <node resource-id="org.wikipedia:id/reading_list_header_image_2" class="android.widget.ImageView" bounds="[720,63][1080,377]" />
+            </node>
+            <node class="android.widget.LinearLayout" bounds="[0,378][1080,693]">
+             <node resource-id="org.wikipedia:id/reading_list_header_image_3" class="android.widget.ImageView" bounds="[0,378][359,693]" />
+             <node resource-id="org.wikipedia:id/reading_list_header_image_4" class="android.widget.ImageView" bounds="[360,378][719,693]" />
+             <node resource-id="org.wikipedia:id/reading_list_header_image_5" class="android.widget.ImageView" bounds="[720,378][1080,693]" />
+            </node>
+           </node>
+          </node>
+          <node resource-id="org.wikipedia:id/reading_list_toolbar" class="android.view.ViewGroup" bounds="[0,63][1080,231]">
+           <node class="android.widget.ImageButton" content-desc="Navigate up" clickable="true" focusable="true" bounds="[0,73][147,220]" />
+           <node class="android.view.View" bounds="[147,63][826,231]" />
+           <node class="androidx.appcompat.widget.LinearLayoutCompat" bounds="[826,73][1080,220]">
+            <node resource-id="org.wikipedia:id/menu_search_lists" class="android.widget.Button" content-desc="Filter my lists" clickable="true" focusable="true" bounds="[826,83][953,209]" />
+            <node resource-id="org.wikipedia:id/menu_sort_options" class="android.widget.Button" content-desc="Sort" clickable="true" focusable="true" long-clickable="true" bounds="[953,83][1080,209]" />
+           </node>
+          </node>
+         </node>
+        </node>
+        <node resource-id="org.wikipedia:id/reading_list_swipe_refresh" class="android.view.ViewGroup" bounds="[0,693][1080,2337]">
+         <node class="android.widget.FrameLayout" bounds="[0,693][1080,2337]">
+          <node resource-id="org.wikipedia:id/reading_list_recycler_view" class="androidx.recyclerview.widget.RecyclerView" focusable="true" bounds="[0,693][1080,2337]">
+           <node class="android.view.ViewGroup" focusable="true" long-clickable="true" bounds="[0,694][1080,1053]">
+            <node resource-id="org.wikipedia:id/item_title_container" class="android.view.ViewGroup" bounds="[42,747][1038,818]">
+             <node text="Kitchen" resource-id="org.wikipedia:id/item_title" class="android.widget.TextView" bounds="[42,747][225,818]" />
+            </node>
+            <node text="1 of 1 article available offline, 2.92 MB" resource-id="org.wikipedia:id/item_reading_list_statistical_description" class="android.widget.TextView" bounds="[42,834][1038,885]" />
+            <node resource-id="org.wikipedia:id/item_share_button" class="android.widget.ImageView" content-desc="Share…" clickable="true" focusable="true" bounds="[11,885][137,1011]" />
+            <node resource-id="org.wikipedia:id/item_overflow_menu" class="android.widget.ImageView" content-desc="More options" clickable="true" focusable="true" bounds="[137,885][263,1011]" />
+           </node>
+           <node class="android.widget.FrameLayout" clickable="true" focusable="true" long-clickable="true" bounds="[0,1054][1080,1285]">
+            <node resource-id="org.wikipedia:id/page_list_item_container" class="android.view.ViewGroup" bounds="[0,1054][1080,1285]">
+             <node text="Teapot" resource-id="org.wikipedia:id/page_list_item_title" class="android.widget.TextView" bounds="[42,1108][891,1165]" />
+             <node text="Vessel for preparing and serving tea" resource-id="org.wikipedia:id/page_list_item_description" class="android.widget.TextView" bounds="[42,1181][891,1232]" />
+             <node resource-id="org.wikipedia:id/page_list_item_image_container" class="android.widget.FrameLayout" bounds="[891,1096][1080,1243]">
+              <node resource-id="org.wikipedia:id/page_list_item_image" class="android.widget.ImageView" content-desc="Image: Teapot" bounds="[891,1096][1038,1243]" />
+             </node>
+            </node>
+           </node>
+          </node>
+         </node>
+        </node>
+       </node>
+      </node>
+     </node>
+    </node>
+   </node>
+  </node>
+ </node>
+</hierarchy>

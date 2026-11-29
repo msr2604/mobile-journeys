@@ -1,0 +1,15 @@
+0 75 144 219	Navigate up. Button
+159 105 741 186	Wikipedia languages
+975 84 1077 207	More options. Button. Out of list
+42 252 300 375	Your languages
+0 378 1077 501	1. English. Unlabelled
+180 411 240 471	EN
+0 504 1077 627	2. Español. Unlabelled
+180 537 240 597	ES
+0 630 1077 753	3. Français. Unlabelled
+180 663 240 723	FR
+0 756 1077 879	4. Deutsch. Unlabelled
+180 789 240 849	DE
+0 882 1077 1005	5. Italiano. Unlabelled
+180 915 240 975	IT
+0 1008 1077 1146	Add language. In list. 7 items

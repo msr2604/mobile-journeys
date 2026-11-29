@@ -1,0 +1,33 @@
+<hierarchy rotation="0">
+ <node class="android.widget.FrameLayout" bounds="[28,740][1052,1660]">
+  <node class="android.widget.LinearLayout" bounds="[91,950][989,1450]">
+   <node class="android.widget.FrameLayout" bounds="[91,950][989,1450]">
+    <node resource-id="org.wikipedia:id/action_bar_root" class="android.widget.FrameLayout" bounds="[91,950][989,1450]">
+     <node resource-id="android:id/content" class="android.widget.FrameLayout" bounds="[91,950][989,1450]">
+      <node resource-id="org.wikipedia:id/parentPanel" class="androidx.appcompat.widget.LinearLayoutCompat" bounds="[91,950][989,1450]">
+       <node resource-id="org.wikipedia:id/topPanel" class="android.widget.LinearLayout" bounds="[91,950][989,1124]">
+        <node resource-id="org.wikipedia:id/title_template" class="android.widget.LinearLayout" bounds="[91,950][989,1082]">
+         <node text="Clear browsing history" resource-id="org.wikipedia:id/alertTitle" class="android.widget.TextView" bounds="[154,997][778,1082]" />
+        </node>
+        <node resource-id="org.wikipedia:id/titleDividerNoCustom" class="android.view.View" bounds="[91,1082][989,1124]" />
+       </node>
+       <node resource-id="org.wikipedia:id/contentPanel" class="android.widget.FrameLayout" bounds="[91,1124][989,1250]">
+        <node resource-id="org.wikipedia:id/scrollView" class="android.widget.ScrollView" bounds="[91,1124][989,1228]">
+         <node class="android.widget.LinearLayout" bounds="[91,1124][989,1228]">
+          <node text="This will delete all of your browsing history. Are you sure?" resource-id="android:id/message" class="android.widget.TextView" bounds="[91,1124][989,1228]" />
+         </node>
+        </node>
+       </node>
+       <node resource-id="org.wikipedia:id/buttonPanel" class="android.widget.ScrollView" focusable="true" bounds="[91,1250][989,1450]">
+        <node class="android.widget.LinearLayout" bounds="[91,1250][989,1450]">
+         <node text="No" resource-id="android:id/button2" class="android.widget.Button" clickable="true" focusable="true" bounds="[569,1287][737,1413]" />
+         <node text="Yes" resource-id="android:id/button1" class="android.widget.Button" clickable="true" focusable="true" bounds="[758,1287][926,1413]" />
+        </node>
+       </node>
+      </node>
+     </node>
+    </node>
+   </node>
+  </node>
+ </node>
+</hierarchy>

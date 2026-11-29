@@ -1,0 +1,41 @@
+<hierarchy rotation="0">
+ <node class="android.widget.FrameLayout" bounds="[0,0][1080,2400]">
+  <node class="android.widget.LinearLayout" bounds="[0,0][1080,2400]">
+   <node class="android.widget.FrameLayout" bounds="[0,0][1080,2400]">
+    <node resource-id="org.wikipedia:id/action_bar_root" class="android.widget.FrameLayout" bounds="[0,0][1080,2400]">
+     <node resource-id="android:id/content" class="android.widget.FrameLayout" bounds="[0,0][1080,2400]">
+      <node class="androidx.compose.ui.platform.ComposeView" bounds="[0,0][1080,2400]">
+       <node class="android.view.View" bounds="[0,0][1080,2400]">
+        <node class="android.view.View" bounds="[0,0][1080,2400]">
+         <node class="android.view.View" bounds="[0,0][1080,2400]">
+          <node class="android.widget.ScrollView" bounds="[0,231][1080,569]">
+           <node class="android.view.View" clickable="true" focusable="true" bounds="[0,231][1080,400]">
+            <node text="Community" class="android.widget.TextView" bounds="[147,252][374,315]" />
+            <node text="Community-related content" class="android.widget.TextView" bounds="[147,326][600,379]" />
+           </node>
+           <node class="android.view.View" clickable="true" focusable="true" bounds="[0,400][1080,569]">
+            <node text="For you" class="android.widget.TextView" bounds="[147,421][294,484]" />
+            <node text="Personalized content" class="android.widget.TextView" bounds="[147,495][499,548]" />
+           </node>
+          </node>
+          <node class="android.view.View" bounds="[0,0][1080,231]">
+           <node class="android.view.View" bounds="[0,63][1080,231]">
+            <node class="android.view.View" clickable="true" focusable="true" bounds="[12,85][138,211]">
+             <node class="android.view.View" content-desc="Go back" bounds="[43,116][106,179]" />
+             <node class="android.widget.Button" bounds="[22,95][127,200]" />
+            </node>
+            <node class="android.view.View" bounds="[148,84][640,210]">
+             <node text="Default feed view" class="android.widget.TextView" bounds="[148,110][640,183]" />
+            </node>
+           </node>
+          </node>
+         </node>
+        </node>
+       </node>
+      </node>
+     </node>
+    </node>
+   </node>
+  </node>
+ </node>
+</hierarchy>

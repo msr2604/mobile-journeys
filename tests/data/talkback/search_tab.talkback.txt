@@ -1,0 +1,19 @@
+42 105 237 186	Search
+954 75 1077 219	Show tabs. Out of list
+0 231 1077 552	History
+42 240 1035 363	Search Wikipedia. Search Wikipedia
+912 240 1035 363	Voice input search. Button
+828 429 951 552	Filter history. Button
+954 429 1077 552	Clear reading history. Button. 1 of 48
+0 555 1077 699	Nov 29, 2026. 2 of 48
+0 702 1077 930	2026 New Zealand general election. Image: 2026 New Zealand general election. 3 of 48
+0 933 1077 1161	Keith Holyoake. New Zealand politician (1904–1983). Image: Keith Holyoake. 4 of 48
+0 1164 1077 1392	Eiffel Tower. Tower in Paris, France. Image: Eiffel Tower. 5 of 48
+0 1395 1077 1662	2023 New Zealand general election. General election for the 54th Parliament of New Zealand. Image: 2023 New Zealand general election. 6 of 48
+0 1665 1077 1893	New Zealand National Party. Centre-right political party in New Zealand. 7 of 48
+0 1896 1077 2124	Bron Breakker. American professional wrestler (born 1997). Image: Bron Breakker. 8 of 48. In list. 48 items
+0 2127 213 2334	Home. Tab. 1 of 5
+216 2127 429 2334	Saved. Tab. 2 of 5
+432 2127 645 2334	selected. Search. Tab. 3 of 5
+648 2127 861 2334	Activity. Tab. 4 of 5
+864 2127 1077 2334	More. Tab. 5 of 5. In list. 5 items

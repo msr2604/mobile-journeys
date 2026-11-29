@@ -1,0 +1,131 @@
+<hierarchy rotation="0">
+ <node class="android.widget.FrameLayout" bounds="[0,0][1080,2400]">
+  <node class="android.widget.LinearLayout" bounds="[0,0][1080,2400]">
+   <node class="android.widget.FrameLayout" bounds="[0,0][1080,2400]">
+    <node resource-id="org.wikipedia:id/action_bar_root" class="android.widget.FrameLayout" bounds="[0,0][1080,2400]">
+     <node resource-id="android:id/content" class="android.widget.FrameLayout" bounds="[0,0][1080,2400]">
+      <node resource-id="org.wikipedia:id/fragment_container" class="android.widget.FrameLayout" bounds="[0,0][1080,2400]">
+       <node resource-id="org.wikipedia:id/search_container" class="android.widget.LinearLayout" clickable="true" focusable="true" bounds="[0,63][1080,2337]">
+        <node class="android.widget.FrameLayout" bounds="[0,63][1080,231]">
+         <node resource-id="org.wikipedia:id/search_toolbar" class="android.view.ViewGroup" bounds="[0,63][1080,231]">
+          <node class="android.widget.ImageButton" content-desc="Navigate up" clickable="true" focusable="true" bounds="[0,73][147,220]" />
+          <node resource-id="org.wikipedia:id/search_lang_button_container" class="android.widget.LinearLayout" bounds="[147,99][1080,194]">
+           <node resource-id="org.wikipedia:id/search_cab_view" class="androidx.appcompat.widget.LinearLayoutCompat" focusable="true" bounds="[147,99][1075,194]">
+            <node resource-id="org.wikipedia:id/search_bar" class="android.widget.LinearLayout" bounds="[147,99][1075,194]">
+             <node resource-id="org.wikipedia:id/search_edit_frame" class="android.widget.LinearLayout" bounds="[168,99][1054,194]">
+              <node resource-id="org.wikipedia:id/search_plate" class="android.widget.LinearLayout" bounds="[168,99][1054,194]">
+               <node text="Moon" resource-id="org.wikipedia:id/search_src_text" class="android.widget.AutoCompleteTextView" clickable="true" focusable="true" focused="true" long-clickable="true" bounds="[168,99][949,193]" />
+               <node resource-id="org.wikipedia:id/search_close_btn" class="android.widget.ImageView" content-desc="Clear query" clickable="true" focusable="true" bounds="[949,99][1054,191]" />
+              </node>
+             </node>
+            </node>
+           </node>
+          </node>
+         </node>
+        </node>
+        <node resource-id="org.wikipedia:id/search_language_scroll_view_container" class="android.widget.LinearLayout" bounds="[0,231][1080,358]">
+         <node class="android.view.View" bounds="[0,231][1080,232]" />
+         <node resource-id="org.wikipedia:id/search_language_scroll_view" class="android.view.ViewGroup" bounds="[0,232][1080,358]">
+          <node resource-id="org.wikipedia:id/horizontal_scroll_languages" class="android.widget.HorizontalScrollView" focusable="true" scrollable="true" bounds="[21,232][875,358]">
+           <node class="android.widget.LinearLayout" bounds="[21,232][875,358]">
+            <node class="android.widget.LinearLayout" focusable="true" selected="true" bounds="[21,232][263,358]">
+             <node class="android.widget.LinearLayout" selected="true" bounds="[42,253][242,337]">
+              <node resource-id="org.wikipedia:id/language_code" class="android.widget.FrameLayout" focusable="true" selected="true" bounds="[42,263][105,326]">
+               <node text="EN" resource-id="org.wikipedia:id/langCodeText" class="android.widget.TextView" selected="true" bounds="[46,268][101,321]" />
+              </node>
+              <node text="ENGLISH" resource-id="org.wikipedia:id/language_label" class="android.widget.TextView" selected="true" bounds="[111,273][242,316]" />
+             </node>
+            </node>
+            <node class="android.widget.LinearLayout" clickable="true" focusable="true" bounds="[263,232][512,358]">
+             <node class="android.widget.LinearLayout" bounds="[284,253][491,337]">
+              <node resource-id="org.wikipedia:id/language_code" class="android.widget.FrameLayout" focusable="true" bounds="[284,263][347,326]">
+               <node text="ES" resource-id="org.wikipedia:id/langCodeText" class="android.widget.TextView" bounds="[288,268][343,321]" />
+              </node>
+              <node text="ESPAÑOL" resource-id="org.wikipedia:id/language_label" class="android.widget.TextView" bounds="[353,273][491,316]" />
+             </node>
+            </node>
+            <node class="android.widget.LinearLayout" clickable="true" focusable="true" bounds="[512,232][775,358]">
+             <node class="android.widget.LinearLayout" bounds="[533,253][754,337]">
+              <node resource-id="org.wikipedia:id/language_code" class="android.widget.FrameLayout" focusable="true" bounds="[533,263][596,326]">
+               <node text="FR" resource-id="org.wikipedia:id/langCodeText" class="android.widget.TextView" bounds="[537,268][592,321]" />
+              </node>
+              <node text="FRANÇAIS" resource-id="org.wikipedia:id/language_label" class="android.widget.TextView" bounds="[602,273][754,316]" />
+             </node>
+            </node>
+            <node class="android.widget.LinearLayout" clickable="true" focusable="true" bounds="[775,232][875,358]">
+             <node class="android.widget.LinearLayout" bounds="[796,253][875,337]">
+              <node resource-id="org.wikipedia:id/language_code" class="android.widget.FrameLayout" focusable="true" bounds="[796,263][859,326]">
+               <node text="DE" resource-id="org.wikipedia:id/langCodeText" class="android.widget.TextView" bounds="[800,268][855,321]" />
+              </node>
+              <node text="DEUTSCH" resource-id="org.wikipedia:id/language_label" class="android.widget.TextView" bounds="[865,273][875,316]" />
+             </node>
+            </node>
+           </node>
+          </node>
+          <node text="more" resource-id="org.wikipedia:id/more_languages" class="android.widget.Button" clickable="true" focusable="true" bounds="[875,232][1059,358]" />
+         </node>
+        </node>
+        <node class="android.widget.FrameLayout" bounds="[0,358][1080,2337]">
+         <node resource-id="org.wikipedia:id/fragment_search_results" class="android.widget.FrameLayout" bounds="[0,358][1080,2337]">
+          <node class="androidx.compose.ui.platform.ComposeView" bounds="[0,358][1080,2337]">
+           <node class="android.view.View" bounds="[0,358][1080,2337]">
+            <node class="android.view.View" scrollable="true" bounds="[0,358][1080,2337]">
+             <node class="android.view.View" clickable="true" focusable="true" long-clickable="true" bounds="[0,358][1080,589]">
+              <node text="Moon" class="android.widget.TextView" bounds="[42,408][156,471]" />
+              <node text="Natural satellite orbiting Earth" class="android.widget.TextView" bounds="[42,476][565,539]" />
+              <node class="android.view.View" bounds="[760,411][886,537]" />
+              <node class="android.view.View" bounds="[891,400][1038,547]" />
+             </node>
+             <node class="android.view.View" clickable="true" focusable="true" long-clickable="true" bounds="[0,589][1080,820]">
+              <node text="Moon landing" class="android.widget.TextView" bounds="[42,639][314,702]" />
+              <node text="Arrival of a spacecraft on the Moon's surface" class="android.widget.TextView" bounds="[42,707][820,770]" />
+              <node class="android.view.View" bounds="[891,631][1038,778]" />
+             </node>
+             <node class="android.view.View" clickable="true" focusable="true" long-clickable="true" bounds="[0,820][1080,1051]">
+              <node text="Moons of Saturn" class="android.widget.TextView" bounds="[42,870][374,933]" />
+              <node text="Natural satellites of the planet Saturn" class="android.widget.TextView" bounds="[42,938][693,1001]" />
+              <node class="android.view.View" bounds="[891,862][1038,1009]" />
+             </node>
+             <node class="android.view.View" clickable="true" focusable="true" long-clickable="true" bounds="[0,1051][1080,1329]">
+              <node text="Moon landing conspiracy theories" class="android.widget.TextView" bounds="[42,1093][714,1156]" />
+              <node text="Claims that the Apollo Moon landings were faked" class="android.widget.TextView" bounds="[42,1161][849,1287]" />
+              <node class="android.view.View" bounds="[891,1117][1038,1264]" />
+             </node>
+             <node class="android.view.View" clickable="true" focusable="true" long-clickable="true" bounds="[0,1329][1080,1560]">
+              <node text="Sun Myung Moon" class="android.widget.TextView" bounds="[42,1379][388,1442]" />
+              <node text="Korean religious leader (1920–2012)" class="android.widget.TextView" bounds="[42,1447][674,1510]" />
+              <node class="android.view.View" bounds="[891,1371][1038,1518]" />
+             </node>
+             <node class="android.view.View" clickable="true" focusable="true" long-clickable="true" bounds="[0,1560][1080,1791]">
+              <node text="Moons of Jupiter" class="android.widget.TextView" bounds="[42,1610][383,1673]" />
+              <node text="Natural satellites of the planet Jupiter" class="android.widget.TextView" bounds="[42,1678][701,1741]" />
+              <node class="android.view.View" bounds="[891,1602][1038,1749]" />
+             </node>
+             <node class="android.view.View" clickable="true" focusable="true" long-clickable="true" bounds="[0,1791][1080,2022]">
+              <node text="Moon Knight" class="android.widget.TextView" bounds="[42,1841][295,1904]" />
+              <node text="Marvel Comics fictional character" class="android.widget.TextView" bounds="[42,1909][627,1972]" />
+              <node class="android.view.View" bounds="[891,1833][1038,1980]" />
+             </node>
+             <node class="android.view.View" clickable="true" focusable="true" long-clickable="true" bounds="[0,2022][1080,2253]">
+              <node text="Keith Moon" class="android.widget.TextView" bounds="[42,2072][269,2135]" />
+              <node text="English rock drummer (1946–1978)" class="android.widget.TextView" bounds="[42,2140][653,2203]" />
+              <node class="android.view.View" bounds="[891,2064][1038,2211]" />
+             </node>
+             <node class="android.view.View" clickable="true" focusable="true" long-clickable="true" bounds="[0,2253][1080,2337]">
+              <node text="Moonlight (2016 film)" class="android.widget.TextView" bounds="[42,2303][470,2337]" />
+              <node class="android.view.View" bounds="[891,2295][1038,2337]" />
+             </node>
+            </node>
+           </node>
+          </node>
+         </node>
+         <node resource-id="org.wikipedia:id/search_panel_recent" class="android.widget.FrameLayout" bounds="[0,358][1080,2337]" />
+        </node>
+       </node>
+      </node>
+     </node>
+    </node>
+   </node>
+  </node>
+ </node>
+</hierarchy>

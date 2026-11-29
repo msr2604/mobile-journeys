@@ -1,0 +1,20 @@
+42 105 213 186	Saved
+573 84 699 207	Filter saved articles. Button
+702 84 825 207	Filter my lists. Button
+828 75 951 219	Show tabs
+954 84 1077 207	More options. Button
+0 231 537 348	All articles
+540 231 1077 348	Reading lists. Out of list
+0 351 1077 579	1909 Chinese provincial elections. First Chinese provincial elections
+0 585 1077 960	Cavalier Hotel. Historic building in Virginia, US
+42 795 279 918	Hotels. Button
+0 963 1077 1191	Constitution of the Republic of China. Supreme law of the Republic of China from 1947
+0 1194 1077 1422	DC Comics. American comic book publisher
+0 1428 1077 1656	Eiffel Tower. Tower in Paris, France
+0 1659 1077 1887	Galina Miklínová
+0 1890 1077 2124	Indiana-class battleship. Pre-dreadnought battleship class of the United States Navy. In list. 16 items
+0 2127 213 2334	Home. Tab. 1 of 5
+216 2127 429 2334	selected. Saved. Tab. 2 of 5
+432 2127 645 2334	Search. Tab. 3 of 5
+648 2127 861 2334	Activity. Tab. 4 of 5
+864 2127 1077 2334	More. Tab. 5 of 5. In list. 5 items

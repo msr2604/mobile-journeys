@@ -1,7 +1,9 @@
 """Android's UiAutomator dump turned into a flat list of elements.
 
-Three things real apps do that a naive reader gets wrong are handled here:
+Four things real apps do that a naive reader gets wrong are handled here:
 - a row's label often sits in a child TextView: clickable nodes take their children's text
+  (and so does a node that is focusable without being a list: TalkBack stops on it as one
+  item, and a focusable child inside a row is its own item, not part of the row's name)
 - menu and list items say clickable="false" although tapping them works (AdapterView)
 - Jetpack Compose puts a button's text beside the tappable box, not inside it: a nameless
   tappable box takes the text that lies inside its area
@@ -53,12 +55,13 @@ def parse(xml: str) -> list[Element]:
             if adapter and not el.clickable and el.enabled:
                 el.clickable = True              # an item of a ListView or a menu drop-down
             out.append(el)
-            if owner is not None and not el.clickable:
+            if owner is not None and not _reads_itself(el):
                 text = (el.text or el.desc).strip()
                 if text:
                     owner.child_text.append(text)
                     owned.add(el.index)
-        next_owner = el if el is not None and el.clickable else owner
+                    el.owner = owner.index
+        next_owner = el if el is not None and _reads_itself(el) else owner
         is_list = el is not None and el.scrollable
         is_adapter = el is not None and any(
             el.cls.endswith(c) or f"${c}" in el.cls for c in _ADAPTER_VIEWS)
@@ -68,6 +71,12 @@ def parse(xml: str) -> list[Element]:
     walk(root, None, False, False)
     _name_by_area(out, owned)
     return out
+
+
+def _reads_itself(el: Element) -> bool:
+    """A screen reader stops on this node as one item and reads its children's text with
+    it: it can be pressed, or it takes focus and is not a scrolling list."""
+    return el.clickable or (el.focusable and not el.scroller)
 
 
 def _name_by_area(elements: list[Element], owned: set[int]) -> None:
@@ -87,6 +96,7 @@ def _name_by_area(elements: list[Element], owned: set[int]) -> None:
             box = min(boxes, key=lambda b: b.area)
             if not (box.text or box.desc).strip():
                 box.child_text.append(text)
+                t.owner = box.index
 
 
 def in_front(elements: list[Element], package: str) -> list[Element]:
@@ -99,8 +109,10 @@ def in_front(elements: list[Element], package: str) -> list[Element]:
     mine = [e for e in elements if e.package == package]
     if not package or not mine:
         return elements
-    for index, element in enumerate(mine):
-        element.index = index
+    renumber = {element.index: index for index, element in enumerate(mine)}
+    for element in mine:
+        element.index = renumber[element.index]
+        element.owner = renumber.get(element.owner, -1)
     return mine
 
 

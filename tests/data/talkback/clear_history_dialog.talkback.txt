@@ -1,0 +1,4 @@
+156 999 777 1080	Clear browsing history
+93 1125 987 1227	This will delete all of your browsing history. Are you sure?
+570 1287 735 1410	No. Button
+759 1287 924 1410	Yes. Button

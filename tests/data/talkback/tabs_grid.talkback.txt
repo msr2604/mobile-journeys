@@ -1,0 +1,23 @@
+0 75 144 219	New tab. Button
+849 63 972 228	Back
+975 84 1077 207	More options. Button
+27 243 528 690	New Zealand National Party. Centre-right political party in New Zealand
+405 243 528 366	Close tab. Button
+552 243 1050 690	Eiffel Tower. Tower in Paris, France
+927 243 1050 366	Close tab. Button
+27 717 528 1164	Joe Davis. English snooker and billiards player (1901–1978)
+405 717 528 840	Close tab. Button
+552 717 1050 1164	Saturn. Sixth planet from the Sun
+927 717 1050 840	Close tab. Button
+27 1188 528 1638	Indiana-class battleship. Pre-dreadnought battleship class of the United States Navy
+405 1188 528 1311	Close tab. Button
+552 1188 1050 1638	Mohsen Fakhrizadeh. Iranian nuclear physicist (1961–2020)
+927 1188 1050 1311	Close tab. Button
+27 1662 528 2109	Qom. City in Qom province, Iran
+405 1662 528 1785	Close tab. Button
+552 1662 1050 2109	Constitution of the Republic of China. Supreme law of the Republic of China from 1947
+927 1662 1050 1785	Close tab. Button
+27 2136 528 2334	Kuomintang. Political party in the Republic of China
+405 2136 528 2259	Close tab. Button
+552 2136 1050 2334	1909 Chinese provincial elections. First Chinese provincial elections
+927 2136 1050 2259	Close tab. Button. In grid. 2 columns

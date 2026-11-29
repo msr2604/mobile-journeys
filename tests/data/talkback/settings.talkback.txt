@@ -1,0 +1,15 @@
+0 75 144 219	Navigate up. Button
+159 105 390 186	Settings. Out of list
+0 273 1077 363	General. Heading
+0 366 1077 567	Wikipedia languages. English, español, français, Deutsch, italiano
+0 570 1077 771	Home feed. Customize your Home feed
+0 774 1077 1026	Show link previews. Show a quick preview of articles when tapping on links.
+903 837 1035 960	ON. Switch
+0 1029 1077 1281	Collapse tables. Automatically collapse tables in articles, such as infoboxes, references, and notes.
+903 1095 1035 1218	OFF. Switch
+0 1284 1077 1485	App theme. Light
+0 1488 1077 1689	Editing preference. Source editing
+0 1734 1077 1824	Recommendations. Heading
+0 1827 1077 2079	Discover reading list. Discover is on. Wikipedia will recommend you articles to read.
+0 2124 1077 2214	Donations. Heading
+0 2217 1077 2334	Clear donation history. In list. 25 items

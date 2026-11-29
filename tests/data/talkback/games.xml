@@ -1,0 +1,86 @@
+<hierarchy rotation="0">
+ <node class="android.widget.FrameLayout" bounds="[0,0][1080,2400]">
+  <node class="android.widget.LinearLayout" bounds="[0,0][1080,2400]">
+   <node class="android.widget.FrameLayout" bounds="[0,0][1080,2400]">
+    <node resource-id="org.wikipedia:id/action_bar_root" class="android.widget.FrameLayout" bounds="[0,0][1080,2400]">
+     <node resource-id="android:id/content" class="android.widget.FrameLayout" bounds="[0,0][1080,2400]">
+      <node class="android.widget.LinearLayout" bounds="[0,0][1080,2400]">
+       <node resource-id="org.wikipedia:id/toolbar" class="android.view.ViewGroup" bounds="[0,63][1080,231]">
+        <node class="android.widget.ImageButton" content-desc="Navigate up" clickable="true" focusable="true" bounds="[0,73][147,220]" />
+        <node text="Games" class="android.widget.TextView" bounds="[157,104][355,189]" />
+        <node class="androidx.appcompat.widget.LinearLayoutCompat" bounds="[953,73][1080,220]">
+         <node resource-id="org.wikipedia:id/empty" class="android.widget.Button" content-desc="More" clickable="true" focusable="true" long-clickable="true" bounds="[953,83][1080,209]" />
+        </node>
+       </node>
+       <node resource-id="org.wikipedia:id/fragment_container" class="android.widget.FrameLayout" bounds="[0,231][1080,2337]">
+        <node class="android.view.ViewGroup" bounds="[0,231][1080,2337]">
+         <node class="androidx.compose.ui.platform.ComposeView" bounds="[0,231][1080,2337]">
+          <node class="android.view.View" bounds="[0,231][1080,2337]">
+           <node class="android.view.View" bounds="[0,231][1080,2337]">
+            <node class="android.view.View" scrollable="true" bounds="[0,231][1080,357]">
+             <node class="android.view.View" checkable="true" checked="true" clickable="true" focusable="true" bounds="[42,231][309,357]">
+              <node class="android.view.View" bounds="[32,232][158,358]" />
+              <node text="English" class="android.widget.TextView" bounds="[147,268][267,321]" />
+              <node class="android.widget.CheckBox" bounds="[42,252][309,336]" />
+             </node>
+             <node class="android.view.View" checkable="true" clickable="true" focusable="true" bounds="[330,231][543,357]">
+              <node class="android.view.View" bounds="[288,231][414,357]" />
+              <node text="español" class="android.widget.TextView" bounds="[372,268][501,321]" />
+              <node class="android.widget.CheckBox" bounds="[330,252][543,336]" />
+             </node>
+             <node class="android.view.View" checkable="true" clickable="true" focusable="true" bounds="[564,231][782,357]">
+              <node class="android.view.View" bounds="[522,231][648,357]" />
+              <node text="français" class="android.widget.TextView" bounds="[606,268][740,321]" />
+              <node class="android.widget.CheckBox" bounds="[564,252][782,336]" />
+             </node>
+             <node class="android.view.View" checkable="true" clickable="true" focusable="true" bounds="[803,231][1023,357]">
+              <node class="android.view.View" bounds="[761,231][887,357]" />
+              <node text="Deutsch" class="android.widget.TextView" bounds="[845,268][981,321]" />
+              <node class="android.widget.CheckBox" bounds="[803,252][1023,336]" />
+             </node>
+             <node class="android.view.View" checkable="true" clickable="true" focusable="true" bounds="[1044,231][1080,357]">
+              <node class="android.view.View" bounds="[1044,231][1080,357]" />
+              <node class="android.widget.CheckBox" bounds="[1044,252][1080,336]" />
+             </node>
+            </node>
+            <node class="android.view.View" bounds="[0,378][1080,1423]">
+             <node text="Which came first?" class="android.widget.TextView" bounds="[42,399][547,483]" />
+             <node class="android.view.View" scrollable="true" bounds="[0,504][1080,1423]">
+              <node class="android.view.View" bounds="[42,525][882,1402]">
+               <node class="android.view.View" clickable="true" enabled="false" bounds="[42,525][882,1402]">
+                <node text="November 29" class="android.widget.TextView" bounds="[179,567][438,630]" />
+                <node text="The Modoc War begins with the Battle of Lost River." class="android.widget.TextView" bounds="[84,672][609,798]" />
+                <node class="android.view.View" bounds="[651,672][840,861]" />
+                <node text="The Meiji Constitution goes into effect in Japan, and the first Diet convenes." class="android.widget.TextView" bounds="[84,975][609,1164]" />
+                <node class="android.view.View" bounds="[651,975][840,1164]" />
+                <node class="android.view.View" clickable="true" focusable="true" bounds="[350,1235][840,1361]">
+                 <node text="Play today's game" class="android.widget.TextView" bounds="[413,1266][777,1329]" />
+                 <node class="android.widget.Button" bounds="[350,1245][840,1350]" />
+                </node>
+               </node>
+              </node>
+              <node class="android.view.View" bounds="[924,525][1080,1402]">
+               <node class="android.view.View" clickable="true" enabled="false" bounds="[924,525][1080,1402]">
+                <node class="android.view.View" clickable="true" focusable="true" bounds="[924,525][1080,1402]">
+                 <node text="November 28" class="android.widget.TextView" bounds="[966,725][1080,788]" />
+                 <node text="You're on question 4." class="android.widget.TextView" bounds="[966,788][1080,851]" />
+                </node>
+               </node>
+              </node>
+             </node>
+            </node>
+            <node class="android.view.View" bounds="[478,231][604,242]">
+             <node class="android.view.View" bounds="[478,231][604,242]" />
+            </node>
+           </node>
+          </node>
+         </node>
+        </node>
+       </node>
+      </node>
+     </node>
+    </node>
+   </node>
+  </node>
+ </node>
+</hierarchy>

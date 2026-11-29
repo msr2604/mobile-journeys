@@ -1,8 +1,12 @@
 """The screen-reader part: what is read out, what is wrong, and a journey walked by ear."""
 
+import re
+from itertools import pairwise
+from pathlib import Path
 from typing import Any
 
 from fakes import PNG, FakeLLM, el
+from journey.device import uitree
 from journey.llm import Request
 from journey.screen import Element, Observation
 from journey.screenreader import StepView, announce, audit, find, stop_for, walk
@@ -231,3 +235,106 @@ def test_a_small_button_at_the_end_of_a_heading_is_still_a_small_target() -> Non
         el(0, "Recent searches", clickable=False, bounds=(40, 400, 500, 480)),
         el(1, "Clear", bounds=(900, 400, 1040, 480))))               # 52 by 30 points, far away
     assert [f.index for f in report.findings if f.kind == "tight_target"] == [1]
+
+
+# ---- measured against real TalkBack ----------------------------------------------------
+# tests/data/talkback holds 20 screens of the Wikipedia Android app (org.wikipedia) on an
+# API 37 emulator: NAME.xml is the screen's tree as journey reads it (the uncompressed
+# dump, TalkBack off; trimmed to the app's windows and to attributes that are not at their
+# default), NAME.talkback.txt is what TalkBack 17 said at each stop, in its order, stepping
+# with swipes from the first item to the last ("left top right bottom<TAB>speech", "-" when
+# its focus box was not seen). The test below holds the simulation to those recordings.
+
+TALKBACK = Path(__file__).parent / "data" / "talkback"
+
+
+def recorded(name: str) -> tuple[list[Element], list[tuple[tuple[int, ...] | None, str]]]:
+    elements = uitree.parse((TALKBACK / f"{name}.xml").read_text(encoding="utf-8"))
+    said = []
+    for line in (TALKBACK / f"{name}.talkback.txt").read_text(encoding="utf-8").splitlines():
+        box, speech = line.split("\t")
+        said.append((None if box == "-" else tuple(int(v) for v in box.split()), speech))
+    return elements, said
+
+
+def _words(text: str) -> str:
+    return " " + " ".join(re.sub(r"[^\w]+", " ", text.lower()).split()) + " "
+
+
+def agreement(name: str) -> tuple[int, int, int, int]:
+    """(TalkBack's stops, those the simulation has too, the simulation's extra stops, the
+    found stops that are in the same order): a stop is the same when its name is among the
+    words TalkBack said, or it sits where TalkBack's focus box was."""
+    elements, said = recorded(name)
+    stops = announce(elements)
+    bounds = {e.index: e.bounds for e in elements}
+    used: list[int] = []
+    for box, speech in said:
+        for at, stop in enumerate(stops):
+            near = box is not None and all(abs(a - b) <= 8 for a, b in
+                                           zip(box, bounds[stop.index], strict=True))
+            named = stop.label and _words(stop.label) in _words(speech)
+            if at not in used and (named or near):
+                used.append(at)
+                break
+    in_order = sum(1 for a, b in pairwise(used) if a < b) + bool(used)
+    return len(said), len(used), len(stops) - len(used), in_order
+
+
+def test_the_simulated_reader_agrees_with_talkback_on_recorded_screens() -> None:
+    names = sorted(p.name.removesuffix(".xml") for p in TALKBACK.glob("*.xml"))
+    assert len(names) == 20
+    totals = [sum(n) for n in zip(*(agreement(name) for name in names), strict=True)]
+    talkback, found, extra, in_order = totals
+    assert found / talkback >= 0.99            # 249 of 250 when this was written
+    assert extra == 0
+    assert in_order / found >= 0.99
+
+
+def test_text_inside_a_control_with_its_own_name_is_not_a_stop() -> None:
+    elements, _ = recorded("places_map")     # "EN" and "10" sit in "Filter language", "Show tabs"
+    heard = [s.label for s in announce(elements)]
+    assert {"Filter language", "Show tabs"} <= set(heard)
+    assert not {"EN", "10"} & set(heard)
+
+
+def test_a_focusable_part_of_a_row_is_its_own_stop_and_not_in_the_rows_name() -> None:
+    elements, _ = recorded("languages")      # TalkBack: "1. English", then "EN"
+    heard = [s.label for s in announce(elements)]
+    assert heard[heard.index("1 English"):][:2] == ["1 English", "EN"]
+
+
+def test_a_focusable_scroll_view_does_not_swallow_the_text_inside_it() -> None:
+    elements, _ = recorded("theme_sheet")    # a ScrollView that is focusable but fits
+    heard = [s.label for s in announce(elements)]
+    assert heard[:2] == ["Reading", "140%"]
+
+
+def test_a_compose_card_in_a_same_size_outer_box_is_one_stop() -> None:
+    elements, _ = recorded("games")
+    heard = [s.text for s in announce(elements)]
+    assert "November 28 You're on question 4., button" in heard
+    assert not any(text.startswith("unlabeled, button, disabled") for text in heard)
+
+
+def test_a_control_floating_over_a_map_is_not_an_order_jump() -> None:
+    elements, _ = recorded("places_map")     # the map, its attribution icon, then the top bar
+    found = audit(screen(*elements)).findings
+    assert [f for f in found if f.kind == "order_jump"] == []
+
+
+def test_a_top_bar_read_after_the_content_is_still_an_order_jump() -> None:
+    elements, said = recorded("feed_settings")      # TalkBack too reads "Go back" last
+    assert said[-2][1] == "Go back. Button"
+    found = audit(screen(*elements)).findings
+    assert [f.kind for f in found if f.kind == "order_jump"] == ["order_jump"]
+
+
+def test_the_front_window_keeps_track_of_which_control_reads_a_text() -> None:
+    xml = ('<hierarchy><node package="other" class="X" bounds="[0,0][10,10]"/>'
+           '<node package="app" class="android.widget.FrameLayout" clickable="true" '
+           'content-desc="Show tabs" bounds="[0,0][100,100]">'
+           '<node package="app" class="android.widget.TextView" text="10" '
+           'bounds="[10,10][90,90]"/></node></hierarchy>')
+    elements = uitree.in_front(uitree.parse(xml), "app")
+    assert [(e.index, e.owner) for e in elements] == [(0, -1), (1, 0)]

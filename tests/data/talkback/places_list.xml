@@ -1,0 +1,93 @@
+<hierarchy rotation="0">
+ <node class="android.widget.FrameLayout" bounds="[0,0][1080,2400]">
+  <node class="android.widget.LinearLayout" bounds="[0,0][1080,2400]">
+   <node class="android.widget.FrameLayout" bounds="[0,0][1080,2400]">
+    <node resource-id="org.wikipedia:id/action_bar_root" class="android.widget.FrameLayout" bounds="[0,0][1080,2400]">
+     <node resource-id="android:id/content" class="android.widget.FrameLayout" bounds="[0,0][1080,2400]">
+      <node resource-id="org.wikipedia:id/fragment_container" class="android.widget.FrameLayout" bounds="[0,0][1080,2400]">
+       <node class="android.widget.FrameLayout" bounds="[0,0][1080,2400]">
+        <node resource-id="org.wikipedia:id/controlsContainer" class="android.widget.LinearLayout" bounds="[0,63][1080,2337]">
+         <node resource-id="org.wikipedia:id/searchContainer" class="androidx.cardview.widget.CardView" bounds="[21,74][1059,200]">
+          <node class="android.widget.LinearLayout" bounds="[21,74][1059,200]">
+           <node resource-id="org.wikipedia:id/backButton" class="android.widget.ImageView" content-desc="Back" clickable="true" focusable="true" bounds="[21,74][147,200]" />
+           <node text="Search places" resource-id="org.wikipedia:id/searchTextView" class="android.widget.TextView" clickable="true" focusable="true" bounds="[147,74][807,200]" />
+           <node resource-id="org.wikipedia:id/langCodeButton" class="android.widget.FrameLayout" content-desc="Filter language" clickable="true" focusable="true" bounds="[807,74][933,200]">
+            <node text="EN" resource-id="org.wikipedia:id/langCodeText" class="android.widget.TextView" bounds="[842,110][897,163]" />
+           </node>
+           <node resource-id="org.wikipedia:id/tabsButton" class="android.widget.FrameLayout" content-desc="Show tabs" clickable="true" focusable="true" bounds="[933,74][1059,200]">
+            <node text="10" resource-id="org.wikipedia:id/tabsCountText" class="android.widget.TextView" bounds="[968,110][1023,163]" />
+           </node>
+          </node>
+         </node>
+         <node resource-id="org.wikipedia:id/viewButtonsGroup" class="android.widget.LinearLayout" bounds="[392,221][687,337]">
+          <node text="Map" resource-id="org.wikipedia:id/mapViewButton" class="android.widget.RadioButton" checkable="true" clickable="true" focusable="true" bounds="[392,221][550,337]" />
+          <node text="List" resource-id="org.wikipedia:id/listViewButton" class="android.widget.RadioButton" checkable="true" checked="true" clickable="true" focusable="true" bounds="[542,221][687,337]" />
+         </node>
+         <node resource-id="org.wikipedia:id/listRecyclerView" class="androidx.recyclerview.widget.RecyclerView" focusable="true" scrollable="true" bounds="[0,358][1080,2337]">
+          <node class="android.view.ViewGroup" clickable="true" focusable="true" long-clickable="true" bounds="[0,359][1080,619]">
+           <node class="android.widget.LinearLayout" bounds="[42,391][817,587]">
+            <node text="Eiffel Tower" resource-id="org.wikipedia:id/listItemTitle" class="android.widget.TextView" bounds="[42,391][817,452]" />
+            <node text="Tower in Paris, France" resource-id="org.wikipedia:id/listItemDescription" class="android.widget.TextView" bounds="[42,452][817,516]" />
+            <node resource-id="org.wikipedia:id/listItemDistance" class="android.widget.TextView" bounds="[42,516][817,587]" />
+           </node>
+           <node resource-id="org.wikipedia:id/listItemThumbnail" class="android.widget.ImageView" bounds="[849,395][1038,584]" />
+          </node>
+          <node class="android.view.ViewGroup" clickable="true" focusable="true" long-clickable="true" bounds="[0,620][1080,943]">
+           <node class="android.widget.LinearLayout" bounds="[42,652][817,911]">
+            <node text="Organisation internationale de la Francophonie" resource-id="org.wikipedia:id/listItemTitle" class="android.widget.TextView" bounds="[42,652][817,776]" />
+            <node text="International organization" resource-id="org.wikipedia:id/listItemDescription" class="android.widget.TextView" bounds="[42,776][817,840]" />
+            <node resource-id="org.wikipedia:id/listItemDistance" class="android.widget.TextView" bounds="[42,840][817,911]" />
+           </node>
+           <node resource-id="org.wikipedia:id/listItemThumbnail" class="android.widget.ImageView" bounds="[849,687][1038,876]" />
+          </node>
+          <node class="android.view.ViewGroup" clickable="true" focusable="true" long-clickable="true" bounds="[0,944][1080,1204]">
+           <node class="android.widget.LinearLayout" bounds="[42,976][817,1172]">
+            <node text="Champ de Mars" resource-id="org.wikipedia:id/listItemTitle" class="android.widget.TextView" bounds="[42,976][817,1037]" />
+            <node text="Public park in Paris, France" resource-id="org.wikipedia:id/listItemDescription" class="android.widget.TextView" bounds="[42,1037][817,1101]" />
+            <node resource-id="org.wikipedia:id/listItemDistance" class="android.widget.TextView" bounds="[42,1101][817,1172]" />
+           </node>
+           <node resource-id="org.wikipedia:id/listItemThumbnail" class="android.widget.ImageView" bounds="[849,980][1038,1169]" />
+          </node>
+          <node class="android.view.ViewGroup" clickable="true" focusable="true" long-clickable="true" bounds="[0,1205][1080,1528]">
+           <node class="android.widget.LinearLayout" bounds="[42,1237][817,1496]">
+            <node text="International Chamber of Commerce" resource-id="org.wikipedia:id/listItemTitle" class="android.widget.TextView" bounds="[42,1237][817,1298]" />
+            <node text="Global business organization and dispute resolver" resource-id="org.wikipedia:id/listItemDescription" class="android.widget.TextView" bounds="[42,1298][817,1425]" />
+            <node resource-id="org.wikipedia:id/listItemDistance" class="android.widget.TextView" bounds="[42,1425][817,1496]" />
+           </node>
+           <node resource-id="org.wikipedia:id/listItemThumbnail" class="android.widget.ImageView" bounds="[849,1272][1038,1461]" />
+          </node>
+          <node class="android.view.ViewGroup" clickable="true" focusable="true" long-clickable="true" bounds="[0,1529][1080,1789]">
+           <node class="android.widget.LinearLayout" bounds="[42,1561][817,1757]">
+            <node text="Exposition Universelle (1900)" resource-id="org.wikipedia:id/listItemTitle" class="android.widget.TextView" bounds="[42,1561][817,1622]" />
+            <node text="World's Fair held in Paris, France" resource-id="org.wikipedia:id/listItemDescription" class="android.widget.TextView" bounds="[42,1622][817,1686]" />
+            <node resource-id="org.wikipedia:id/listItemDistance" class="android.widget.TextView" bounds="[42,1686][817,1757]" />
+           </node>
+           <node resource-id="org.wikipedia:id/listItemThumbnail" class="android.widget.ImageView" bounds="[849,1565][1038,1754]" />
+          </node>
+          <node class="android.view.ViewGroup" clickable="true" focusable="true" long-clickable="true" bounds="[0,1790][1080,2050]">
+           <node class="android.widget.LinearLayout" bounds="[42,1822][817,2018]">
+            <node text="Passy station" resource-id="org.wikipedia:id/listItemTitle" class="android.widget.TextView" bounds="[42,1822][817,1883]" />
+            <node text="Métro station in Paris, France" resource-id="org.wikipedia:id/listItemDescription" class="android.widget.TextView" bounds="[42,1883][817,1947]" />
+            <node resource-id="org.wikipedia:id/listItemDistance" class="android.widget.TextView" bounds="[42,1947][817,2018]" />
+           </node>
+           <node resource-id="org.wikipedia:id/listItemThumbnail" class="android.widget.ImageView" bounds="[849,1826][1038,2015]" />
+          </node>
+          <node class="android.view.ViewGroup" clickable="true" focusable="true" long-clickable="true" bounds="[0,2051][1080,2311]">
+           <node class="android.widget.LinearLayout" bounds="[42,2083][817,2279]">
+            <node text="Bir-Hakeim station" resource-id="org.wikipedia:id/listItemTitle" class="android.widget.TextView" bounds="[42,2083][817,2144]" />
+            <node text="Metro station in Paris, France" resource-id="org.wikipedia:id/listItemDescription" class="android.widget.TextView" bounds="[42,2144][817,2208]" />
+            <node resource-id="org.wikipedia:id/listItemDistance" class="android.widget.TextView" bounds="[42,2208][817,2279]" />
+           </node>
+           <node resource-id="org.wikipedia:id/listItemThumbnail" class="android.widget.ImageView" bounds="[849,2087][1038,2276]" />
+          </node>
+          <node class="android.view.ViewGroup" clickable="true" focusable="true" long-clickable="true" bounds="[0,2312][1080,2337]" />
+         </node>
+        </node>
+       </node>
+      </node>
+     </node>
+    </node>
+   </node>
+  </node>
+ </node>
+</hierarchy>

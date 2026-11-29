@@ -1,0 +1,51 @@
+<hierarchy rotation="0">
+ <node class="android.widget.FrameLayout" bounds="[0,0][1080,2400]">
+  <node class="android.widget.LinearLayout" bounds="[0,0][1080,2400]">
+   <node class="android.widget.FrameLayout" bounds="[0,0][1080,2400]">
+    <node resource-id="org.wikipedia:id/action_bar_root" class="android.widget.FrameLayout" bounds="[0,0][1080,2400]">
+     <node resource-id="android:id/content" class="android.widget.FrameLayout" bounds="[0,0][1080,2400]">
+      <node class="androidx.compose.ui.platform.ComposeView" bounds="[0,0][1080,2400]">
+       <node class="android.view.View" bounds="[0,0][1080,2400]">
+        <node class="android.view.View" bounds="[0,0][1080,2400]">
+         <node class="android.view.View" bounds="[0,0][1080,2400]">
+          <node class="android.widget.ScrollView" bounds="[0,294][1080,1320]">
+           <node class="android.view.View" clickable="true" focusable="true" bounds="[0,294][1080,469]">
+            <node text="Default feed view" class="android.widget.TextView" bounds="[42,315][386,378]" />
+            <node text="Choose which feed displays first when you open the app" class="android.widget.TextView" bounds="[42,389][970,448]" />
+           </node>
+           <node text="Community" class="android.widget.TextView" bounds="[42,558][231,611]" />
+           <node class="android.view.View" clickable="true" focusable="true" bounds="[0,632][1080,807]">
+            <node text="Modules" class="android.widget.TextView" bounds="[42,653][213,716]" />
+            <node text="Turn on or off &quot;Community&quot; feed modules" class="android.widget.TextView" bounds="[42,727][730,786]" />
+           </node>
+           <node text="For you" class="android.widget.TextView" bounds="[42,896][164,949]" />
+           <node class="android.view.View" clickable="true" focusable="true" bounds="[0,970][1080,1145]">
+            <node text="Modules" class="android.widget.TextView" bounds="[42,991][213,1054]" />
+            <node text="Turn on or off &quot;For you&quot; feed modules" class="android.widget.TextView" bounds="[42,1065][662,1124]" />
+           </node>
+           <node class="android.view.View" clickable="true" focusable="true" bounds="[0,1145][1080,1320]">
+            <node text="What's driving your feed" class="android.widget.TextView" bounds="[42,1166][516,1229]" />
+            <node text="Topics and articles shaping your content" class="android.widget.TextView" bounds="[42,1240][716,1299]" />
+           </node>
+          </node>
+          <node class="android.view.View" bounds="[0,0][1080,231]">
+           <node class="android.view.View" bounds="[0,63][1080,231]">
+            <node class="android.view.View" clickable="true" focusable="true" bounds="[12,85][138,211]">
+             <node class="android.view.View" content-desc="Go back" bounds="[43,116][106,179]" />
+             <node class="android.widget.Button" bounds="[22,95][127,200]" />
+            </node>
+            <node class="android.view.View" bounds="[148,84][918,210]">
+             <node text="Customize your Home feed" class="android.widget.TextView" bounds="[148,110][918,183]" />
+            </node>
+           </node>
+          </node>
+         </node>
+        </node>
+       </node>
+      </node>
+     </node>
+    </node>
+   </node>
+  </node>
+ </node>
+</hierarchy>

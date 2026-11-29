@@ -1,0 +1,15 @@
+954 63 1077 186	11. Button
+21 225 273 348	Community
+276 225 459 348	For you
+918 228 1041 351	EN
+84 456 849 561	Content and resources selected by and about the Wikimedia community
+42 696 384 735	Today - Nov 29, 2026
+42 780 909 861	In the news
+954 759 1077 882	More options. Button
+42 885 1035 987	Articles that have been substantially updated to reflect recent or current events of wide interest. Out of grid pager
+-	Page. The National Party wins a plurality of seats but the incumbent coalition government falls short of a majority in the New Zealand general election.. In horizontal pager
+0 2127 213 2334	selected. Home. Tab. 1 of 5
+216 2127 429 2334	Saved. Tab. 2 of 5
+432 2127 645 2334	Search. Tab. 3 of 5
+648 2127 861 2334	Activity. Tab. 4 of 5
+864 2127 1077 2334	More. Tab. 5 of 5. In list. 5 items

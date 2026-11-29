@@ -1,0 +1,7 @@
+0 153 144 219	Navigate up. Button
+828 153 951 207	Filter my lists. Button
+954 153 1077 207	Sort. Button. Out of list
+0 696 1077 1050	Kitchen. 1 of 1 article available offline, 2.92 MB
+12 885 135 1008	Share…. Button
+138 885 261 1008	More options. Button. 1 of 2
+0 1056 1077 1284	Teapot. Vessel for preparing and serving tea. Image: Teapot. 2 of 2. In list. 2 items

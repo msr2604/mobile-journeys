@@ -1,0 +1,11 @@
+42 105 255 186	Activity
+828 75 951 219	Show tabs
+954 84 1077 207	More. Button. Out of grid pager
+42 1215 1035 1320	Log in or create an account to view your activity on the Wikipedia app
+336 1365 744 1488	Create account. Button
+435 1491 642 1614	Log in. Button. In horizontal pager
+0 2127 213 2334	Home. Tab. 1 of 5
+216 2127 429 2334	Saved. Tab. 2 of 5
+432 2127 645 2334	Search. Tab. 3 of 5
+648 2127 861 2334	selected. Activity. Tab. 4 of 5
+864 2127 1077 2334	More. Tab. 5 of 5. In list. 5 items

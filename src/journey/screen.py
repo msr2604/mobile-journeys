@@ -10,6 +10,8 @@ import hashlib
 from dataclasses import asdict, dataclass, field, fields
 from typing import Any
 
+SCROLLERS = ("ScrollView", "RecyclerView", "ListView", "GridView", "ViewPager")
+
 
 @dataclass(slots=True)
 class Element:
@@ -35,11 +37,19 @@ class Element:
     editable: bool = False
     in_list: bool = False                       # a row or card inside a scrolling list
     child_text: list[str] = field(default_factory=list)
-
+    owner: int = -1                             # the control that reads this element's text
+    #                                             out as part of its own name; -1 for none
     @property
     def label(self) -> str:
         own = (self.desc or self.text).strip()
         return own or " ".join(dict.fromkeys(t for t in self.child_text if t)).strip()
+
+    @property
+    def scroller(self) -> bool:
+        """A scrolling container (a list, a pager, a scroll view), even one whose content
+        fits and that cannot scroll right now."""
+        kind = self.cls.rsplit(".", 1)[-1]
+        return self.scrollable or kind.endswith(SCROLLERS)
 
     @property
     def center(self) -> tuple[int, int]:

@@ -1,0 +1,162 @@
+<hierarchy rotation="0">
+ <node class="android.widget.FrameLayout" bounds="[0,0][1080,2400]">
+  <node class="android.widget.LinearLayout" bounds="[0,0][1080,2400]">
+   <node class="android.widget.FrameLayout" bounds="[0,0][1080,2400]">
+    <node resource-id="org.wikipedia:id/action_bar_root" class="android.widget.FrameLayout" bounds="[0,0][1080,2400]">
+     <node resource-id="android:id/content" class="android.widget.FrameLayout" bounds="[0,0][1080,2400]">
+      <node class="android.widget.LinearLayout" bounds="[0,0][1080,2400]">
+       <node resource-id="org.wikipedia:id/main_toolbar" class="android.view.ViewGroup" bounds="[0,63][1080,231]">
+        <node text="Saved" class="android.widget.TextView" bounds="[42,104][216,189]" />
+        <node class="androidx.appcompat.widget.LinearLayoutCompat" bounds="[573,73][1080,220]">
+         <node resource-id="org.wikipedia:id/menu_filter_reading_lists_articles" class="android.widget.Button" content-desc="Filter saved articles" clickable="true" focusable="true" bounds="[573,83][700,209]" />
+         <node resource-id="org.wikipedia:id/menu_search_lists" class="android.widget.Button" content-desc="Filter my lists" clickable="true" focusable="true" bounds="[700,83][827,209]" />
+         <node resource-id="org.wikipedia:id/menu_tabs" class="android.widget.FrameLayout" content-desc="Show tabs" clickable="true" focusable="true" bounds="[827,73][953,220]">
+          <node text="10" resource-id="org.wikipedia:id/tabsCountText" class="android.widget.TextView" bounds="[862,120][917,173]" />
+         </node>
+         <node resource-id="org.wikipedia:id/menu_overflow_button" class="android.widget.Button" content-desc="More options" clickable="true" focusable="true" bounds="[953,83][1080,209]" />
+        </node>
+       </node>
+       <node resource-id="org.wikipedia:id/fragment_container" class="android.widget.FrameLayout" bounds="[0,231][1080,2400]">
+        <node class="android.view.ViewGroup" bounds="[0,231][1080,2400]">
+         <node resource-id="org.wikipedia:id/fragment_main_coordinator" class="android.view.ViewGroup" bounds="[0,231][1080,2126]">
+          <node resource-id="org.wikipedia:id/main_view_pager" class="androidx.viewpager.widget.ViewPager" bounds="[0,231][1080,2126]">
+           <node class="androidx.recyclerview.widget.RecyclerView" focusable="true" scrollable="true" bounds="[0,231][1080,2126]">
+            <node class="android.widget.FrameLayout" bounds="[0,231][1080,2126]">
+             <node class="androidx.compose.ui.platform.ComposeView" bounds="[0,231][1080,2126]">
+              <node class="android.view.View" bounds="[0,231][1080,2126]">
+               <node class="android.view.View" clickable="true" focusable="true" bounds="[0,231][540,351]">
+                <node text="All articles" class="android.widget.TextView" bounds="[183,263][358,316]" />
+                <node class="android.view.View" bounds="[183,283][358,351]" />
+               </node>
+               <node class="android.view.View" clickable="true" focusable="true" bounds="[540,231][1080,351]">
+                <node text="Reading lists" class="android.widget.TextView" bounds="[704,263][916,316]" />
+                <node class="android.view.View" bounds="[704,283][916,351]" />
+               </node>
+               <node class="android.view.View" scrollable="true" bounds="[0,351][1080,2126]">
+                <node class="android.view.View" clickable="true" focusable="true" long-clickable="true" bounds="[0,351][1080,582]">
+                 <node text="1909 Chinese provincial elections" class="android.widget.TextView" bounds="[42,393][724,461]" />
+                 <node text="First Chinese provincial elections" class="android.widget.TextView" bounds="[42,477][591,540]" />
+                 <node class="android.view.View" bounds="[891,393][1038,540]" />
+                </node>
+                <node class="android.view.View" clickable="true" focusable="true" long-clickable="true" bounds="[0,583][1080,961]">
+                 <node text="Cavalier Hotel" class="android.widget.TextView" bounds="[42,625][324,693]" />
+                 <node text="Historic building in Virginia, US" class="android.widget.TextView" bounds="[42,709][551,772]" />
+                 <node class="android.view.View" clickable="true" focusable="true" bounds="[42,793][281,919]">
+                  <node text="Hotels" class="android.widget.TextView" bounds="[131,830][239,883]" />
+                  <node class="android.widget.Button" bounds="[42,814][281,898]" />
+                 </node>
+                 <node class="android.view.View" bounds="[891,625][1038,772]" />
+                </node>
+                <node class="android.view.View" clickable="true" focusable="true" long-clickable="true" bounds="[0,962][1080,1193]">
+                 <node text="Constitution of the Republic of China" class="android.widget.TextView" bounds="[42,1004][787,1072]" />
+                 <node text="Supreme law of the Republic of China from 1947" class="android.widget.TextView" bounds="[42,1088][844,1151]" />
+                 <node class="android.view.View" bounds="[891,1004][1038,1151]" />
+                </node>
+                <node class="android.view.View" clickable="true" focusable="true" long-clickable="true" bounds="[0,1194][1080,1425]">
+                 <node text="DC Comics" class="android.widget.TextView" bounds="[42,1236][260,1304]" />
+                 <node text="American comic book publisher" class="android.widget.TextView" bounds="[42,1320][567,1383]" />
+                 <node class="android.view.View" bounds="[891,1236][1038,1383]" />
+                </node>
+                <node class="android.view.View" clickable="true" focusable="true" long-clickable="true" bounds="[0,1426][1080,1657]">
+                 <node text="Eiffel Tower" class="android.widget.TextView" bounds="[42,1468][282,1536]" />
+                 <node text="Tower in Paris, France" class="android.widget.TextView" bounds="[42,1552][407,1615]" />
+                 <node class="android.view.View" bounds="[891,1468][1038,1615]" />
+                </node>
+                <node class="android.view.View" clickable="true" focusable="true" long-clickable="true" bounds="[0,1658][1080,1889]">
+                 <node text="Galina Miklínová" class="android.widget.TextView" bounds="[42,1700][375,1768]" />
+                 <node class="android.view.View" bounds="[891,1700][1038,1847]" />
+                </node>
+                <node class="android.view.View" clickable="true" focusable="true" long-clickable="true" bounds="[0,1890][1080,2126]">
+                 <node text="Indiana-class battleship" class="android.widget.TextView" bounds="[42,1932][525,2000]" />
+                 <node text="Pre-dreadnought battleship class of the United States Navy" class="android.widget.TextView" bounds="[42,2016][849,2126]" />
+                 <node class="android.view.View" bounds="[891,1932][1038,2079]" />
+                </node>
+               </node>
+               <node class="android.view.View" bounds="[478,236][604,362]">
+                <node class="android.view.View" bounds="[478,236][604,362]">
+                 <node class="android.view.View" bounds="[520,278][562,320]" />
+                </node>
+               </node>
+              </node>
+             </node>
+            </node>
+           </node>
+          </node>
+         </node>
+         <node resource-id="org.wikipedia:id/main_nav_tab_border" class="android.view.View" bounds="[0,2126][1080,2127]" />
+         <node resource-id="org.wikipedia:id/main_nav_tab_container" class="android.widget.FrameLayout" bounds="[0,2127][1080,2400]">
+          <node resource-id="org.wikipedia:id/main_nav_tab_layout" class="android.widget.FrameLayout" bounds="[0,2127][1080,2337]">
+           <node class="android.view.ViewGroup" bounds="[0,2127][1080,2337]">
+            <node resource-id="org.wikipedia:id/nav_tab_home" class="android.widget.FrameLayout" content-desc="Home" clickable="true" focusable="true" bounds="[0,2127][216,2337]">
+             <node resource-id="org.wikipedia:id/navigation_bar_item_content_container" class="android.widget.LinearLayout" bounds="[24,2148][192,2319]">
+              <node resource-id="org.wikipedia:id/navigation_bar_item_icon_container" class="android.widget.FrameLayout" bounds="[24,2148][192,2232]">
+               <node resource-id="org.wikipedia:id/navigation_bar_item_inner_content_container" class="android.widget.LinearLayout" bounds="[76,2158][139,2221]">
+                <node resource-id="org.wikipedia:id/navigation_bar_item_icon_view" class="android.widget.ImageView" bounds="[76,2158][139,2221]" />
+               </node>
+              </node>
+              <node resource-id="org.wikipedia:id/navigation_bar_item_labels_group" class="android.view.ViewGroup" bounds="[69,2243][147,2319]">
+               <node text="Home" resource-id="org.wikipedia:id/navigation_bar_item_small_label_view" class="android.widget.TextView" bounds="[69,2243][147,2277]" />
+              </node>
+             </node>
+            </node>
+            <node resource-id="org.wikipedia:id/nav_tab_reading_lists" class="android.widget.FrameLayout" content-desc="Saved" focusable="true" selected="true" bounds="[216,2127][432,2337]">
+             <node resource-id="org.wikipedia:id/navigation_bar_item_content_container" class="android.widget.LinearLayout" selected="true" bounds="[240,2148][408,2319]">
+              <node resource-id="org.wikipedia:id/navigation_bar_item_icon_container" class="android.widget.FrameLayout" selected="true" bounds="[240,2148][408,2232]">
+               <node resource-id="org.wikipedia:id/navigation_bar_item_active_indicator_view" class="android.view.View" selected="true" bounds="[240,2148][408,2232]" />
+               <node resource-id="org.wikipedia:id/navigation_bar_item_inner_content_container" class="android.widget.LinearLayout" selected="true" bounds="[292,2158][355,2221]">
+                <node resource-id="org.wikipedia:id/navigation_bar_item_icon_view" class="android.widget.ImageView" selected="true" bounds="[292,2158][355,2221]" />
+               </node>
+              </node>
+              <node resource-id="org.wikipedia:id/navigation_bar_item_labels_group" class="android.view.ViewGroup" selected="true" bounds="[284,2243][364,2319]">
+               <node text="Saved" resource-id="org.wikipedia:id/navigation_bar_item_large_label_view" class="android.widget.TextView" selected="true" bounds="[284,2243][364,2277]" />
+              </node>
+             </node>
+            </node>
+            <node resource-id="org.wikipedia:id/nav_tab_search" class="android.widget.FrameLayout" content-desc="Search" clickable="true" focusable="true" bounds="[432,2127][648,2337]">
+             <node resource-id="org.wikipedia:id/navigation_bar_item_content_container" class="android.widget.LinearLayout" bounds="[456,2148][624,2319]">
+              <node resource-id="org.wikipedia:id/navigation_bar_item_icon_container" class="android.widget.FrameLayout" bounds="[456,2148][624,2232]">
+               <node resource-id="org.wikipedia:id/navigation_bar_item_inner_content_container" class="android.widget.LinearLayout" bounds="[508,2158][571,2221]">
+                <node resource-id="org.wikipedia:id/navigation_bar_item_icon_view" class="android.widget.ImageView" bounds="[508,2158][571,2221]" />
+               </node>
+              </node>
+              <node resource-id="org.wikipedia:id/navigation_bar_item_labels_group" class="android.view.ViewGroup" bounds="[494,2243][585,2319]">
+               <node text="Search" resource-id="org.wikipedia:id/navigation_bar_item_small_label_view" class="android.widget.TextView" bounds="[494,2243][585,2277]" />
+              </node>
+             </node>
+            </node>
+            <node resource-id="org.wikipedia:id/nav_tab_edits" class="android.widget.FrameLayout" content-desc="Activity" clickable="true" focusable="true" bounds="[648,2127][864,2337]">
+             <node resource-id="org.wikipedia:id/navigation_bar_item_content_container" class="android.widget.LinearLayout" bounds="[672,2148][840,2319]">
+              <node resource-id="org.wikipedia:id/navigation_bar_item_icon_container" class="android.widget.FrameLayout" bounds="[672,2148][840,2232]">
+               <node resource-id="org.wikipedia:id/navigation_bar_item_inner_content_container" class="android.widget.LinearLayout" bounds="[724,2158][787,2221]">
+                <node resource-id="org.wikipedia:id/navigation_bar_item_icon_view" class="android.widget.ImageView" bounds="[724,2158][787,2221]" />
+               </node>
+              </node>
+              <node resource-id="org.wikipedia:id/navigation_bar_item_labels_group" class="android.view.ViewGroup" bounds="[705,2243][806,2319]">
+               <node text="Activity" resource-id="org.wikipedia:id/navigation_bar_item_small_label_view" class="android.widget.TextView" bounds="[707,2243][804,2277]" />
+              </node>
+             </node>
+            </node>
+            <node resource-id="org.wikipedia:id/nav_tab_more" class="android.widget.FrameLayout" content-desc="More" clickable="true" focusable="true" bounds="[864,2127][1080,2337]">
+             <node resource-id="org.wikipedia:id/navigation_bar_item_content_container" class="android.widget.LinearLayout" bounds="[888,2148][1056,2319]">
+              <node resource-id="org.wikipedia:id/navigation_bar_item_icon_container" class="android.widget.FrameLayout" bounds="[888,2148][1056,2232]">
+               <node resource-id="org.wikipedia:id/navigation_bar_item_inner_content_container" class="android.widget.LinearLayout" bounds="[940,2158][1003,2221]">
+                <node resource-id="org.wikipedia:id/navigation_bar_item_icon_view" class="android.widget.ImageView" bounds="[940,2158][1003,2221]" />
+               </node>
+              </node>
+              <node resource-id="org.wikipedia:id/navigation_bar_item_labels_group" class="android.view.ViewGroup" bounds="[938,2243][1006,2319]">
+               <node text="More" resource-id="org.wikipedia:id/navigation_bar_item_small_label_view" class="android.widget.TextView" bounds="[938,2243][1005,2277]" />
+              </node>
+             </node>
+            </node>
+           </node>
+          </node>
+         </node>
+        </node>
+       </node>
+      </node>
+     </node>
+    </node>
+   </node>
+  </node>
+ </node>
+</hierarchy>
