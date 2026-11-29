@@ -95,6 +95,7 @@ class FakePhone:
         self.setting_log: list[tuple[str, str, str]] = []
         self.night = "no"
         self.language: str | None = ""       # the app's language; None: the phone cannot say
+        self.locale = "en-US"                # the phone's own language; "": cannot be read
         self.saved: list[str] = []           # the emulator's snapshots
 
     # ---- Device -------------------------------------------------------------------
@@ -184,6 +185,9 @@ class FakePhone:
     def load_snapshot(self, name: str) -> None:
         self.inputs.append(f"load {name}")
         self.current, self.history = self.start, [self.start]
+
+    def phone_language(self) -> str:
+        return self.locale
 
     def app_language(self, package: str) -> str | None:
         return self.language

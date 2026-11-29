@@ -28,6 +28,9 @@ First public version, created by Mayuresh Raut.
 - On the Claude plan, research's web searches leave out source-code and app-download
   sites too: a hook of journey's own adds them to every search's blocked sites, and a
   search is refused if the hook cannot run (Claude Code 2.1.295 or later).
+- Every walk is made in English, the language the safety guard reads: before a walk
+  starts (and before `journey run` spends anything on research), a phone or app set to
+  another language is refused, with what to change.
 - Modules: each one question about a walked journey, in a package of its own, following
   one contract (a walked journey or one screenshot in; a verdict, a summary and findings
   out). `journey modules` lists them, `journey build APP --with a,b:variant` runs the ones

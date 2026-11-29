@@ -33,6 +33,7 @@ from journey.device.conditions import (
     Condition,
     applied,
     language,
+    not_english,
 )
 from journey.errors import ConfigError, DeviceError, JourneyError, PlanLimitError
 from journey.explore import (
@@ -153,6 +154,7 @@ def explore(ctx: Context, serial: str = "", snapshot: str = "", rewalk: bool = F
                     phone.load_snapshot(snapshot)
                 if not phone.installed(package):
                     raise ConfigError(f"{package} is not installed on {phone.serial}")
+                _in_english(phone, package)
                 if rewalk:                   # only now: nothing is thrown away for a phone
                     book.reset_walks("journey", everything=True)     # that cannot walk
                 run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
@@ -194,8 +196,10 @@ def explore(ctx: Context, serial: str = "", snapshot: str = "", rewalk: bool = F
 
 def check_phone(ctx: Context, serial: str = "", snapshot: str = "",
                 device: AndroidDevice | None = None) -> None:
-    """Raise ConfigError now if a walk could not start: no emulator, or the app (or the
-    snapshot the walk starts from) is not on it. Asked before anything that costs."""
+    """Raise ConfigError now if a walk could not start: no emulator, the app (or the
+    snapshot the walk starts from) is not on it, or the phone or the app is not in
+    English (without a snapshot; a snapshot's language is checked when the walk loads
+    it). Asked before anything that costs."""
     if ctx.platform is not Platform.ANDROID:
         raise ConfigError("the explorer drives Android today; iOS is counted from source only")
     phone = device or AndroidDevice(serial=serial)
@@ -208,8 +212,21 @@ def check_phone(ctx: Context, serial: str = "", snapshot: str = "",
         elif not phone.installed(ctx.app.package(ctx.platform)):
             raise ConfigError(f"{ctx.app.package(ctx.platform)} is not installed on "
                               f"{phone.serial}")
+        else:                            # a snapshot's language is known once it is
+            _in_english(phone, ctx.app.package(ctx.platform))   # loaded, by the walk
     finally:
         phone.close()
+
+
+def _in_english(phone: AndroidDevice, package: str) -> None:
+    """Raise ConfigError when the phone or the app is not set to English: the guard reads
+    English words, so no walk is made in another language. Asked where every walk starts,
+    after its snapshot is loaded and before anything is pressed or thrown away. A walk
+    that shows screens in another language (the second pass) sets that for a moment
+    later, and puts it back."""
+    problem = not_english(phone, package)
+    if problem:
+        raise ConfigError(problem)
 
 
 # The steps a command's record names (journey.activity): (key, what a person reads).
@@ -498,6 +515,7 @@ def _walk(ctx: Context, kind: str, chosen: list[dict[str, Any]], main: dict[str,
         phone.load_snapshot(snapshot)
     if not phone.installed(package):
         raise ConfigError(f"{package} is not installed on {phone.serial}")
+    _in_english(phone, package)
     owners = [m for m in modules.ALL if m.walk == kind]
     view = next((m.view for m in owners if m.view is not None), None)
     # the light walk is the route itself, and a walk with its own way of perceiving (by

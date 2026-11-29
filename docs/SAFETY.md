@@ -125,6 +125,17 @@ language for a moment, its picture and its elements are saved, and the app is pu
 Nothing is pressed while the app is in the other language, so the guard never has to
 judge a button it cannot read.
 
+This is checked in code before every walk (`journey explore`, `journey run`, and each walk
+`journey build` makes), once the snapshot the walk starts from is loaded and before
+anything is pressed. If the phone's language (Settings > System > Languages) or the app's
+own language (Settings > Apps > the app > Language) is not English, the walk is refused
+with what to change, and nothing on the phone is changed. A regional English (en-GB,
+en-IN) is fine; an app set to follow the phone is fine. journey does not set the app back
+to English itself: a snapshot loaded during the walk would bring the other language back
+in the middle of it, and the setting is the person's to change. `journey run` checks before
+research spends anything; when the walk starts from a snapshot, the snapshot's language is
+only known once it is loaded, so that check comes when the walk begins.
+
 ## The model call
 
 Each call to the model is isolated (`journey/llm/claude_code.py`): none of your settings,

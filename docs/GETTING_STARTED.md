@@ -73,6 +73,7 @@ watch it on the dashboard, and stop it cleanly at any time with `journey stop wi
 | "signed in with an API key, not a Claude plan" | sign Claude Code in to your plan, or use `JOURNEY_BACKEND=api` on purpose |
 | no emulator found, or `adb` not found | start the emulator; add Android's `platform-tools` folder to `PATH` |
 | "... is not installed" | install the app on the emulator first (journey never installs apps) |
+| "... is set to ..., and walks are made in English" | set the phone (Settings > System > Languages) or the app (Settings > Apps > the app > Language) back to English, or to follow the phone |
 | "unknown app" | check `journey apps`; add the app to `apps.toml` |
 | "could not reach ..." when counting source | check that `git clone URL` works in your terminal (your SSH key or credential helper); journey uses the same sign-in |
 | "no source for APP" | add `android_repo` / `ios_repo` to `apps.toml`, pass `--source FOLDER`, or skip coverage |

@@ -900,6 +900,59 @@ def test_the_phone_is_checked_without_walking(tmp_path: Path) -> None:
         pipeline.check_phone(ctx, device=elsewhere)
 
 
+def test_no_walk_starts_unless_the_phone_and_the_app_are_in_english(tmp_path: Path) -> None:
+    """The guard reads English words: a walk in another language is refused before
+    anything is pressed or thrown away, and nothing on the phone is changed."""
+    ctx = workspace_with_a_walked_journey(tmp_path)
+    before = ctx.space.book.read_text()
+    french = phone()
+    french.locale = "fr-FR"
+    with pytest.raises(ConfigError, match=r"emulator-test is set to fr-FR.*Languages"):
+        pipeline.check_phone(ctx, device=french)
+    with pytest.raises(ConfigError, match="set to fr-FR"):
+        pipeline.explore(ctx, rewalk=True, llm=walker([]), device=french)
+    with pytest.raises(ConfigError, match="set to fr-FR"):
+        pipeline.walk_for_modules(ctx, LIGHT, ("search",), llm=walker([]), device=french)
+    own = phone()
+    own.language = "de"                                  # the app alone, set to German
+    with pytest.raises(ConfigError, match=rf"{WIKI} is set to its own language \(de\).*"
+                                          rf"set-app-locales {WIKI}"):
+        pipeline.check_phone(ctx, device=own)
+    with pytest.raises(ConfigError, match="its own language"):
+        pipeline.explore(ctx, rewalk=True, llm=walker([]), device=own)
+    with pytest.raises(ConfigError, match="its own language"):
+        pipeline.walk_for_modules(ctx, LIGHT, ("search",), llm=walker([]), device=own)
+    unread = phone()
+    unread.locale = ""
+    with pytest.raises(ConfigError, match="could not read the language"):
+        pipeline.check_phone(ctx, device=unread)
+    for refused in (french, own, unread):
+        assert "launch" not in refused.inputs            # nothing pressed
+        assert refused.setting_log == []                 # nothing changed
+    assert ctx.space.book.read_text() == before          # nothing thrown away
+    english = phone()
+    english.locale, english.language = "en-GB", "en-US,fr"  # English first: fine
+    pipeline.check_phone(ctx, device=english)
+    english.language = None                              # an old phone: the app follows it
+    pipeline.check_phone(ctx, device=english)
+
+
+def test_a_snapshots_language_is_checked_once_the_walk_loads_it(tmp_path: Path) -> None:
+    """`journey run` cannot know a snapshot's language without loading it; the walk does
+    load it, and checks then."""
+    ctx = workspace_with_a_walked_journey(tmp_path)
+    french = phone()
+    french.locale = "fr-FR"
+    french.saved = ["clean"]
+    pipeline.check_phone(ctx, snapshot="clean", device=french)   # the phone is not loaded
+    assert "load clean" not in french.inputs
+    with pytest.raises(ConfigError, match="set to fr-FR"):
+        pipeline.walk_for_modules(ctx, LIGHT, ("search",), llm=walker([]), device=french,
+                                  snapshot="clean")
+    assert french.inputs.count("load clean") == 1
+    assert "launch" not in french.inputs                 # loaded, then nothing pressed
+
+
 def test_a_build_writes_down_its_plan_and_how_far_it_got(tmp_path: Path) -> None:
     ctx = workspace_with_a_walked_journey(tmp_path)
     pipeline.build(ctx, modules.picks("colours:dark"), llm=walker([]), device=phone())

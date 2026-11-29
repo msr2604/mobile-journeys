@@ -8,6 +8,9 @@ always puts the phone back as it was, even if the walk fails.
 A walk can also be made with the app in another language (`language("fr", package)`): only
 that app's language is changed, never the phone's.
 
+Every walk itself is made in English, the language the safety guard reads best:
+`not_english` says, before a walk starts, whether the phone or the app is set otherwise.
+
 The conditions are described by what they mean, and each device adapter knows how to set
 them (Android: `settings put`, `cmd uimode`, `cmd locale`).
 """
@@ -47,6 +50,41 @@ def language(tag: str, package: str) -> Condition:
     if not LANGUAGE_TAG.fullmatch(tag):
         raise DeviceError(f"{tag!r} is not a language tag; use one like fr, ar or pt-BR")
     return Condition(f"language-{tag}", f"the app in {tag}", language=tag, package=package)
+
+
+class Spoken(Protocol):
+    serial: str
+    def phone_language(self) -> str: ...
+    def app_language(self, package: str) -> str | None: ...
+
+
+def is_english(tag: str) -> bool:
+    """"en", "en-US", "en_GB": yes. "fr", "", "eng-x": no."""
+    return re.split(r"[-_]", tag.strip(), maxsplit=1)[0].lower() == "en"
+
+
+def not_english(device: Spoken, package: str) -> str:
+    """What to change before a walk, when the phone or the app `package` is not set to
+    English; "" when both are. The guard goes by English words, so a walk is never made in
+    another language (docs/SAFETY.md). The app's own language counts first: it is what the
+    app shows. Nothing is changed here; the person decides."""
+    own = device.app_language(package) or ""        # "" (or None): it follows the phone
+    first = own.split(",")[0].strip()
+    if first and not is_english(first):
+        return (f"{package} is set to its own language ({own}), and walks are made in "
+                "English, the language the safety guard reads. Set it back to follow the "
+                f"phone (Settings > Apps > {package} > Language, or `adb -s {device.serial} "
+                f"shell cmd locale set-app-locales {package}`), then try again")
+    phone = device.phone_language()
+    if not phone:
+        return (f"could not read the language of {device.serial}, and walks are made in "
+                "English, the language the safety guard reads. Check that it is set to "
+                "English (Settings > System > Languages), then try again")
+    if not is_english(phone):
+        return (f"{device.serial} is set to {phone}, and walks are made in English, the "
+                "language the safety guard reads. Set the phone to English (Settings > "
+                "System > Languages), or name a snapshot saved in English, then try again")
+    return ""
 
 
 class Adjustable(Protocol):

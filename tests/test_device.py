@@ -8,6 +8,7 @@ import pytest
 from fakes import PNG, el
 from journey.device import AndroidDevice, android, uitree
 from journey.device.android import Adb, escape_input, pick_serial
+from journey.device.conditions import is_english
 from journey.device.reader import DumpReader, HelperReader
 from journey.errors import ConfigError, DeviceError
 
@@ -274,3 +275,33 @@ def test_an_emulator_is_driven_by_one_walk_at_a_time(
     first.close()                                        # the walk is over
     second.claim()
     second.close()
+
+
+class LocaleAdb(FakeAdb):
+    def __init__(self, props: dict[str, str], listed: str = "null") -> None:
+        super().__init__()
+        self.props, self.listed = props, listed
+
+    def run(self, *args: str, timeout: float = 30) -> bytes:
+        joined = " ".join(args)
+        if "getprop" in joined:
+            self.calls.append(args)
+            return self.props.get(args[-1], "").encode() + b"\n"
+        if "system_locales" in joined:
+            self.calls.append(args)
+            return self.listed.encode() + b"\n"
+        return super().run(*args, timeout=timeout)
+
+
+def test_the_phones_language_is_the_first_it_is_set_to_else_the_one_it_was_built_with() -> None:
+    assert device(LocaleAdb({"persist.sys.locale": "en-US"}, "fr-FR,en-US")).phone_language() \
+        == "fr-FR"
+    assert device(LocaleAdb({"persist.sys.locale": "de-DE",
+                             "ro.product.locale": "en-US"})).phone_language() == "de-DE"
+    assert device(LocaleAdb({"ro.product.locale": "en-US"})).phone_language() == "en-US"
+    assert device(LocaleAdb({})).phone_language() == ""
+
+
+def test_english_is_told_by_the_language_not_the_region() -> None:
+    assert all(is_english(t) for t in ("en", "en-US", "en_GB", "EN-in"))
+    assert not any(is_english(t) for t in ("", "fr", "eng", "es-US", "ar-EG"))

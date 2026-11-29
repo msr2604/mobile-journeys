@@ -252,6 +252,18 @@ class AndroidDevice:
     def set_night_mode(self, value: str) -> None:
         self._adb.text("shell", "cmd", "uimode", "night", value)
 
+    def phone_language(self) -> str:
+        """The phone's own language ("en-US"): the first of the languages it is set to,
+        else the one it was built with. "" when none can be read."""
+        listed = self.get_setting("system", "system_locales")
+        if listed.split(",")[0].strip():
+            return listed.split(",")[0].strip()
+        for prop in ("persist.sys.locale", "ro.product.locale"):
+            value = self._adb.text("shell", "getprop", prop).strip()
+            if value:
+                return value
+        return ""
+
     def app_language(self, package: str) -> str | None:
         """The languages one app is set to show ("fr", "fr,en"; "" when it follows the
         phone). None when the phone cannot say (Android before 13)."""
