@@ -26,9 +26,11 @@ Four things are left out, and said so:
   painted with no element of its own, so its text would measure low. Such a layer is
   known from the elements: a bottom sheet's or a dialog's own id (`design_bottom_sheet`,
   `touch_outside`, `parentPanel`), the open drawer of a DrawerLayout (a child as tall as
-  it, at one side, at least 40% as wide), or a clickable element with no words that
-  covers nearly the whole screen with more drawn after it. Then only the text drawn after
-  the layer begins is measured. Known limit: a dimming with none of these signs is
+  it, at one side, at least 40% as wide, lying over the page or named as a drawer: a
+  two-pane screen's panes lie side by side), or a clickable element with no words that
+  covers nearly the whole screen with something smaller drawn after it, and is not a
+  web view or a scrolling view (a page's own content one taps in). Then only the text
+  drawn after the layer begins is measured. Known limit: a dimming with none of these signs is
   measured as it looks.
 - Text whose box shows almost no contrast (under 1.5 to 1). Nearly always it is covered
   by something else (a panel opened over it); rarely it is written too faintly to see.
@@ -68,7 +70,9 @@ LINE_SHARE = 0.8             # a line under a field's text crosses at least this
 # An open layer (a bottom sheet, a dialog, a drawer) the page beneath is shaded under:
 LAYER_IDS = {"design_bottom_sheet", "touch_outside", "parentPanel"}
 DRAWER_SHARE = 0.4           # an open drawer is at least this share of its DrawerLayout's width
+DRAWER_NAMES = ("drawer", "nav_view", "navigation_view")  # in a drawer's id
 COVER_SHARE = 0.9            # a wordless clickable element over this share of the screen
+CONTENT_VIEWS = ("WebView",)  # ...that is a page's own content, never a shade
 RGB = tuple[int, int, int]
 
 
@@ -209,9 +213,7 @@ def beneath(elements: list[Element], size: tuple[int, int]) -> set[int]:
 def on_top(elements: list[Element], size: tuple[int, int]) -> int | None:
     """Where the topmost open drawer, bottom sheet or dialog begins in the order the
     screen is drawn, or None: a sheet's or a dialog's own id, the open drawer of a
-    DrawerLayout, or a clickable element with no words over nearly the whole screen that
-    has more drawn after it (the shade one taps to close what is open)."""
-    screen = size[0] * size[1]
+    DrawerLayout, or a shade (see `_shade`)."""
     starts = []
     for at, e in enumerate(elements):
         if e.resource_id.rsplit("/", 1)[-1] in LAYER_IDS:
@@ -220,17 +222,39 @@ def on_top(elements: list[Element], size: tuple[int, int]) -> int | None:
             drawer = _open_drawer(e, elements[at + 1:])
             if drawer is not None:
                 starts.append(at + 1 + drawer)
-        elif (e.clickable and not e.label and screen and e.area >= COVER_SHARE * screen
-              and at + 1 < len(elements)):
+        elif _shade(e, at, elements, size):
             starts.append(at)
     return max(starts, default=None)
+
+
+def _shade(e: Element, at: int, elements: list[Element], size: tuple[int, int]) -> bool:
+    """`e` is the shade one taps to close what is open: clickable, with no words, over
+    nearly the whole screen, and with something smaller drawn right after it (the sheet
+    or dialog it shades for). A page's own content view has that look too (an article's
+    web view one taps in), so a web view or a scrolling view is never a shade.
+
+    Whether something of the page lies under it cannot be asked: the page beneath a
+    dialog is in another window, which the screen does not report."""
+    screen = size[0] * size[1]
+    if not (e.clickable and not e.label and screen and e.area >= COVER_SHARE * screen
+            and at + 1 < len(elements)):
+        return False
+    if e.scroller or e.cls.endswith(CONTENT_VIEWS):
+        return False
+    return elements[at + 1].area < e.area
 
 
 def _open_drawer(layout: Element, later: list[Element]) -> int | None:
     """The place in `later` of the DrawerLayout's open drawer: as tall as the layout, at
     its left or right side, between 40% and 90% of its width, and with everything drawn
     after it in the layout lying wholly within it (its own items, never the page's). None
-    when the drawer is closed: a closed drawer is not on the screen."""
+    when the drawer is closed: a closed drawer is not on the screen.
+
+    A two-pane screen (a list beside a detail pane, both always shown) has that shape too,
+    so the screen must also say it is a drawer: the page drawn before it reaches in under
+    it (a drawer slides over the page; panes lie side by side), or it is named as one (a
+    `NavigationView`, an id with "drawer" in it), for when the page beneath is left out of
+    what the screen reports."""
     x1, y1, x2, y2 = layout.bounds
     width = x2 - x1
 
@@ -245,10 +269,27 @@ def _open_drawer(layout: Element, later: list[Element]) -> int | None:
         if ((ey1, ey2) != (y1, y2) or (ex1 != x1 and ex2 != x2)
                 or not DRAWER_SHARE * width <= ex2 - ex1 <= 0.9 * width):
             continue
-        if all(o.bounds[0] >= ex1 and o.bounds[1] >= ey1 and o.bounds[2] <= ex2
-               and o.bounds[3] <= ey2 for o in later[n + 1:] if within(o, layout.bounds)):
+        if not all(o.bounds[0] >= ex1 and o.bounds[1] >= ey1 and o.bounds[2] <= ex2
+                   and o.bounds[3] <= ey2 for o in later[n + 1:] if within(o, layout.bounds)):
+            continue
+        page = [o for o in later[:n] if within(o, layout.bounds)]
+        if _named_drawer(e) or any(_reaches_under(o, e.bounds) for o in page):
             return n
     return None
+
+
+def _named_drawer(e: Element) -> bool:
+    """The element says it is a drawer: a `NavigationView`, or an id with "drawer" in it."""
+    name = e.resource_id.rsplit("/", 1)[-1].lower()
+    return e.cls.endswith("NavigationView") or any(word in name for word in DRAWER_NAMES)
+
+
+def _reaches_under(o: Element, box: tuple[int, int, int, int]) -> bool:
+    """`o` lies partly beneath `box`: it overlaps it, and is not a container of it."""
+    ox1, oy1, ox2, oy2 = o.bounds
+    contains = ox1 <= box[0] and oy1 <= box[1] and ox2 >= box[2] and oy2 >= box[3]
+    overlaps = min(ox2, box[2]) > max(ox1, box[0]) and min(oy2, box[3]) > max(oy1, box[1])
+    return overlaps and not contains
 
 
 def field_line(box: Any) -> tuple[int, RGB] | None:

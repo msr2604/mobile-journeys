@@ -541,3 +541,78 @@ def test_clear_text_beside_an_open_panel_is_still_measured_and_only_a_fail_is_he
                                         points_per_pixel=1.0)}
     assert (found["Clear page text"].hidden, found["Clear page text"].passes) == (False, True)
     assert (found["Faint page text"].hidden, found["Faint page text"].passes) == (True, True)
+
+
+def test_a_two_pane_screen_is_not_taken_for_an_open_drawer() -> None:
+    """A list beside a detail pane, both always shown, has a drawer's shape: as tall as
+    the DrawerLayout, at one side, 60% of its width, with what follows inside it. But
+    nothing of the page lies under it, so it is no drawer, and a fail beside it counts."""
+    size = (1000, 800)
+    layout = Element(index=0, cls="androidx.drawerlayout.widget.DrawerLayout",
+                     bounds=(0, 0, 1000, 800))
+    content = Element(index=1, cls="android.widget.LinearLayout", bounds=(0, 0, 1000, 800))
+    lists = Element(index=2, cls="androidx.recyclerview.widget.RecyclerView",
+                    bounds=(0, 0, 400, 800))
+    row = el(3, "Inbox", bounds=(0, 100, 400, 160))
+    detail = Element(index=4, cls="android.widget.FrameLayout", bounds=(400, 0, 1000, 800))
+    body = el(5, "Message body", clickable=False, bounds=(420, 100, 980, 140))
+    panes = [layout, content, lists, row, detail, body]
+    assert on_top(panes, size) is None
+    assert beneath(panes, size) == set()
+    # The same shape that the page reaches in under is a drawer over it...
+    under = el(3, "Inbox", bounds=(0, 100, 1000, 160))
+    assert on_top([layout, content, lists, under, detail, body], size) == 4
+    # ...and so is one named as a drawer, when the page beneath is not reported at all.
+    named = Element(index=4, cls="com.google.android.material.navigation.NavigationView",
+                    bounds=(400, 0, 1000, 800))
+    assert on_top([layout, content, named, body], size) == 2
+    by_id = Element(index=4, cls="android.widget.FrameLayout",
+                    resource_id="app:id/drawer_panel", bounds=(400, 0, 1000, 800))
+    assert on_top([layout, content, by_id, body], size) == 2
+    assert on_top([layout, content, detail, body], size) is None
+
+
+def test_a_faint_text_beside_a_two_pane_detail_is_failed_not_held_back() -> None:
+    image = pytest.importorskip("PIL.Image")
+    draw = pytest.importorskip("PIL.ImageDraw")
+    img = image.new("RGB", (1000, 800), (255, 255, 255))
+    pen = draw.Draw(img)
+    for y in range(106, 134, 8):
+        pen.rectangle((26, y, 374, y + 3), fill=(190, 190, 190))    # faint, in the list
+    out = io.BytesIO()
+    img.save(out, format="PNG")
+    layout = Element(index=0, cls="androidx.drawerlayout.widget.DrawerLayout",
+                     bounds=(0, 0, 1000, 800))
+    content = Element(index=1, cls="android.widget.LinearLayout", bounds=(0, 0, 1000, 800))
+    faint = el(2, "Faint list text", clickable=False, bounds=(20, 100, 380, 140))
+    detail = Element(index=3, cls="android.widget.FrameLayout", bounds=(400, 0, 1000, 800))
+    found = {m.text: m for m in measure(out.getvalue(), [layout, content, faint, detail],
+                                        points_per_pixel=1.0)}
+    assert (found["Faint list text"].hidden, found["Faint list text"].passes) == (False, False)
+
+
+def test_an_articles_own_web_view_is_not_taken_for_a_shade() -> None:
+    """Wikipedia's article is a web view one taps in: clickable, with no words, over
+    nearly the whole screen, with the page's action bar drawn after it. It is the page,
+    not a shade, so a fail in it counts. The shade behind a sheet (a plain view, with the
+    sheet drawn after it) still counts."""
+    size = (1080, 2400)
+    layout = Element(index=5, cls="androidx.drawerlayout.widget.DrawerLayout",
+                     bounds=(0, 63, 1080, 2337))
+    article = Element(index=10, cls="android.webkit.WebView", clickable=True,
+                      resource_id="org.wikipedia:id/page_web_view", bounds=(0, 63, 1080, 2337))
+    actions = Element(index=11, cls="android.widget.FrameLayout",
+                      resource_id="org.wikipedia:id/page_actions_tab_container",
+                      bounds=(0, 2148, 1080, 2337))
+    save = el(13, "Save", bounds=(0, 2148, 216, 2337))
+    assert on_top([layout, article, actions, save], size) is None
+    page = el(0, "Page", clickable=False, bounds=(20, 100, 380, 140))
+    shade = Element(index=1, cls="android.view.View", clickable=True, bounds=(0, 0, 1080, 2400))
+    sheet = Element(index=2, cls="android.widget.FrameLayout", bounds=(0, 1695, 1080, 2400))
+    item = el(3, "Log in", bounds=(0, 1706, 1080, 1832))
+    assert on_top([page, shade, sheet, item], size) == 1
+    scroller = Element(index=1, cls="android.widget.ScrollView", clickable=True,
+                       bounds=(0, 0, 1080, 2400))
+    assert on_top([page, scroller, sheet, item], size) is None   # a scrolling page
+    same = Element(index=2, cls="android.widget.FrameLayout", bounds=(0, 0, 1080, 2400))
+    assert on_top([page, shade, same, item], size) is None       # nothing smaller after it
