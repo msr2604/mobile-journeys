@@ -1,0 +1,237 @@
+"""What a command is doing, written down by the command and read by the views."""
+
+import json
+import os
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from journey import activity as record
+from journey.activity import DONE, FAILED, PAUSED, RUNNING, STOPPED, Activity, how_ended, running
+from journey.book import write_json
+from journey.live.progress import DIED, progress
+from journey.workspace import AppSpace
+
+GONE = 2_000_000_000              # no process has this id
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.now = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
+
+    def __call__(self) -> datetime:
+        self.now += timedelta(seconds=10)
+        return self.now
+
+
+def saved(space: AppSpace) -> dict[str, Any]:
+    data: dict[str, Any] = json.loads(space.activity.read_text())
+    return data
+
+
+def steps(space: AppSpace) -> list[tuple[str, str]]:
+    return [(s["key"], s["status"]) for s in saved(space)["steps"]]
+
+
+def test_a_command_writes_its_plan_its_step_and_how_far_it_is(tmp_path: Path) -> None:
+    space = AppSpace(tmp_path)
+    doing = Activity(space.activity, Clock())
+    doing.begin("build", "Modules run", [("walk:plain", "Plain walk")])
+    doing.plan([("walk:dark", "Dark walk"), ("judge", "Modules"), ("walk:plain", "again")])
+    assert saved(space)["state"] == RUNNING
+    assert saved(space)["pid"] == os.getpid()
+    assert steps(space) == [("walk:plain", "todo"), ("walk:dark", "todo"), ("judge", "todo")]
+    doing.step("walk:plain")
+    doing.step("walk:dark")                              # the one before it is done
+    assert steps(space) == [("walk:plain", "done"), ("walk:dark", "now"), ("judge", "todo")]
+    doing.step("judge")
+    doing.progress(3, 30, "Save an article")
+    judge = saved(space)["steps"][2]
+    assert (judge["done"], judge["total"], judge["item"]) == (3, 30, "Save an article")
+    assert judge["started_at"] > saved(space)["steps"][0]["started_at"]
+    doing.step("walk:by-ear", "By ear walk")             # a step no plan named is added
+    assert steps(space)[-1] == ("walk:by-ear", "now")
+    doing.end()
+    assert saved(space)["state"] == DONE
+    assert saved(space)["ended_at"]
+    assert all(status == "done" for _, status in steps(space))
+
+
+def test_a_command_that_did_not_finish_says_how_and_where(tmp_path: Path) -> None:
+    space = AppSpace(tmp_path)
+    doing = Activity(space.activity, Clock())
+    doing.begin("build", "Modules run", [("walk:plain", "Plain walk"), ("judge", "Modules")])
+    doing.step("walk:plain")
+    doing.note("no new journey for 120 s (rule: 120 s)")     # an ordinary end: nothing to say
+    doing.note("paused: the plan's limit was reached")
+    doing.note("stopped by a person")                        # less bad: the pause stands
+    doing.end()
+    assert saved(space)["state"] == PAUSED
+    assert saved(space)["outcome"] == "paused: the plan's limit was reached"
+    assert steps(space) == [("walk:plain", "now"), ("judge", "todo")]     # where it stopped
+
+
+@pytest.mark.parametrize(("stopped", "kind"), [
+    ("no new journey for 120 s (rule: 120 s)", DONE), ("", DONE),
+    ("paused: the plan's limit was reached", PAUSED),
+    ("the model or the phone failed 3 times in a row", FAILED),
+    ("no answer from the model in 3 rounds in a row", FAILED),
+    ("stopped by a person", STOPPED),
+    ("stopped by a person (`journey stop`) before this walk began", STOPPED),
+])
+def test_a_stages_own_words_say_how_it_ended(stopped: str, kind: str) -> None:
+    assert how_ended(stopped) == kind
+
+
+def test_a_second_command_never_writes_over_a_living_ones_record(tmp_path: Path) -> None:
+    space = AppSpace(tmp_path)
+    first = Activity(space.activity, pid=os.getppid())       # another process, and alive
+    first.begin("explore", "Walk of the app", [("explore", "Walk the app")])
+    second = Activity(space.activity)
+    second.begin("build", "Modules run")
+    second.step("judge", "Modules")
+    second.end()
+    assert saved(space)["command"] == "explore"
+    assert saved(space)["state"] == RUNNING
+    # the record of a command that is gone is fair game
+    write_json(space.activity, {**saved(space), "pid": GONE})
+    second = Activity(space.activity)
+    second.begin("build", "Modules run")
+    assert saved(space)["command"] == "build"
+
+
+def test_a_stage_inside_a_larger_command_joins_its_record(tmp_path: Path) -> None:
+    space = AppSpace(tmp_path)
+    with running(space, "run", "Full run", [("research", "Research")]) as outer:
+        outer.step("research")
+        with running(space, "explore", "Walk of the app", [("explore", "Walk the app")]) as inner:
+            assert inner is outer
+            inner.step("explore")
+        assert saved(space)["state"] == RUNNING              # the inner one ends nothing
+        assert saved(space)["title"] == "Full run"
+    assert saved(space)["state"] == DONE
+    assert steps(space) == [("research", "done"), ("explore", "done")]
+
+
+def test_a_command_that_raises_is_recorded_as_failed(tmp_path: Path) -> None:
+    space = AppSpace(tmp_path)
+    def breaks() -> None:
+        with running(space, "build", "Modules run") as doing:
+            doing.step("judge", "Modules")
+            raise RuntimeError("the phone went away")
+
+    with pytest.raises(RuntimeError):
+        breaks()
+    assert saved(space)["state"] == FAILED
+    assert saved(space)["outcome"] == "failed: the phone went away"
+    with pytest.raises(KeyboardInterrupt), running(space, "build", "Modules run"):
+        raise KeyboardInterrupt
+    assert saved(space)["state"] == STOPPED
+    assert record.read(tmp_path / "nothing.json") is None
+
+
+# ---- the picture the views show ---------------------------------------------------------------
+def at(minutes: int) -> str:
+    return (datetime.now(UTC) + timedelta(minutes=minutes)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def step(key: str, label: str, status: str, started: str = "", **more: Any) -> dict[str, Any]:
+    return {"key": key, "label": label, "status": status, "started_at": started,
+            "ended_at": "", "done": 0, "total": 0, "item": "", **more}
+
+
+def write_record(space: AppSpace, pid: int, all_steps: list[dict[str, Any]],
+                 **more: Any) -> None:
+    write_json(space.activity, {"schema": 1, "command": "build", "title": "Modules run",
+                                "pid": pid, "state": RUNNING, "outcome": "",
+                                "started_at": at(-30), "updated_at": at(-1), "ended_at": "",
+                                "steps": all_steps, **more})
+
+
+def walk_list(space: AppSpace, walk: str, changed: str, statuses: list[str]) -> None:
+    folder = space.walk(walk)
+    folder.root.mkdir(parents=True, exist_ok=True)
+    write_json(folder.book, {"phase": "explore", "updated_at": changed, "journeys": [
+        {"id": f"j{i}", "name": f"Journey {i}", "status": s} for i, s in enumerate(statuses)]})
+
+
+def test_a_walks_progress_comes_from_that_walks_own_list(tmp_path: Path) -> None:
+    space = AppSpace(tmp_path)
+    assert progress(space) is None                           # nothing ever ran
+    write_record(space, os.getpid(), [
+        step("walk:plain", "Plain walk", "done", at(-30)),
+        step("walk:dark", "Dark walk", "now", at(-10), total=3),
+        step("judge", "Modules", "todo")])
+    walk_list(space, "plain", at(-12), ["completed", "completed", "blocked"])
+    walk_list(space, "dark", at(-20), ["completed", "completed", "completed"])   # the last time
+    picture = progress(space)
+    assert picture is not None
+    assert (picture["state"], picture["inferred"]) == (RUNNING, False)
+    plain, dark, judge = picture["steps"]
+    assert (plain["done"], plain["total"]) == (3, 3)
+    # the dark walk's list is still the one an earlier build left: not this step's numbers
+    assert (dark["done"], dark["total"], dark["item"]) == (0, 3, "")
+    assert picture["walk"] == ""                             # nothing of its own to show yet
+    walk_list(space, "dark", at(-2), ["completed", "walking", "proposed"])
+    dark = progress(space)["steps"][1]                       # type: ignore[index]
+    assert (dark["done"], dark["total"], dark["item"]) == (1, 3, "Journey 1")
+    assert progress(space)["walk"] == "dark"                 # type: ignore[index]
+    assert (judge["status"], judge["done"]) == ("todo", 0)
+    (space.root / "stop").write_text("stop")
+    assert progress(space)["stop_requested"] is True         # type: ignore[index]
+
+
+def test_a_command_whose_process_is_gone_is_said_to_have_died(tmp_path: Path) -> None:
+    space = AppSpace(tmp_path)
+    write_record(space, GONE, [step("judge", "Modules", "now", at(-10), done=4, total=30)])
+    picture = progress(space)
+    assert picture is not None
+    assert picture["state"] == DIED
+    assert (picture["steps"][0]["done"], picture["steps"][0]["total"]) == (4, 30)
+    assert picture["walk"] == ""
+    # one that ended says how in its own words
+    write_record(space, GONE, [step("judge", "Modules", "now", at(-10))], state=PAUSED,
+                 ended_at=at(-1), outcome="paused: the plan's limit")
+    ended = progress(space)
+    assert ended is not None
+    assert (ended["state"], ended["outcome"]) == (PAUSED, "paused: the plan's limit")
+    assert ended["stop_requested"] is False
+
+
+def test_the_walk_of_the_whole_list_and_research_read_the_real_list(tmp_path: Path) -> None:
+    space = AppSpace(tmp_path)
+    write_json(space.book, {"phase": "explore", "phase_detail": "walking: Save",
+                            "updated_at": at(-1), "journeys": [
+                                {"id": "a", "name": "Search", "status": "completed"},
+                                {"id": "b", "name": "Save", "status": "walking"},
+                                {"id": "c", "name": "Share", "status": "proposed"},
+                                {"id": "d", "name": "Sync", "status": "out_of_scope"}]})
+    write_record(space, os.getpid(), [step("explore", "Walk the app", "now", at(-20))])
+    walk = progress(space)["steps"][0]                       # type: ignore[index]
+    assert (walk["done"], walk["total"], walk["item"]) == (1, 3, "Save")   # sign-in ones apart
+    write_json(space.book, {**json.loads(space.book.read_text()), "phase": "research",
+                            "phase_detail": "round 2: gaps"})
+    write_record(space, os.getpid(), [step("research", "Research", "now", at(-20))])
+    found = progress(space)["steps"][0]                      # type: ignore[index]
+    assert (found["done"], found["total"], found["item"]) == (3, 0, "round 2: gaps")
+
+
+def test_with_no_record_a_walk_that_is_going_on_is_still_found(tmp_path: Path) -> None:
+    """A command started by a journey from before the record existed."""
+    space = AppSpace(tmp_path)
+    walk_list(space, "large-text", at(-1), ["completed", "walking", "proposed"])
+    picture = progress(space)
+    assert picture is not None
+    assert (picture["state"], picture["inferred"], picture["walk"]) == (RUNNING, True,
+                                                                      "large-text")
+    only = picture["steps"][0]
+    assert (only["label"], only["done"], only["total"], only["item"]) == (
+        "Large text walk", 1, 3, "Journey 1")
+    # an old record that ended does not hide it
+    write_record(space, GONE, [], state=DONE, ended_at=at(-90))
+    assert progress(space)["inferred"] is True               # type: ignore[index]
+    # and a list that has been quiet for long is not going on
+    walk_list(space, "large-text", at(-40), ["completed", "walking", "proposed"])
+    assert progress(space)["state"] == DONE                  # type: ignore[index]

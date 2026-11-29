@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from journey import __version__, builder, modules, pipeline, score, scorecard
+from journey.activity import FAILED, PAUSED, how_ended, running
 from journey.book import read_book, read_events
 from journey.catalog import Platform, all_apps, find_app
 from journey.config import Settings, load_settings
@@ -159,9 +160,7 @@ def exit_code(stopped: str) -> int:
     """What a stage's own account of how it ended means for a script: 0 it ran its course
     (or a person stopped it), 3 it paused at the plan's limit and can be run again later,
     1 it gave up because the model or the phone kept failing."""
-    if stopped.startswith("paused"):
-        return 3
-    return 1 if "in a row" in stopped else 0
+    return {PAUSED: 3, FAILED: 1}.get(how_ended(stopped), 0)
 
 
 # ---- commands about the whole workspace --------------------------------------------
@@ -228,20 +227,25 @@ def _run(ctx: pipeline.Context, args: argparse.Namespace) -> int:
     walks = ctx.platform is Platform.ANDROID
     if walks:                            # before research, which is the part that costs
         pipeline.check_phone(ctx, args.serial, args.snapshot)
-    done = pipeline.research(ctx)
-    print(f"research: {done.journeys} journeys; {done.stopped}")
-    if args.source is None and not ctx.app.repo(ctx.platform):
-        print("source: skipped (no repository for this app, so no coverage numbers)")
-    else:
-        print(_source_line(pipeline.analyze_source(ctx, args.source).summary()))
-    if exit_code(done.stopped):
-        print("walk: not started, because research did not finish")
-        return exit_code(done.stopped)
-    if not walks:
-        print("walk: skipped (the explorer drives Android today; iOS is counted from "
-              "source only)")
-        return 0
-    return _explore(ctx, args)
+    source = args.source is not None or bool(ctx.app.repo(ctx.platform))
+    steps = [pipeline.RESEARCH, *([pipeline.SOURCE] if source else []),
+             *([pipeline.EXPLORE, pipeline.WRAP] if walks else [])]
+    with running(ctx.space, "run", "Full run", steps) as activity:
+        done = pipeline.research(ctx)
+        print(f"research: {done.journeys} journeys; {done.stopped}")
+        if not source:
+            print("source: skipped (no repository for this app, so no coverage numbers)")
+        else:
+            activity.step(pipeline.SOURCE[0])
+            print(_source_line(pipeline.analyze_source(ctx, args.source).summary()))
+        if exit_code(done.stopped):
+            print("walk: not started, because research did not finish")
+            return exit_code(done.stopped)
+        if not walks:
+            print("walk: skipped (the explorer drives Android today; iOS is counted from "
+                  "source only)")
+            return 0
+        return _explore(ctx, args)
 
 
 def _status(ctx: pipeline.Context, args: argparse.Namespace) -> None:
@@ -291,20 +295,25 @@ def _build(ctx: pipeline.Context, args: argparse.Namespace) -> int:
     # a wrong name fails before any stage; stages alone run no module
     picked = modules.picks(rest) if rest or not stages else []
     code = 0
-    if "research" in stages:
-        code = _research(ctx, args)
-    if "source" in stages:
-        print(_source_line(pipeline.analyze_source(ctx).summary()))
-    if "walk" in stages and not code:
-        result = pipeline.explore(ctx, args.serial, args.snapshot)
-        print(f"explore: {result.moves} moves; {result.stopped}")
-        code = exit_code(result.stopped)
-    if code:
-        print("build: stopped here, because a stage before the modules did not finish")
-    if not picked or code:
-        return code
-    results = pipeline.build(ctx, picked, tuple(args.journey), args.serial, args.rewalk,
-                             walk=not args.no_walk, snapshot=args.snapshot, say=print)
+    named = {"research": pipeline.RESEARCH, "source": pipeline.SOURCE, "walk": pipeline.EXPLORE}
+    steps = [named[stage] for stage in STAGES if stage in stages]
+    with running(ctx.space, "build", "Modules run" if picked else "Stages",
+                 steps) as activity:
+        if "research" in stages:
+            code = _research(ctx, args)
+        if "source" in stages:
+            activity.step(pipeline.SOURCE[0])
+            print(_source_line(pipeline.analyze_source(ctx).summary()))
+        if "walk" in stages and not code:
+            result = pipeline.explore(ctx, args.serial, args.snapshot)
+            print(f"explore: {result.moves} moves; {result.stopped}")
+            code = exit_code(result.stopped)
+        if code:
+            print("build: stopped here, because a stage before the modules did not finish")
+        if not picked or code:
+            return code
+        results = pipeline.build(ctx, picked, tuple(args.journey), args.serial, args.rewalk,
+                                 walk=not args.no_walk, snapshot=args.snapshot, say=print)
     counts = results["scorecard"]["counts"]
     print(f"build: {len(results['journeys'])} journeys have results; accessibility "
           f"scorecard: {counts['fails']} rules with evidence against them, "

@@ -47,12 +47,33 @@ export function journeysOf(state) {
   return state && state.book ? state.book.journeys.filter(j => j.status !== "removed") : [];
 }
 
-// A stage is running when the book says so and the newest run is the one shown. Research
-// runs before there is any run at all.
+// Something is running when the command's own record says so (state.activity).
 export function isRunning(state) {
-  if (state && state.module_walk) return true;            // a walk made for modules
-  return !!(state && state.book && (!state.run || state.run.is_latest)
-    && /^(explore|research)$/.test(state.book.phase || ""));
+  return !!(state && state.activity && state.activity.state === "running");
+}
+
+// The step the command is on (or stopped on), with its place among the steps.
+export function stepNow(activity) {
+  const steps = (activity && activity.steps) || [];
+  const at = steps.findIndex(s => s.status === "now");
+  return at < 0 ? null : {...steps[at], number: at + 1, of: steps.length};
+}
+
+// Roughly how long the step in hand still needs, from how fast it went so far; 0 when
+// that cannot be said (nothing counted yet, or no start time).
+export function stepLeftMs(step, now) {
+  if (!step || !step.started_at || !step.total || !step.done || step.done >= step.total) return 0;
+  const spent = now - new Date(step.started_at).getTime();
+  return spent > 0 ? (spent / step.done) * (step.total - step.done) : 0;
+}
+
+// The card is shown while a command runs, and for an hour after it was last heard from.
+const NOW_SHOWN_MS = 3600000;
+export function showsNow(activity, now) {
+  if (!activity) return false;
+  if (activity.state === "running") return true;
+  const last = new Date(activity.ended_at || activity.updated_at).getTime();
+  return !isNaN(last) && now - last < NOW_SHOWN_MS;
 }
 
 // The list is narrowed when a filter or a search is on: what it finds is then always shown.
@@ -137,7 +158,7 @@ export function shotUrl(state, journey, shot, small, embedded) {
 // What the header's freshness note says, and how urgent it is.
 export function freshness(state, now, checkedAt, reachable, embedded, staleMs) {
   const changed = Math.max(state.book ? new Date(state.book.updated_at).getTime() : 0,
-    state.module_walk ? new Date(state.module_walk.updated_at).getTime() || 0 : 0);
+    state.activity ? new Date(state.activity.updated_at).getTime() || 0 : 0);
   const quiet = changed ? now - changed : 0;
   const running = isRunning(state);
   if (embedded) return {tone: "", dot: "", kind: "report", changed};

@@ -13,6 +13,8 @@ First public version, created by Mayuresh Raut.
 - Coverage: screens reached and paths taken, measured by the phone itself, never by the
   model.
 - Live dashboard, terminal view and a one-file report per run, with each run's model cost.
+  While a command runs, the dashboard and `journey status` show its steps (done, now, to
+  come), how far the step in hand is, and how it ended, from a record the command keeps.
 - Lessons: counted facts from a run turned into suggested changes for a person to decide.
   A lesson must hold for any app on any platform: one that only fits the tested app is
   left out, and each lesson shows how many apps have raised it.

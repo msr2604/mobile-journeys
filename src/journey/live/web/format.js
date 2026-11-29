@@ -24,6 +24,13 @@ export function localTime(at) {
     : when.toLocaleTimeString([], {hour: "2-digit", minute: "2-digit", second: "2-digit"});
 }
 
+// The same, to the minute: for when something started or ended.
+export function clockTime(at) {
+  const when = new Date(at);
+  return isNaN(when) ? String(at || "").slice(11, 16)
+    : when.toLocaleTimeString([], {hour: "numeric", minute: "2-digit"});
+}
+
 // A source is a link only when it parses as an http(s) address; anything else is skipped.
 export function webAddress(source) {
   try {

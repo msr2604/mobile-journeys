@@ -150,8 +150,9 @@ def test_the_rule_about_starting_programs_knows_every_way() -> None:
 def test_the_dashboard_only_reads() -> None:
     """It may use each stage's records and data types, never a stage's logic, a model or
     a phone."""
-    readers = {"book", "catalog", "coverage", "errors", "imaging", "workspace", "live",
-               "explore.recorder", "lessons.lesson", "research.estimate", "source.model"}
+    readers = {"activity", "book", "catalog", "coverage", "errors", "imaging", "workspace",
+               "live", "explore.recorder", "lessons.lesson", "research.estimate",
+               "source.model"}
     for module, wanted in IMPORTS.items():
         if package(module) != "live":
             continue
@@ -173,6 +174,19 @@ def test_the_dashboard_takes_only_the_journey_lists_read_functions() -> None:
         assert "journey.book" not in wanted or from_book, f"{module} imports all of journey.book"
 
 
+def test_the_dashboard_reads_a_commands_record_and_never_writes_one() -> None:
+    """journey.activity holds the writer (Activity, running) next to the reader. The
+    dashboard may name the reader and the words of the record, nothing that writes."""
+    reading = {"read", "alive", "RUNNING", "DONE", "NOW", "TODO", "PAUSED", "FAILED", "STOPPED"}
+    for module, wanted in IMPORTS.items():
+        if package(module) != "live":
+            continue
+        named = {i.removeprefix("journey.activity.") for i in wanted
+                 if i.startswith("journey.activity.")}
+        assert named <= reading, (module, named - reading)
+        assert "journey.activity" not in wanted or named, f"{module} imports all of it"
+
+
 def test_nothing_reaches_back_into_the_pipeline_or_the_command_line() -> None:
     for module in IMPORTS:
         if module not in ("cli", "__main__", "pipeline"):
@@ -187,15 +201,17 @@ KERNEL = {"errors", "catalog", "workspace", "book"}      # the journey list and 
 # The modules: each one capability, in a package of its own, following journey.module.
 MODULES = {"screenreader", "colors", "layout", "words", "keys", "motion", "localization"}
 CHECKS = MODULES | {"scorecard"}
-STAGES_AND_BELOW = KERNEL | CHECKS | {"builder", "config", "coverage", "device", "explore",
-                                      "imaging", "lessons", "live", "llm", "module", "modules",
-                                      "report", "research", "safety", "score", "screen",
-                                      "source", "stopping"}
+STAGES_AND_BELOW = KERNEL | CHECKS | {
+    "activity", "builder", "config", "coverage", "device", "explore", "imaging", "lessons",
+    "live", "llm", "module", "modules", "report", "research", "safety", "score", "screen",
+    "source", "stopping"}
 ALLOWED: dict[str, set[str]] = {
     # shared, depending on (almost) nothing
     "errors": set(), "screen": set(), "imaging": set(), "stopping": set(),
     "catalog": {"errors"}, "workspace": {"catalog"}, "book": {"errors", "workspace"},
     "config": {"errors"},
+    # what a running command says it is doing: a small file next to the journey list
+    "activity": {"book", "workspace"},
     # ports and their adapters
     "llm": {"errors", "imaging"},
     "device": {"errors", "screen"},
@@ -222,7 +238,8 @@ ALLOWED: dict[str, set[str]] = {
     "modules": MODULES | {"errors", "module"},
     "builder": KERNEL | {"explore", "module", "scorecard", "screen"},
     # the views and the program around them
-    "live": KERNEL | {"coverage", "explore", "imaging", "lessons", "research", "source"},
+    "live": KERNEL | {"activity", "coverage", "explore", "imaging", "lessons", "research",
+             "source"},
     "report": {"book", "live"},
     "doctor": {"config", "device", "errors", "llm"},
     "pipeline": STAGES_AND_BELOW | {"journey"},

@@ -12,7 +12,8 @@ from journey.live.page import build_page
 
 
 def render_report(state: dict[str, Any]) -> str:
-    return build_page(state)
+    # a report is of a finished run: the command that is writing it is not part of it
+    return build_page({**state, "activity": None, "following": "", "walks": []})
 
 
 def write_report(path: Path, state: dict[str, Any]) -> Path:

@@ -2,7 +2,7 @@
 // All the thinking is in model.js and render.js; this file only touches the DOM.
 import { span } from "./format.js";
 import { isRunning, journeysOf, shotUrl, freshness } from "./model.js";
-import { headline, metrics, filterBar, journeyList, feed, moveLog, coverageSheet, runOptions, freshnessText, freshnessAnnouncement, phaseWords } from "./render.js";
+import { headline, metrics, filterBar, journeyList, feed, moveLog, nowCard, viewingLine, coverageSheet, runOptions, freshnessText, freshnessAnnouncement, phaseWords } from "./render.js";
 import { buildCommand, buildPage, journeyPage, scorecardPage } from "./pages.js";
 
 // While a stage is running the page checks every 2 s. With nothing running it only needs
@@ -110,6 +110,7 @@ function tick() {            // every second: freshness and the running clock, n
   $("dot").className = "dot" + (f.dot ? " " + f.dot : "");
   $("fresh").textContent = freshnessText(f);
   $("fresh").className = f.tone;
+  showNow();                                   // its "so far" and "left" move with the clock
   const say = freshnessAnnouncement(f);        // read out only when the state changes
   if ($("announce").textContent !== say) $("announce").textContent = say;
   const run = state.run, clock = $("elapsed");
@@ -117,9 +118,17 @@ function tick() {            // every second: freshness and the running clock, n
     clock.textContent = span(Date.now() - new Date(run.started_at).getTime());
 }
 
+function showNow() {
+  const html = EMBEDDED ? "" : nowCard(state, Date.now());
+  put("now", html);
+  $("now").hidden = !html;
+  const a = state.activity;
+  $("now").className = "now" + (!a ? "" : a.state === "running" ? " running" : a.state === "done" ? "" : " bad");
+}
+
 function render() {
   const book = state.book, src = state.source, run = state.run;
-  const stage = phaseWords(book, state.module_walk);
+  const stage = phaseWords(book, state.activity);
   $("phase").innerHTML = "";
   $("phase").title = stage.why;                 // why it stopped: there for whoever hovers
   const strong = document.createElement("b");
@@ -134,10 +143,9 @@ function render() {
     ? `Source: ${src.screens} screens and ${src.paths} paths in the code. Out of scope: ${src.screens_sign_in} need sign-in` +
       (src.screens_safety ? `, ${src.screens_safety} open only past a safety limit (paying, donating, publishing)` : "") +
       (src.screens_unseen ? `, ${src.screens_unseen} are Compose screens that cannot be told apart on the phone` : "") + `. `
-    : "") + (run && !run.is_latest ? "Showing an earlier run: journeys it did not walk are greyed out." : "") +
-    (state.following ? (state.following_live
-      ? ` Following the ${state.following.replace(/-/g, " ")} walk for modules: this is its own copy of the list, live. The full list comes back when it ends.`
-      : ` Showing the ${state.following.replace(/-/g, " ")} walk for modules: its own copy of the list. Pick "Latest run" for the full list.`) : "");
+    : "") + (run && !run.is_latest ? "Showing an earlier run: journeys it did not walk are greyed out." : "");
+  put("viewing", viewingLine(state));
+  $("viewing").hidden = !state.following;
   renderPage();
   renderList();
   put("events", logView === "moves" ? moveLog(state, openGroups) : feed(state, logView === "events", openGroups));
@@ -212,6 +220,7 @@ document.addEventListener("click", e => {
   else if (e.target.id === "prev") { view.index -= 1; showShot(); }
   else if (e.target.id === "next") { view.index += 1; showShot(); }
   else if ((el = hit(".shot"))) { view.journey = el.dataset.journey; view.index = +el.dataset.index; showShot(); }
+  else if ((el = hit("[data-view]"))) { $("run").value = el.dataset.view; reset(); }
   else if ((el = hit("[data-copy]"))) copyText($(el.dataset.copy), el);
   else if ((el = hit("[data-toggle]"))) { flip(ui.open, el.dataset.toggle); renderList(); }
   else if ((el = hit("[data-section]"))) { flip(ui.closed, el.dataset.section); renderList(); }

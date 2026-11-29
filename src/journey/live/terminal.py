@@ -19,6 +19,33 @@ def local_time(at: str) -> str:
     return when.astimezone().strftime("%H:%M:%S")
 
 
+STEP_MARK = {"done": "✓", "now": "▶", "todo": "○"}
+ENDED = {"done": "finished", "paused": "paused at the plan's limit", "failed": "failed",
+         "stopped": "stopped by a person", "died": "stopped unexpectedly"}
+
+
+def now_lines(activity: dict[str, Any] | None) -> list[str]:
+    """What the command working on the app is doing: one line, then one per step. Nothing
+    for a command that finished well; one line for one that did not."""
+    if not activity:
+        return []
+    running = activity.get("state") == "running"
+    if not running and activity.get("state") == "done":
+        return []
+    steps = activity.get("steps", [])
+    head = f"  now: {activity.get('title', '')}" if running else (
+        f"  last: {activity.get('title', '')} {ENDED.get(activity.get('state', ''), '')}"
+        + (f" ({activity['outcome']})" if activity.get("outcome") else ""))
+    lines = [head + (" (stop requested)" if activity.get("stop_requested") else "")]
+    for step in steps:
+        count = (f" {step['done']} of {step['total']}" if step.get("total")
+                 else f" {step['done']} so far" if step.get("done") else "")
+        item = f"; now: {step['item']}" if step.get("status") == "now" and step.get("item") else ""
+        lines.append(f"    {STEP_MARK.get(step.get('status', ''), '○')} {step.get('label', '')}"
+                     + (count if step.get("status") != "todo" else "") + item)
+    return lines
+
+
 def render(state: dict[str, Any], width: int = 100) -> str:
     app, book = state["app"], state.get("book")
     lines = [f"{app['name']} ({app['platform']})"]
@@ -28,10 +55,7 @@ def render(state: dict[str, Any], width: int = 100) -> str:
     phase = book.get("phase", "")
     detail = book.get("phase_detail", "")
     lines.append(f"  phase: {phase}" + (f" - {detail}" if detail else ""))
-    walk = state.get("module_walk")
-    if walk:
-        lines.append(f"  module walk: {walk['walk']}, {walk['ended']} of {walk['total']} "
-                     "journeys done" + (f"; now: {walk['journey']}" if walk["journey"] else ""))
+    lines += now_lines(state.get("activity"))
     counts = ", ".join(f"{n} {status}" for status, n in sorted(book.get("counts", {}).items()))
     lines.append(f"  journeys: {counts or 'none'}")
     source, coverage = state.get("source"), state.get("coverage")

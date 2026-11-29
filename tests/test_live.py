@@ -17,11 +17,13 @@ import pytest
 from fakes import PNG, FakeClock
 from journey.book import BookStore, JourneyOp, Origin, Status, write_json
 from journey.catalog import Platform, find_app
+from journey.explore.recorder import read_steps
 from journey.live import app_state, list_apps
 from journey.live import state as live_state
 from journey.live.feed import digest
+from journey.live.progress import module_walk
 from journey.live.server import make_handler
-from journey.live.state import module_walk, state_token
+from journey.live.state import state_token
 from journey.live.terminal import local_time, render
 from journey.report import render_report
 from journey.source.model import Scope, SourceMap, SourcePath, SourceScreen
@@ -446,7 +448,8 @@ def test_a_walk_made_for_modules_is_shown_while_it_goes(ws: Workspace) -> None:
          "outcome": "", "thinking": "the icon"},
         {"seq": 2, "at": stamp, "journey_id": "b", "action": "scroll down", "screen": "List",
          "outcome": "moved", "replayed": True}]) + "\n")
-    moves = live_state._moves(space, module_walk(space, now), None, [], None)
+    moves = live_state._moves(run, read_steps(run), json.loads(walk.book.read_text()),
+                              "the dark walk")
     assert moves is not None
     assert moves["of"] == "the dark walk"
     assert [(m["seq"], m["journey"], m["replayed"]) for m in moves["items"]] == [

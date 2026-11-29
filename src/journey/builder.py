@@ -84,6 +84,26 @@ class Picked(Protocol):
 Walker = Callable[[str, Sequence[str], Mapping[str, Walked]], Mapping[str, str]]
 
 
+class Watch(Protocol):
+    """Whoever wants to know how far a build is (journey.activity, through the pipeline)."""
+
+    def plan(self, walks: Sequence[str], journeys: int) -> None:
+        """The walks that will be made, in order, and how many journeys are judged."""
+        ...
+
+    def judging(self, done: int, total: int, journey: str) -> None:
+        """The walks are over: `done` of `total` journeys are judged; `journey` is next."""
+        ...
+
+
+class Unwatched:
+    def plan(self, walks: Sequence[str], journeys: int) -> None:
+        pass
+
+    def judging(self, done: int, total: int, journey: str) -> None:
+        pass
+
+
 @dataclass(frozen=True, slots=True)
 class Material:
     """One journey's saved walk, and where it came from."""
@@ -279,25 +299,29 @@ def journeys_of(book: dict[str, Any], journey_ids: Sequence[str] = ()) -> list[d
 
 def build(space: AppSpace, book: dict[str, Any], picked: Sequence[Picked], rules: Rules,
           tools: Tools, journey_ids: Sequence[str] = (), walker: Walker | None = None,
-          rewalk: bool = False, say: Say = lambda line: None) -> dict[str, Any]:
+          rewalk: bool = False, say: Say = lambda line: None,
+          watch: Watch | None = None) -> dict[str, Any]:
     """Run the picked modules on the named journeys (default: every completed journey).
 
     `rules`: every module's rules, for the scorecard. `walker`: makes a walk that is
     missing (None: nothing is walked; modules whose walk is missing say "not checked").
-    `rewalk`: make every needed walk again, even when one is saved. Returns all results."""
+    `rewalk`: make every needed walk again, even when one is saved. `watch` is told the
+    plan and how far the judging is. Returns all results."""
     for p in picked:
         if p.module.judge is None:
             raise ConfigError(f"{p.module.key} judges single screenshots only: use "
                               f"`journey use {p.module.key} --png FILE`")
     with _one_at_a_time(space):
         return _build(space, journeys_of(book, journey_ids), picked, rules, tools, walker,
-                      rewalk, say)
+                      rewalk, say, watch or Unwatched())
 
 
 def _build(space: AppSpace, journeys: list[dict[str, Any]], picked: Sequence[Picked],
            rules: Rules, tools: Tools, walker: Walker | None, rewalk: bool,
-           say: Say) -> dict[str, Any]:
+           say: Say, watch: Watch) -> dict[str, Any]:
     walks = _walks_needed(picked)
+    watch.plan(_walks_to_make(space, walks, journeys, rewalk) if walker is not None else [],
+               len(journeys))
     have: dict[tuple[str, str], Material | None] = {}
     why_not: dict[tuple[str, str], str] = {}
     for walk in walks:                           # the plain walk first: others build on it
@@ -331,7 +355,8 @@ def _build(space: AppSpace, journeys: list[dict[str, Any]], picked: Sequence[Pic
         have.setdefault((PLAIN, j["id"]), material(space, PLAIN, j))
     results = read_results(space)
     results.setdefault("journeys", {})
-    for j in journeys:
+    for number, j in enumerate(journeys):
+        watch.judging(number, len(journeys), j.get("name", j["id"]))
         entry = results["journeys"].setdefault(j["id"], {})
         entry["name"] = j.get("name", j["id"])
         filed = entry.setdefault("results", {})
@@ -347,7 +372,24 @@ def _build(space: AppSpace, journeys: list[dict[str, Any]], picked: Sequence[Pic
         finally:
             _save(space, results, rules)         # what is done is kept if a call fails
     _save(space, results, rules)
+    watch.judging(len(journeys), len(journeys), "")
     return results
+
+
+def _walks_to_make(space: AppSpace, walks: Sequence[str], journeys: list[dict[str, Any]],
+                   rewalk: bool) -> list[str]:
+    """The walks a build is about to make, in the order it makes them: each needed walk
+    that some journey lacks, and the plain walk before the first one that follows it."""
+    made: list[str] = []
+    for walk in walks:
+        missing = [j for j in journeys if rewalk or not _usable(material(space, walk, j))]
+        if not missing:
+            continue
+        if walk != PLAIN and PLAIN not in made and any(
+                not _usable(material(space, PLAIN, j)) for j in missing):
+            made.append(PLAIN)
+        made.append(walk)
+    return made
 
 
 def _walks_needed(picked: Sequence[Picked]) -> list[str]:

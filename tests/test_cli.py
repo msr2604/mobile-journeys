@@ -1,6 +1,7 @@
 """The command line, the catalog, settings and the pipeline wiring."""
 
 import argparse
+import json
 from pathlib import Path
 from typing import Any
 
@@ -178,6 +179,9 @@ def test_run_on_ios_researches_and_counts_but_does_not_walk(
     out = capsys.readouterr().out
     assert "research: 3 journeys" in out
     assert "walk: skipped" in out
+    record = json.loads((tmp_path / "apps/wikipedia/ios/activity.json").read_text())
+    assert (record["command"], record["state"]) == ("run", "done")       # its record, too
+    assert [s["key"] for s in record["steps"]] == ["research", "source"]
 
 
 def test_a_paused_stage_ends_the_command_with_its_own_code(

@@ -245,6 +245,7 @@ So any part can be lifted into a repository of its own with exactly the parts it
 | Scorecard | `scorecard/` | findings laid against the WCAG 2.2 rules | nothing | **yes**, alone |
 | Module list | `modules.py` | every module, and how one is picked by name | the modules | no: it is the list |
 | Builder | `builder.py` | runs the picked modules: finds or asks for each walk, files results in `results.json` | kernel, `explore`, `module`, `scorecard` | no |
+| Activity | `activity.py` | what a running command is doing, written by the command itself: its steps, the step in hand, how it ended (`activity.json`) | `book`, `workspace` | with the kernel |
 | Lessons | `lessons/` | counted facts from a run, suggested changes for a person | `book`, `llm` | with the kernel and `llm` |
 | Phone | `device/` | reading the screen and touching it (adb today) | `screen`, `errors` | **yes** |
 | Models | `llm/` | one structured answer per request (Claude plan or API) | `errors`, `imaging` | **yes** |

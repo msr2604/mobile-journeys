@@ -51,6 +51,11 @@ class AppSpace:
         """What the modules said about this app's journeys (journey.builder)."""
         return self.root / "results.json"
 
+    @property
+    def activity(self) -> Path:
+        """What the command working on this app is doing right now (journey.activity)."""
+        return self.root / "activity.json"
+
     def walk(self, kind: str) -> "AppSpace":
         """A scratch space for walks made for modules (by ear, large text, another
         language...): its own copy of the journey list and its own runs, so the real ones

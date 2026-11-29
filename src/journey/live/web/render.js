@@ -1,8 +1,8 @@
 // HTML for each part of the page, as strings built from the state. Pure: no DOM, no clock
 // except the `now` passed in. Everything that came from a model or a web page goes through
 // `esc`, so a journey name can never become markup.
-import { esc, pct, span, localTime, webAddress, plural } from "./format.js";
-import { STATUS, STOPPED, FILTERS, counts, visible, grouped, summaryLine, evidence, timing, shotUrl, journeysOf, narrowed } from "./model.js";
+import { esc, pct, span, localTime, clockTime, webAddress, plural } from "./format.js";
+import { STATUS, STOPPED, FILTERS, counts, visible, grouped, summaryLine, evidence, timing, shotUrl, journeysOf, narrowed, stepNow, stepLeftMs, showsNow } from "./model.js";
 
 const FEED_SHOWN = 8;        // changes shown at once; the earlier ones are one click away
 const CHECK_MARK = {found: "quote found", not_found: "quote not on the page",
@@ -85,7 +85,8 @@ export function metrics(state, now, open) {
     if (t) {
       const bits = [];
       if (t.perMoveMs) bits.push(`${Math.round(t.perMoveMs / 1000)} s per move`);
-      if (t.leftMs) bits.push(`about ${span(t.leftMs)} left`);
+      // while a command runs, the card at the top says how long its step still needs
+      if (t.leftMs && !(state.activity && state.activity.state === "running")) bits.push(`about ${span(t.leftMs)} left`);
       rows.push([t.finished ? "Run time" : "Running for", `<b id="elapsed">${span(t.elapsedMs)}</b> <small>${bits.join(" · ")}</small>`]);
     }
     const cost = costRow(run);
@@ -265,38 +266,105 @@ export function coverageSheet(c) {
     list("Reached, not in the source map", c.unknown_reached, "none") + `</div>`;
 }
 
+// The run picker, in groups: what is going on now, the walks made for modules, and the runs
+// of the whole list. The newest run of the whole list is picked as "the latest", not by
+// name, so the page moves on to a newer run by itself.
 export function runOptions(state) {
   const runs = state.runs || [], picked = state.run ? state.run.run_id : "";
-  // the walks made for modules: the one going on is "now" (followed unless something else
-  // is picked); the finished ones can be picked by name. The real runs come after them.
-  const walks = (state.walks || []).map(w => {
-    const name = esc(w.walk.replace(/-/g, " "));
-    const when = w.updated_at ? new Date(w.updated_at).toLocaleString([], {month: "short",
-      day: "numeric", hour: "2-digit", minute: "2-digit"}) : "";
-    return w.live
-      ? `<option value=""${state.following === w.walk ? " selected" : ""}>Now: the ${name} walk for modules</option>`
-      : `<option value="walk:${esc(w.walk)}"${state.following === w.walk ? " selected" : ""}>Walk for modules: ${name}${when ? ` · ${esc(when)}` : ""}</option>`;
+  const when = at => at ? new Date(at).toLocaleString([], {month: "short", day: "numeric",
+    hour: "2-digit", minute: "2-digit"}) : "";
+  const chosen = yes => (yes ? " selected" : "");
+  const name = w => esc(w.walk.replace(/-/g, " "));
+  const walks = state.walks || [], live = walks.filter(w => w.live), past = walks.filter(w => !w.live);
+  const group = (label, options) => options.length ? `<optgroup label="${label}">${options.join("")}</optgroup>` : "";
+  const whole = runs.map((r, i) =>
+    `<option value="${i === 0 && !live.length ? "" : esc(r.run_id)}"${chosen(r.run_id === picked && !state.following)}>` +
+    `${i === 0 ? "Latest run" : "Run"} · ${esc(when(r.started_at) || r.run_id)} · ${esc(r.moves)} moves</option>`);
+  return group("Now", live.map(w =>
+      `<option value=""${chosen(state.following === w.walk)}>${name(w)} walk, live</option>`)) +
+    group("Whole list", whole) +
+    group("Walks for modules", past.map(w =>
+      `<option value="walk:${esc(w.walk)}"${chosen(state.following === w.walk)}>${name(w)}${w.updated_at ? ` · ${esc(when(w.updated_at))}` : ""}</option>`)) ||
+    `<option value="">no runs yet</option>`;
+}
+
+// ---- what is running now ---------------------------------------------------------------------
+const STEP_MARK = {done: ["✓", "done"], now: ["▶", "now"], todo: ["○", "to come"]};
+const ENDED = {
+  done: {tone: "ok", icon: "✓", words: "finished"},
+  paused: {tone: "warn", icon: "⏸", words: "paused at the plan's limit"},
+  failed: {tone: "stop", icon: "✕", words: "failed"},
+  stopped: {tone: "idle", icon: "■", words: "stopped by a person"},
+  died: {tone: "stop", icon: "✕", words: "stopped unexpectedly"},
+};
+const AGAIN = {paused: "Run the same command again later to go on.",
+               died: "Run the same command again to go on.",
+               failed: "Run the same command again to go on."};
+
+function stepCount(s) {
+  if (s.status === "todo") return "";
+  if (s.total) return `${s.done} of ${s.total}`;
+  return s.done ? `${s.done} so far` : "";
+}
+
+// The card at the top of the page: which command is running, its steps (done, now, to
+// come), how far the step in hand is and what it is on. When the command is over, one
+// line says how it ended and, if it did not finish, where it stopped and what to do.
+export function nowCard(state, now) {
+  const a = state.activity;
+  if (!showsNow(a, now)) return "";
+  const step = stepNow(a);
+  if (a.state !== "running") {
+    const end = ENDED[a.state] || ENDED.done;
+    const last = a.ended_at || a.updated_at;
+    const took = a.started_at && last ? ` · took ${span(new Date(last) - new Date(a.started_at))}` : "";
+    const where = step && a.state !== "done" ? ` during ${esc(step.label)}` + (stepCount(step) ? ` (${stepCount(step)})` : "") : "";
+    return `<div class="nowhead"><span class="status tone-${end.tone}"><span aria-hidden="true">${end.icon}</span>${end.words}</span>` +
+      `<b>${esc(a.title)}</b><span class="when">${where ? where.trim() + " · " : ""}${esc(clockTime(last))}${took}</span></div>` +
+      (a.outcome && a.state !== "done" ? `<p class="nowline">${esc(a.outcome)}</p>` : "") +
+      (AGAIN[a.state] ? `<p class="nowline">${AGAIN[a.state]}</p>` : "");
+  }
+  const started = a.started_at ? `started ${esc(clockTime(a.started_at))} · ${span(now - new Date(a.started_at).getTime())} so far` : "";
+  const place = step && step.of > 1 ? `step ${step.number} of ${step.of}` : "";
+  const steps = (a.steps || []).map(s => {
+    const [mark, words] = STEP_MARK[s.status] || STEP_MARK.todo;
+    return `<li class="s-${esc(s.status)}"${s.status === "now" ? ` aria-current="step"` : ""}>` +
+      `<span class="mark" aria-hidden="true">${mark}</span><span class="sr">${words}: </span>${esc(s.label)}` +
+      (stepCount(s) ? ` <small>${stepCount(s)}</small>` : "") + `</li>`;
   }).join("");
-  const live = (state.walks || []).some(w => w.live);
-  return walks + runs.map((r, i) => {
-    const when = r.started_at ? new Date(r.started_at).toLocaleString([], {month: "short",
-      day: "numeric", hour: "2-digit", minute: "2-digit"}) : r.run_id;
-    // the newest run is picked as "the latest", not by name: the page then moves on to
-    // a newer run by itself when one starts
-    return `<option value="${i === 0 && !live ? "" : esc(r.run_id)}"${r.run_id === picked && !state.following ? " selected" : ""}>` +
-      `${i === 0 ? "Latest run" : "Run"} · ${esc(when)} · ${esc(r.moves)} moves</option>`;
-  }).join("") || `<option value="">no runs yet</option>`;
+  const bar = step && step.total
+    ? `<div class="bar" role="progressbar" aria-label="${esc(step.label)}" aria-valuemin="0" aria-valuemax="${step.total}" aria-valuenow="${step.done}">` +
+      `<i style="width:${(100 * step.done / step.total).toFixed(1)}%"></i></div>` : "";
+  const left = stepLeftMs(step, now);
+  const line = [step && step.item ? `Now: ${esc(step.item)}` : "",
+                left ? `about ${span(left)} left in this step` : ""].filter(Boolean).join(" · ");
+  return `<div class="nowhead"><span class="status tone-info"><span aria-hidden="true">▶</span>running</span>` +
+    `<b>${esc(a.title)}</b><span class="when">${[place, started].filter(Boolean).join(" · ")}</span></div>` +
+    `<ol class="steps">${steps}</ol>${bar}` +
+    (line ? `<p class="nowline">${line}</p>` : "") +
+    (a.stop_requested ? `<p class="nowline"><b>Stop requested:</b> it ends after its current step.</p>` : "") +
+    (a.inferred ? `<p class="nowline">Started by an older version of journey, so only the step in hand is known.</p>` : "");
+}
+
+// Above the list, when it is not the whole list that is shown: which walk, and the way back.
+export function viewingLine(state) {
+  if (!state.following) return "";
+  const name = esc(state.following.replace(/-/g, " "));
+  const runs = state.runs || [], live = (state.walks || []).some(w => w.live);
+  const back = !live ? "" : runs.length ? runs[0].run_id : null;      // null: no whole list to show
+  return `Showing the <b>${name} walk</b> for modules${state.following_live ? ", live" : ""}: its own copy of the list. ` +
+    (back === null ? "" : `<button type="button" class="link" data-view="${esc(back)}">Show the whole list</button>`);
 }
 
 // The stage the app is in, in plain words. While something runs, what it is doing right
 // now is shown; once it is done, why it stopped is kept as a tooltip and not spelled out.
 const PHASE = {"": "Idle", "idle": "Idle", "research": "Researching", "research done": "Research finished",
                "explore": "Walking the app", "explore done": "Walk finished"};
-export function phaseWords(book, walk) {
-  if (walk) {        // a walk made for modules is going on: that is what the app is doing
-    const name = walk.walk.replace(/-/g, " ");
-    return {label: `Walking for modules (${name})`,
-            detail: `${walk.ended} of ${walk.total} done` + (walk.journey ? ` · now: ${walk.journey}` : ""),
+export function phaseWords(book, activity) {
+  if (activity && activity.state === "running") {     // the card below says the rest
+    const step = stepNow(activity);
+    return {label: activity.title,
+            detail: step ? (step.of > 1 ? `step ${step.number} of ${step.of}: ` : "") + step.label : "",
             why: ""};
   }
   if (!book) return {label: "No journeys yet", detail: "", why: ""};

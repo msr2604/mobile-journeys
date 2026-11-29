@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { counts, evidence, freshness, grouped, isRunning, journeysOf, shotUrl, summaryLine, timing, visible } from "../../src/journey/live/web/model.js";
+import { counts, evidence, freshness, grouped, isRunning, journeysOf, showsNow, shotUrl, stepLeftMs, stepNow, summaryLine, timing, visible } from "../../src/journey/live/web/model.js";
 import { journey, state } from "./fixtures.mjs";
 
 const list = [
@@ -79,6 +79,7 @@ test("a finished run reports its length; a running one estimates what is left", 
   assert.equal(done.perMoveMs, 30_000);
   assert.equal(done.leftMs, 0);
   const going = state(list, {book: {phase: "explore", updated_at: "2026-01-01T00:10:00Z", journeys: list},
+                             activity: {state: "running", updated_at: "2026-01-01T00:10:00Z", steps: []},
                              run: {run_id: "r", is_latest: true, moves: 20, journeys_ended: 4,
                                    started_at: "2026-01-01T00:00:00Z", finished_at: "",
                                    timing: {look_s: 0.3, model_s: 7, act_s: 2, total_s: 10}}});
@@ -89,14 +90,37 @@ test("a finished run reports its length; a running one estimates what is left", 
   assert.equal(timing(state(list, {run: null}), 0), null);
 });
 
-test("only the latest run of a stage in progress counts as running", () => {
-  const going = {book: {phase: "explore"}, run: {is_latest: true}};
-  assert.equal(isRunning(going), true);
-  assert.equal(isRunning({book: {phase: "explore done"}, run: {is_latest: true}}), false);
-  assert.equal(isRunning({book: {phase: "explore"}, run: {is_latest: false}}), false);
-  assert.equal(isRunning({book: {phase: "research"}, run: null}), true);     // no run yet
-  assert.equal(isRunning({book: {phase: "research done"}, run: null}), false);
+test("something is running when the command's own record says so, and only then", () => {
+  assert.equal(isRunning({activity: {state: "running"}}), true);
+  assert.equal(isRunning({book: {phase: "research"}, run: null, activity: {state: "running"}}), true);
+  for (const state of ["done", "paused", "failed", "stopped", "died"])
+    assert.equal(isRunning({activity: {state}}), false);
+  assert.equal(isRunning({book: {phase: "explore"}, run: {is_latest: true}, activity: null}), false);
   assert.equal(isRunning(null), false);
+});
+
+test("the step in hand, and roughly how long it still needs", () => {
+  const steps = [{key: "a", label: "Plain walk", status: "done"},
+                 {key: "b", label: "Dark walk", status: "now", done: 10, total: 30, started_at: "2026-01-01T00:00:00Z"},
+                 {key: "c", label: "Modules", status: "todo"}];
+  const step = stepNow({steps});
+  assert.deepEqual([step.label, step.number, step.of], ["Dark walk", 2, 3]);
+  assert.equal(stepNow({steps: [steps[0]]}), null);
+  assert.equal(stepNow(null), null);
+  const now = new Date("2026-01-01T00:10:00Z").getTime();
+  assert.equal(stepLeftMs(step, now), 20 * 60_000);           // 10 took 10 min: 20 more take 20
+  assert.equal(stepLeftMs({...step, done: 0}, now), 0);       // nothing counted yet: no guess
+  assert.equal(stepLeftMs({...step, started_at: ""}, now), 0);
+  assert.equal(stepLeftMs({...step, total: 0}, now), 0);
+});
+
+test("the card is shown while a command runs and for an hour after it was last heard from", () => {
+  const at = t => new Date(`2026-01-01T${t}Z`).getTime();
+  assert.equal(showsNow({state: "running", updated_at: "2025-01-01T00:00:00Z"}, at("05:00:00")), true);
+  assert.equal(showsNow({state: "done", ended_at: "2026-01-01T00:00:00Z"}, at("00:59:00")), true);
+  assert.equal(showsNow({state: "done", ended_at: "2026-01-01T00:00:00Z"}, at("01:01:00")), false);
+  assert.equal(showsNow({state: "died", ended_at: "", updated_at: "2026-01-01T00:00:00Z"}, at("00:30:00")), true);
+  assert.equal(showsNow(null, at("00:00:00")), false);
 });
 
 test("screenshots come small in strips and full size in the viewer", () => {
@@ -111,7 +135,8 @@ test("freshness: idle, live, stale and unreachable are told apart", () => {
   const at = t => new Date(`2026-01-01T00:${t}Z`).getTime();
   const idle = state(list);
   assert.equal(freshness(idle, at("20:00"), at("19:58"), true, false, 180_000).kind, "idle");
-  const going = state(list, {book: {phase: "explore", updated_at: "2026-01-01T00:10:00Z", journeys: list}});
+  const going = state(list, {book: {phase: "explore", updated_at: "2026-01-01T00:10:00Z", journeys: list},
+                             activity: {state: "running", updated_at: "2026-01-01T00:10:00Z", steps: []}});
   const live = freshness(going, at("11:00"), at("10:59"), true, false, 180_000);
   assert.deepEqual([live.kind, live.dot, live.quiet], ["live", "live", 0]);
   const stale = freshness(going, at("14:00"), at("13:59"), true, false, 180_000);
@@ -120,10 +145,6 @@ test("freshness: idle, live, stale and unreachable are told apart", () => {
   assert.equal(freshness(going, at("14:00"), 0, true, true, 180_000).kind, "report");
 });
 
-test("a walk made for modules counts as running, so the page checks often", () => {
-  assert.equal(isRunning({book: {phase: "explore done"}, run: {is_latest: true},
-                          module_walk: {walk: "plain", updated_at: "2026-01-01T00:00:00Z"}}), true);
-});
 
 test("while a walk made for modules is followed, its screenshots come from its own folder", () => {
   const s = {app: {id: "demo", platform: "android"}, following: "large-text"};

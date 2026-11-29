@@ -48,6 +48,27 @@ main.nofeed { grid-template-columns: minmax(0, 1fr); }
 .panel, .hero, .metrics, .feed, .journey { background: var(--panel);
   border: 1px solid var(--line); border-radius: 6px; }
 
+/* what is running now: the command's steps, how far the one in hand is, how it ended */
+.now { grid-column: 1 / -1; background: var(--panel); border: 1px solid var(--line);
+  border-radius: 6px; padding: 12px 16px; }
+.now.running { border-left: 3px solid var(--accent); }
+.now.bad { border-left: 3px solid var(--stop); }
+.nowhead { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.nowhead b { font-size: var(--t-title); }
+.nowhead .when, .nowline, .steps small { color: var(--muted); font-size: var(--t-meta); }
+.steps { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-wrap: wrap;
+  gap: 6px 18px; }
+.steps li { display: flex; gap: 6px; align-items: baseline; color: var(--muted); }
+.steps li.s-done { color: var(--ink); }
+.steps li.s-now { color: var(--ink); font-weight: 600; }
+.steps li.s-now small { font-weight: 400; }
+.steps .mark { width: 1em; text-align: center; }
+.steps li.s-done .mark { color: var(--ok); } .steps li.s-now .mark { color: var(--accent); }
+.now .bar { margin-top: 10px; } .now .bar i { background: var(--accent); }
+.nowline { margin: 8px 0 0; }
+.viewing { margin: 0 0 8px; padding: 6px 10px; border-radius: 6px; background: var(--info-bg);
+  color: var(--ink); font-size: var(--t-meta); }
+
 /* the headline: one number that says where things stand, then the supporting ones */
 .top { grid-column: 1 / -1; display: grid; gap: 12px;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }

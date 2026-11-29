@@ -707,3 +707,25 @@ def test_the_phone_is_checked_without_walking(tmp_path: Path) -> None:
     elsewhere.package = "org.other"
     with pytest.raises(ConfigError, match="not installed"):
         pipeline.check_phone(ctx, device=elsewhere)
+
+
+def test_a_build_writes_down_its_plan_and_how_far_it_got(tmp_path: Path) -> None:
+    ctx = workspace_with_a_walked_journey(tmp_path)
+    pipeline.build(ctx, modules.picks("colours:dark"), llm=walker([]), device=phone())
+    record = json.loads(ctx.space.activity.read_text())
+    assert (record["command"], record["title"], record["state"]) == ("build", "Modules run",
+                                                                     "done")
+    assert [(s["key"], s["label"], s["status"]) for s in record["steps"]] == [
+        ("walk:plain", "Plain walk", "done"), ("walk:dark", "Dark walk", "done"),
+        ("judge", "Modules", "done")]
+    judge = record["steps"][-1]
+    assert (judge["done"], judge["total"]) == (1, 1)         # the one walked journey
+    assert record["ended_at"] >= record["started_at"]
+    # a command that could not start says so in its record too
+    elsewhere = phone()
+    elsewhere.package = "org.other"
+    with pytest.raises(ConfigError, match="not installed"):
+        pipeline.explore(ctx, llm=walker([]), device=elsewhere)
+    failed = json.loads(ctx.space.activity.read_text())
+    assert (failed["command"], failed["state"]) == ("explore", "failed")
+    assert "not installed" in failed["outcome"]

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { costRow, coverageSheet, feed, filterBar, moveLog, freshnessAnnouncement, freshnessText, headline, journeyList, journeyRow, metrics, moreNumbers, phaseWords, runOptions, statusPill } from "../../src/journey/live/web/render.js";
+import { costRow, coverageSheet, feed, filterBar, moveLog, nowCard, viewingLine, freshnessAnnouncement, freshnessText, headline, journeyList, journeyRow, metrics, moreNumbers, phaseWords, runOptions, statusPill } from "../../src/journey/live/web/render.js";
 import { journeyPage } from "../../src/journey/live/web/pages.js";
 import { journey, state } from "./fixtures.mjs";
 
@@ -257,12 +257,84 @@ test("a screen reader hears the state when it changes, not the seconds", () => {
   assert.equal(freshnessAnnouncement({kind: "report"}), "");
 });
 
-test("a walk made for modules is what the header says the app is doing", () => {
-  const words = phaseWords({phase: "explore done", phase_detail: "quiet"},
-                           {walk: "large-text", journey: "Save", ended: 4, total: 30});
-  assert.equal(words.label, "Walking for modules (large text)");
-  assert.equal(words.detail, "4 of 30 done · now: Save");
-  assert.equal(phaseWords({phase: "explore done", phase_detail: "quiet"}, null).label, "Walk finished");
+test("while a command runs, the header names it and its step; the card says the rest", () => {
+  const book = {phase: "explore done", phase_detail: "quiet"};
+  const words = phaseWords(book, ACTIVITY);
+  assert.equal(words.label, "Modules run");
+  assert.equal(words.detail, "step 2 of 3: Dark walk");
+  assert.equal(phaseWords(book, {...ACTIVITY, steps: [ACTIVITY.steps[1]]}).detail, "Dark walk");
+  assert.equal(phaseWords(book, null).label, "Walk finished");
+  assert.equal(phaseWords(book, {...ACTIVITY, state: "done"}).label, "Walk finished");   // over: the list speaks
+});
+
+const ACTIVITY = {command: "build", title: "Modules run", state: "running", outcome: "", inferred: false,
+  started_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:30:00Z", ended_at: "", stop_requested: false,
+  walk: "dark", steps: [
+    {key: "walk:plain", label: "Plain walk", status: "done", started_at: "2026-01-01T00:00:00Z", ended_at: "2026-01-01T00:20:00Z", done: 30, total: 30, item: ""},
+    {key: "walk:dark", label: "Dark walk", status: "now", started_at: "2026-01-01T00:20:00Z", ended_at: "", done: 10, total: 30, item: `Save ${HOSTILE}`},
+    {key: "judge", label: "Modules", status: "todo", started_at: "", ended_at: "", done: 0, total: 0, item: ""}]};
+const HALF_PAST = new Date("2026-01-01T00:30:00Z").getTime();
+
+test("the card shows every step, how far the one in hand is, and what it is on", () => {
+  const html = nowCard(state([], {activity: ACTIVITY}), HALF_PAST);
+  assert.match(html, /<b>Modules run<\/b><span class="when">step 2 of 3 · started .* · 30 min so far<\/span>/);
+  assert.match(html, /<li class="s-done">.*done: <\/span>Plain walk <small>30 of 30<\/small><\/li>/);
+  assert.match(html, /<li class="s-now" aria-current="step">.*now: <\/span>Dark walk <small>10 of 30<\/small><\/li>/);
+  assert.match(html, /<li class="s-todo">.*to come: <\/span>Modules<\/li>/);
+  assert.match(html, /role="progressbar" aria-label="Dark walk" aria-valuemin="0" aria-valuemax="30" aria-valuenow="10"/);
+  assert.match(html, /<i style="width:33\.3%">/);
+  assert.match(html, /Now: Save .* · about 20 min left in this step/);
+  assert.ok(!html.includes("<script>") && !html.includes("<img"));   // a journey's name is text
+  assert.doesNotMatch(html, /Stop requested|older version/);
+  // a step that counts without an end (research) says how many so far, and draws no bar
+  const research = {...ACTIVITY, steps: [{key: "research", label: "Research", status: "now", started_at: "2026-01-01T00:00:00Z", done: 38, total: 0, item: "round 3: gaps"}]};
+  const found = nowCard(state([], {activity: research}), HALF_PAST);
+  assert.match(found, /Research <small>38 so far<\/small>/);
+  assert.doesNotMatch(found, /progressbar|step 1 of 1|left in this step/);
+});
+
+test("the card says when a stop was asked for, and when only the step in hand is known", () => {
+  assert.match(nowCard(state([], {activity: {...ACTIVITY, stop_requested: true}}), HALF_PAST),
+               /<b>Stop requested:<\/b> it ends after its current step/);
+  const old = {...ACTIVITY, inferred: true, started_at: "", steps: [ACTIVITY.steps[1]]};
+  const html = nowCard(state([], {activity: old}), HALF_PAST);
+  assert.match(html, /older version of journey/);
+  assert.doesNotMatch(html, /started|so far/);                     // not known: not said
+});
+
+test("a command that is over says how it ended, where it stopped and what to do", () => {
+  const ended = (state_, more = {}) => nowCard(state([], {activity: {...ACTIVITY, state: state_,
+    ended_at: "2026-01-01T00:30:00Z", ...more}}), HALF_PAST + 60_000);
+  const done = ended("done", {steps: ACTIVITY.steps.map(s => ({...s, status: "done"}))});
+  assert.match(done, /finished<\/span><b>Modules run<\/b>.*took 30 min/);
+  assert.doesNotMatch(done, /again|during|<ol/);                    // one line is enough
+  const paused = ended("paused", {outcome: "paused: the plan's limit was reached"});
+  assert.match(paused, /paused at the plan&#39;s limit|paused at the plan's limit/);
+  assert.match(paused, /during Dark walk \(10 of 30\)/);
+  assert.match(paused, /the plan&#39;s limit was reached/);
+  assert.match(paused, /Run the same command again later to go on/);
+  const died = nowCard(state([], {activity: {...ACTIVITY, state: "died"}}), HALF_PAST + 60_000);
+  assert.match(died, /stopped unexpectedly<\/span>.*during Dark walk \(10 of 30\)/);
+  assert.match(died, /Run the same command again to go on/);
+  assert.match(ended("stopped"), /stopped by a person/);
+  // an hour on, and when nothing has run, there is no card
+  assert.equal(nowCard(state([], {activity: {...ACTIVITY, state: "done", ended_at: "2026-01-01T00:30:00Z"}}),
+                       HALF_PAST + 3_700_000), "");
+  assert.equal(nowCard(state([], {activity: null}), HALF_PAST), "");
+});
+
+test("above the list it says which walk is shown, and offers the way back", () => {
+  const runs = [{run_id: "run-2", started_at: "", moves: 3}];
+  assert.equal(viewingLine(state([], {following: ""})), "");
+  const live = viewingLine(state([], {runs, following: "large-text", following_live: true,
+    walks: [{walk: "large-text", live: true}]}));
+  assert.match(live, /Showing the <b>large text walk<\/b> for modules, live/);
+  assert.match(live, /data-view="run-2">Show the whole list/);
+  const past = viewingLine(state([], {runs, following: "plain", following_live: false, walks: [{walk: "plain", live: false}]}));
+  assert.doesNotMatch(past, /, live/);
+  assert.match(past, /data-view="">Show the whole list/);          // nothing live: the latest is the default
+  assert.doesNotMatch(viewingLine(state([], {runs: [], following: "dark", following_live: true,
+    walks: [{walk: "dark", live: true}]})), /data-view/);          // no whole list to go back to
 });
 
 test("the log's moves view says what the agent did, newest first, and why on request", () => {
@@ -284,17 +356,18 @@ test("while a walk made for modules is followed, the run picker says so first", 
   const runs = [{run_id: "run-2", started_at: "", moves: 3}];
   const html = runOptions(state([], {runs, following: "large-text", following_live: true,
     walks: [{walk: "large-text", live: true, updated_at: ""}], run: {run_id: "walk-run", is_latest: true}}));
-  assert.match(html, /^<option value="" selected>Now: the large text walk for modules<\/option>/);
-  assert.match(html, /<option value="run-2">Latest run/);      // the real latest can still be picked
+  assert.match(html, /^<optgroup label="Now"><option value="" selected>large text walk, live<\/option><\/optgroup>/);
+  assert.match(html, /<optgroup label="Whole list"><option value="run-2">Latest run/);   // can still be picked
 });
 
 test("every walk made for modules can be picked; the one going on is now", () => {
   const runs = [{run_id: "run-2", started_at: "", moves: 3}];
   const walks = [{walk: "dark", live: true, updated_at: ""}, {walk: "plain", live: false, updated_at: ""}];
   const following = runOptions(state([], {runs, walks, following: "dark", following_live: true, run: {run_id: "w", is_latest: true}}));
-  assert.match(following, /<option value="" selected>Now: the dark walk for modules/);
-  assert.match(following, /<option value="walk:plain">Walk for modules: plain/);
+  assert.match(following, /<option value="" selected>dark walk, live/);
+  assert.match(following, /<optgroup label="Walks for modules"><option value="walk:plain">plain/);
   const picked = runOptions(state([], {runs, walks, following: "plain", following_live: false, run: {run_id: "w", is_latest: true}}));
   assert.match(picked, /<option value="walk:plain" selected>/);
-  assert.match(picked, /<option value="">Now: the dark walk/);
+  assert.match(picked, /<option value="">dark walk, live/);
+  assert.equal(runOptions(state([], {runs: [], walks: []})), `<option value="">no runs yet</option>`);
 });

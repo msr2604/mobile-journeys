@@ -74,6 +74,8 @@ workspace/apps/wikipedia/android/
   source.json          screens and paths counted from the source code
   answer_key.json      your answer key, once you start one (journey score)
   results.json         what the modules said, per journey, and the scorecard
+  activity.json        what the running command is doing: its steps and how far it is
+                       (what the dashboard's "now" card and `journey status` show)
   walks/<walk>/        walks made for modules (plain, by-ear, dark, language-fr...): their
                        own copy of the list and their own runs
   runs/<run>/
@@ -88,6 +90,17 @@ workspace/apps.toml    your own apps (optional)
 workspace/sources/     source checkouts, one folder per repository
 ```
 
-On the dashboard you see, live: how many journeys are walked and how each ended, coverage
-(click "see which" for the screens), moves, time and model cost, the journey being walked
-with its screenshot strip, and a log: what changed, or the agent's moves live. A picker shows earlier runs.
+On the dashboard you see, live:
+
+- **What is running now**, in a card at the top: the command, each of its steps (done,
+  now, to come), how far the step in hand is, which journey it is on and roughly how long
+  that step still needs. When the command is over the card says how it ended; if it paused,
+  failed or its process died, it says where it stopped. The card goes away after an hour.
+- how many journeys are walked and how each ended, coverage (click "see which" for the
+  screens), moves, time and model cost
+- the journey being walked, with its screenshot strip
+- a log: what changed, or the agent's moves as they happen
+
+While `journey build` makes a walk, the list shows that walk's own copy of the journeys,
+and says so above the list. The picker in the header switches between that walk, the
+whole list and its earlier runs, and the other walks made for modules.
