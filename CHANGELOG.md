@@ -83,6 +83,12 @@ First public version, created by Mayuresh Raut.
 - The scorecard tells "fails" (a finding that breaks a rule) from "to look at" (one a
   person should judge). A long press is no longer laid against 2.5.1, nor a message that
   goes away against 4.1.3.
+- Rules settled against the WCAG 2.2 Understanding documents: a sideways swipe only a
+  finger can make counts on 2.1.1 Keyboard as well as 2.5.1 Pointer Gestures; an unclear
+  error counts on 3.3.3 Error Suggestion (AA), which every one of them leaves unmet,
+  rather than 3.3.1, which only some do. States that look alike and what vanishes once
+  its colour is gone stay under 1.4.1 alone, controls with one name under 2.4.6, and a
+  screen whose text did not grow under 1.4.4.
 - Motion reads how long a screen moved off the clock and watches a slow carousel long
   enough to say. Contrast is compared as measured, large text is told by the font's size
   whatever the letters, and a small target with room around it does not break 2.5.8.

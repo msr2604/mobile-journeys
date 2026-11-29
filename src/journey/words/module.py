@@ -66,5 +66,8 @@ WORDS = Module(
     judge=_judge, judge_shot=_judge_shot,
     # jargon, abbreviations and long sentences are findings too, but bear on no A or AA
     # rule (only on 3.1.5 Reading Level, which is AAA), so they are kept off the scorecard
-    rules={"two_names": ("3.2.4",), "unclear_error": ("3.3.1",),
+    # an error that does not say what went wrong or what to do next always leaves the
+    # person without a way to put it right (3.3.3); only some also fail to say what went
+    # wrong (3.3.1), and which it was is not saved, so it is not counted there
+    rules={"two_names": ("3.2.4",), "unclear_error": ("3.3.3",),
            "unclear_action": ("2.4.6",)})

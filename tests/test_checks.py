@@ -288,12 +288,42 @@ def test_a_rule_fails_only_on_a_finding_that_breaks_it() -> None:
 
 def test_a_finding_is_laid_against_the_rule_it_is_really_about() -> None:
     rules = modules.rules()
-    assert rules["keys"]["gesture"] == ("2.5.1",)           # a swipe only a finger can make
+    # a swipe only a finger can make: no single tap does it (2.5.1), and no key (2.1.1)
+    assert rules["keys"]["gesture"] == ("2.5.1", "2.1.1")
     assert rules["keys"]["held"] == ("2.1.1",)              # a long press is no pointer gesture
     # a message that goes away is about time; whether a screen reader hears of it (4.1.3)
     # is not something watching the screen can tell
     assert rules["motion"]["vanishing_message"] == ("2.2.1",)
     assert "4.1.3" not in {c.id for c in CRITERIA}
+
+
+def test_a_kind_on_two_rules_counts_on_both() -> None:
+    swipe = Evidence("gesture", "keys", "Open tabs", "Tabs", "a sideways swipe", breaks=False)
+    by_id = {r.id: r for r in build([swipe], modules.rules(), {"keys"}).rows}
+    assert [(by_id[rule].status, by_id[rule].findings) for rule in ("2.5.1", "2.1.1")] == [
+        ("to look at", 1), ("to look at", 1)]
+
+
+def test_a_state_or_a_thing_told_only_by_colour_is_use_of_color_not_contrast() -> None:
+    # Understanding 1.4.11: states told apart by colour alone fail 1.4.1, not 1.4.11
+    rules = modules.rules()["colours"]
+    assert rules["states_look_alike"] == ("1.4.1",)
+    assert rules["vanishes"] == ("1.4.1",)
+
+
+def test_an_unclear_error_is_laid_against_error_suggestion() -> None:
+    # it always leaves the person without a way to put it right; only some also fail to
+    # say what went wrong, so it is not counted against 3.3.1
+    assert modules.rules()["words"]["unclear_error"] == ("3.3.3",)
+    error = Evidence("unclear_error", "words", "Places", "Map", "\"Please try again\"")
+    by_id = {r.id: r for r in build([error], modules.rules(), {"words"}).rows}
+    assert (by_id["3.3.3"].level, by_id["3.3.3"].status) == ("AA", "fails")
+    assert "3.3.1" not in by_id
+
+
+def test_controls_with_one_name_are_a_label_matter() -> None:
+    # names need not be unique for 4.1.2, and 2.4.4 is about links read in their context
+    assert modules.rules()["reader"]["same_label"] == ("2.4.6",)
 
 
 def test_faint_text_faint_parts_and_what_vanishes_without_colour_fall_under_their_rules() -> None:

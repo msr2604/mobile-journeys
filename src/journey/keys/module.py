@@ -77,6 +77,7 @@ KEYS = Module(
     about="Can every control it needs take focus, with no gesture a key cannot make?",
     who="people who cannot use a touch screen", judge=_judge, judge_shot=_judge_shot,
     uses_model=False,
-    # a swipe only a finger can make is a pointer gesture (2.5.1); a long press only a
-    # finger can make is something a keyboard cannot do (2.1.1)
-    rules={UNREACHABLE: ("2.1.1",), GESTURE: ("2.5.1",), HELD: ("2.1.1",)})
+    # a swipe only a finger can make is a pointer gesture (2.5.1) and, like a long press
+    # only a finger can make, something a keyboard cannot do (2.1.1): the two rules ask
+    # for different ways round it, so a swipe counts on both
+    rules={UNREACHABLE: ("2.1.1",), GESTURE: ("2.5.1", "2.1.1"), HELD: ("2.1.1",)})

@@ -71,8 +71,8 @@ CRITERIA = (
               "controls are big enough to hit"),
     Criterion("3.2.4", "Consistent Identification", "AA",
               "the same thing has the same name everywhere"),
-    Criterion("3.3.1", "Error Identification", "A",
-              "an error says what went wrong"),
+    Criterion("3.3.3", "Error Suggestion", "AA",
+              "an error says how to put it right, when that is known"),
     Criterion("4.1.2", "Name, Role, Value", "A",
               "a screen reader can tell what every control is, and reach what a journey needs"),
 )
