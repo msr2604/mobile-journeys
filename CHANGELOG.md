@@ -5,7 +5,11 @@
 First public version, created by Mayuresh Raut.
 
 - Research: a mobile app's user journeys from public information, with every cited quote
-  checked against its page and an estimate of how many journeys there are in all.
+  checked against its page and an estimate of how many journeys there are in all. A quote
+  not found on its page is put right during research: after each round, at most one extra
+  call shows the model the page's own text nearest each such quote (each quote once, up
+  to 12 per call), and it copies the right words or drops the citation; code keeps new
+  words only if they are on the page (research prompts `research-5`).
 - Source: screens and paths counted from Android and iOS source code, with sign-in,
   internal, unlinked and safety-limited screens left out of scope, each with a reason.
 - Explore: an AI agent walks each journey on an Android emulator behind a safety guard

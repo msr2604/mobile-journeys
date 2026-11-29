@@ -17,6 +17,7 @@ keep the list trustworthy live here, not in prompts:
 
 import re
 from collections.abc import Callable, Iterable
+from dataclasses import replace
 from datetime import UTC, datetime
 from threading import RLock
 from typing import Any
@@ -151,6 +152,31 @@ class Book:
             found = sum(1 for e in evidence if e.checked is Checked.FOUND)
             return self._emit(actor, "sources", journey_id, j.name,
                               {"found": found, "cited": len(evidence)})
+
+    def fix_quote(self, journey_id: str, source: str, quote: str, new_quote: str | None,
+                  checked: Checked, actor: str) -> Event | None:
+        """A quote the code did not find on its page, put right: replaced by `new_quote`
+        with the code's verdict on it (`checked`), or, when `new_quote` is None, the
+        citation dropped. Only the research that cited it does this; the page was read by
+        code, not by the model."""
+        with self._lock:
+            j = self._journeys.get(journey_id)
+            if j is None:
+                return None
+            old = next((e for e in j.evidence if e.source == source and e.quote == quote),
+                       None)
+            if old is None:
+                return None
+            if new_quote is None:
+                evidence = tuple(e for e in j.evidence if e is not old)
+            else:
+                fixed = replace(old, quote=new_quote, checked=checked)
+                evidence = tuple(fixed if e is old else e for e in j.evidence)
+            self._put(j.with_(evidence=evidence))
+            found = sum(1 for e in evidence if e.checked is Checked.FOUND)
+            return self._emit(actor, "sources", journey_id, j.name,
+                              {"found": found, "cited": len(evidence), "source": source,
+                               "quote": "dropped" if new_quote is None else "fixed"})
 
     def set_verdict(self, journey_id: str, confirmed: bool, reason: str,
                     actor: str) -> Event | None:

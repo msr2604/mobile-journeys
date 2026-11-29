@@ -98,7 +98,10 @@ stateDiagram-v2
 journey checks itself in three ways, and you can add a fourth:
 
 - **Sources are checked.** Every researched journey cites pages with the exact words that
-  support it, and code opens each page and looks for those words.
+  support it, and code opens each page and looks for those words. While research runs,
+  a quote that is not on its page is shown back to the model once, with the page's own
+  text nearest to it, to copy the right words or drop the citation; code checks the new
+  words again.
 - **"Done" is checked.** A separate look at the last screenshots, without the agent's
   notes, decides whether the result is really shown. If not: "said done, not confirmed".
 - **Completeness is estimated.** Every search that finds a journey is recorded, which gives

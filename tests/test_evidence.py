@@ -9,11 +9,11 @@ from typing import Any
 
 import pytest
 
-from fakes import FakeClock, FakeLLM
+from fakes import FakeClock, FakeLLM, failing
 from journey.book import Book, BookStore, Checked, JourneyOp, Origin
 from journey.catalog import Platform, find_app
 from journey.llm import Request
-from journey.research import Researcher, sources
+from journey.research import Researcher, prompts, sources
 from journey.research.estimate import chao1
 from journey.research.lenses import FIRST_ROUND
 from journey.research.sources import (
@@ -295,3 +295,85 @@ def test_a_page_on_a_source_host_is_never_opened_by_the_checker() -> None:
     assert saved is not None
     assert [e.checked for e in saved.evidence] == [Checked.BLOCKED] * 3 + [Checked.FOUND]
     assert opened == ["https://help.example/lists"]
+
+
+# ---- putting a quote right while research runs ----------------------------------------------
+
+def test_the_passage_shown_back_is_the_pages_own_text_nearest_the_quote() -> None:
+    text = "Welcome. " * 200 + page_text(PAGE) + " Footer. " * 200
+    passage = sources.nearest_passage("Tap the bookmark to keep an article in a list", text)
+    assert "Tap the bookmark icon to save an article to a reading list" in passage
+    assert len(passage) <= sources.PASSAGE_CHARS
+    nothing_shared = sources.nearest_passage("no words in common", "word " * 2000)
+    assert nothing_shared.startswith("word word")              # the start of the page
+    assert len(nothing_shared) <= sources.PASSAGE_CHARS
+    assert sources.nearest_passage("anything", "") == ""
+
+
+def test_a_quote_not_on_its_page_is_fixed_or_dropped_during_research(tmp_path: Path) -> None:
+    """After a round the model sees, once, the page's text near each quote that was not
+    found; code keeps a new quote only if it is on the page."""
+    clock = FakeClock()
+    space = AppSpace(tmp_path)
+    help_page, blog = "https://help.example/lists", "https://blog.example/post"
+    pages = {help_page: page_text(PAGE),
+             blog: "Our team shipped dark mode for everyone this spring."}
+    repairs: list[Request] = []
+
+    def answer(request: Request) -> dict[str, Any]:
+        if request.system == prompts.REPAIR_SYSTEM:
+            repairs.append(request)
+            return {"fixes": [            # items in list order: Read offline, Save an article
+                {"item": 1, "quote": "Offline mode keeps every article forever"},   # not on it
+                {"item": 2, "quote": "Tap the bookmark icon to save an article"},   # on it
+                {"item": 3, "quote": ""},                                            # drop
+                {"item": 9, "quote": "no such item"}]}
+        if (not request.web or FIRST_ROUND[0].brief not in request.prompt
+                or len(llm.requests) > 2):
+            return {"summary": "", "ops": [], "also_found": []}
+        return {"summary": "", "also_found": [], "ops": [
+            add("Save an article", [source(help_page, "Press the star to keep an article"),
+                                    source(blog, "Saving articles got faster")]),
+            add("Read offline", [source(help_page, "Offline reading works on every page")])]}
+
+    llm = FakeLLM(answer, clock, seconds=150)
+    with BookStore(space, clock=clock.now) as store:
+        book = store.open(APP.id, "android")
+        Researcher(llm, book, space, QuietWindow(120, clock), parallel=2,
+                   checker=SourceChecker(fetch=pages.get)).run(APP, Platform.ANDROID)
+    assert len(repairs) == 1                         # one call, and no quote shown twice
+    assert not repairs[0].web
+    assert "Tap the bookmark icon to save an article to a reading" in repairs[0].prompt
+    assert "Press the star to keep an article" in repairs[0].prompt
+    saved, offline = book.get("save-an-article"), book.get("read-offline")
+    assert saved is not None
+    assert offline is not None
+    assert [(e.source, e.quote, e.checked) for e in saved.evidence] == [
+        (help_page, "Tap the bookmark icon to save an article", Checked.FOUND)]
+    assert [(e.quote, e.checked) for e in offline.evidence] == [
+        ("Offline reading works on every page", Checked.NOT_FOUND)]      # left as it was
+    assert (tmp_path / "research" / "round-01-repair.json").is_file()
+
+
+def test_a_failed_repair_leaves_the_quotes_marked_not_found(tmp_path: Path) -> None:
+    clock = FakeClock()
+    space = AppSpace(tmp_path)
+
+    def answer(request: Request) -> dict[str, Any] | Exception:
+        if request.system == prompts.REPAIR_SYSTEM:
+            return failing()
+        if not request.web or len(llm.requests) > 1:
+            return {"summary": "", "ops": [], "also_found": []}
+        return {"summary": "", "also_found": [], "ops": [
+            add("Save an article", [source("https://help.example/lists", "not there")])]}
+
+    llm = FakeLLM(answer, clock, seconds=150)
+    with BookStore(space, clock=clock.now) as store:
+        book = store.open(APP.id, "android")
+        checker = SourceChecker(fetch=lambda url: page_text(PAGE))
+        Researcher(llm, book, space, QuietWindow(120, clock), parallel=1,
+                   checker=checker).run(APP, Platform.ANDROID)
+    saved = book.get("save-an-article")
+    assert saved is not None
+    assert saved.evidence[0].checked is Checked.NOT_FOUND
+    assert sum(r.system == prompts.REPAIR_SYSTEM for r in llm.requests) == 1

@@ -49,12 +49,15 @@ REDIRECTS = (301, 302, 303, 307, 308)
 HIDDEN = ("script", "style", "noscript")     # elements whose content is not the page's text
 SHINGLE = 4                 # words per piece when a quote is matched loosely
 LOOSE_SHARE = 0.8           # share of a quote's pieces that must be on the page
+PASSAGE_CHARS = 600         # most page text shown back for a quote that was not found
+PASSAGE_CONTEXT = 15        # words of context either side of the closest match
 ACTOR = "source-check"
 
 Fetch = Callable[[str], str | None]      # page text, or None when it cannot be read
 
 _TAG_NAME = re.compile(r"[a-z]+")
 _NOT_WORD = re.compile(r"[^\w]+")
+_WORD = re.compile(r"\w+")
 _robots: dict[str, RobotFileParser | None] = {}
 
 
@@ -71,6 +74,32 @@ def quote_on_page(quote: str, text: str) -> bool:
     page = {tuple(have[i:i + SHINGLE]) for i in range(len(have) - SHINGLE + 1)}
     pieces = [tuple(want[i:i + SHINGLE]) for i in range(len(want) - SHINGLE + 1)]
     return sum(1 for p in pieces if p in page) >= LOOSE_SHARE * len(pieces)
+
+
+def nearest_passage(quote: str, text: str, limit: int = PASSAGE_CHARS) -> str:
+    """The part of the page that comes closest to `quote`: the run of words as long as the
+    quote that shares most words with it, with a little context either side, in the page's
+    own words (spacing tidied), at most `limit` characters. With nothing in common, the
+    start of the page. One pass over the page, however long it is."""
+    spots = list(_WORD.finditer(text))
+    if not spots:
+        return ""
+    want = _words(quote)
+    wanted = set(want)
+    size = min(max(len(want), 1), len(spots))
+    hits = [m.group().lower() in wanted for m in spots]
+    score = best = sum(hits[:size])
+    start = 0
+    for i in range(1, len(spots) - size + 1):
+        score += hits[i + size - 1] - hits[i - 1]
+        if score > best:
+            best, start = score, i
+    first = spots[max(0, start - PASSAGE_CONTEXT) if best else 0].start()
+    last = spots[min(len(spots) - 1, start + size - 1 + PASSAGE_CONTEXT)].end()
+    passage = " ".join(text[first:last].split())
+    if len(passage) <= limit:
+        return passage
+    return passage[:limit].rsplit(" ", 1)[0] + " ..."
 
 
 def page_text(markup: str) -> str:
@@ -136,6 +165,11 @@ class SourceChecker:
             if results:
                 book.set_checks(journey.id, results, ACTOR)
         return len(todo)
+
+    def page(self, url: str) -> str | None:
+        """The text of a page this checker already read (None when it was not read or could
+        not be). Never fetches: the quote repair works from what the check saw."""
+        return self._pages.get(url)
 
     @staticmethod
     def _verdict(quote: str, text: str | None, blocked: bool = False) -> Checked:

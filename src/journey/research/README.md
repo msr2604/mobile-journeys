@@ -30,6 +30,12 @@ flowchart LR
 
 - **Quotes are checked.** A journey cites pages with the exact words that support it; code
   fetches each page and looks for those words.
+- **A quote not found is put right while research runs.** After each round, one extra
+  call (no web) shows the model up to 12 such quotes, each once, with the page's own text
+  closest to it (at most 600 characters). The model copies the right words or drops the
+  citation. Code looks the new words up on the page again and keeps them only if they are
+  there; a quote the model leaves or cannot fix stays marked "not found". The reply is
+  kept as `round-NN-repair.json`.
 - **Completeness is estimated.** Every search that finds a journey is recorded, which
   gives "found N of about M" and not only "we stopped finding more".
 - **Research stays off the app's source**, so it stays independent of the code: pages on

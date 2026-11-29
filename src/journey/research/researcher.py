@@ -11,7 +11,10 @@ a whole round finished since. `MAX_ROUNDS` is a safety valve, not a target.
 Two things make the list checkable rather than merely plausible:
 
 - every source comes with a quote, and code opens the page and looks for it
-  (journey.research.sources)
+  (journey.research.sources). A quote not found gets one chance to be put right while
+  research runs: after the round, one call shows the model the page's own text closest to
+  each such quote, and it copies the right words or drops the citation. Code looks the new
+  words up again; only words that are on the page replace the old quote.
 - every search that finds a journey is recorded on it, which gives a count of independent
   finds per journey and an estimate of how many journeys were missed
   (journey.research.estimate)
@@ -23,14 +26,15 @@ from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 
-from journey.book import Book, Journey, Origin, parse_ops, write_json
+from journey.book import Book, Checked, Journey, Origin, parse_ops, write_json
+from journey.book.ops import MAX_QUOTE
 from journey.catalog import App, Platform
 from journey.errors import LLMError, PlanLimitError
 from journey.llm import LLM, Reply, Request, ask_with_retry
 from journey.research import prompts
 from journey.research.estimate import Estimate, chao1
 from journey.research.lenses import GAP, Lens, rounds
-from journey.research.sources import SourceChecker
+from journey.research.sources import SourceChecker, nearest_passage, quote_on_page
 from journey.stopping import QuietWindow
 from journey.workspace import AppSpace
 
@@ -38,6 +42,7 @@ log = logging.getLogger(__name__)
 
 MAX_ROUNDS = 12
 MAX_FAILED_ROUNDS = 2            # rounds in a row with no answer at all before giving up
+MAX_REPAIRS = 12                 # quotes not found that one repair call may show the model
 ACTOR = "research"
 # "duplicate of <id>" as models write it: any case, the id bare or in brackets or quotes
 _DUPLICATE_OF = re.compile(r"(?i)duplicate\s+of\s*[\[<(`'\"]*\s*([\w-]+)")
@@ -65,6 +70,7 @@ class Researcher:
         self._quiet = quiet
         self._parallel = parallel
         self._should_stop = should_stop
+        self._offered: set[tuple[str, str]] = set()  # (page, quote) shown for repair once
 
     def run(self, app: App, platform: Platform) -> ResearchResult:
         plan = rounds(self._parallel)
@@ -102,6 +108,7 @@ class Researcher:
                 self._book.set_phase("research", f"round {before + number}: checking sources",
                                      ACTOR)
                 self._checker.check(self._book, blocked=app.source_hosts())
+                self._repair(app, platform, before + number, self._checker)
             if added:
                 self._consolidate(app, platform, before + number)
             if self._should_stop():
@@ -183,6 +190,58 @@ class Researcher:
                 self._book.mark_seen(journey_id, sighting)
         return added
 
+    def _repair(self, app: App, platform: Platform, number: int,
+                checker: SourceChecker) -> None:
+        """One call, at most, after a round: the quotes the code did not find on their page
+        (each shown once, at most MAX_REPAIRS of them), each with the page's own text closest
+        to it. The model copies the right words or drops the citation; code looks the new
+        words up and keeps them only if they are on the page. A quote it leaves stays
+        marked not found."""
+        todo: list[prompts.Misquote] = []
+        texts: list[str] = []
+        for journey in self._book.journeys:
+            for e in journey.evidence:
+                text = checker.page(e.source)
+                if (e.checked is not Checked.NOT_FOUND or text is None
+                        or (e.source, e.quote) in self._offered or len(todo) >= MAX_REPAIRS):
+                    continue
+                self._offered.add((e.source, e.quote))
+                todo.append(prompts.Misquote(journey.id, journey.name, e.source, e.quote,
+                                             nearest_passage(e.quote, text)))
+                texts.append(text)
+        if not todo:
+            return
+        self._book.set_phase("research", f"round {number}: fixing {len(todo)} quotes "
+                             "not found on their page", ACTOR)
+        request = Request(system=prompts.REPAIR_SYSTEM,
+                          prompt=prompts.repair_prompt(app, platform, todo),
+                          schema=prompts.REPAIR_SCHEMA)
+        try:
+            reply = ask_with_retry(self._llm, request, tries=1)
+        except LLMError as err:           # best effort: the quotes stay marked not found
+            log.warning("quote repair after round %d failed: %s", number, err)
+            return
+        self._keep_raw(number, "repair", reply)
+        fixed = dropped = 0
+        done: set[int] = set()
+        fixes = reply.data.get("fixes")
+        for fix in fixes if isinstance(fixes, list) else []:
+            item = fix.get("item") if isinstance(fix, dict) else None
+            words = fix.get("quote") if isinstance(fix, dict) else None
+            if (not isinstance(item, int) or not 1 <= item <= len(todo) or item in done
+                    or not isinstance(words, str)):
+                continue
+            done.add(item)
+            m, quote = todo[item - 1], " ".join(words.split())[:MAX_QUOTE]
+            if not quote:
+                dropped += self._book.fix_quote(m.journey_id, m.source, m.quote, None,
+                                                Checked.NOT_FOUND, ACTOR) is not None
+            elif quote_on_page(quote, texts[item - 1]):
+                fixed += self._book.fix_quote(m.journey_id, m.source, m.quote, quote,
+                                              Checked.FOUND, ACTOR) is not None
+        log.info("quote repair after round %d: %d shown, %d fixed, %d dropped",
+                 number, len(todo), fixed, dropped)
+
     def _consolidate(self, app: App, platform: Platform, number: int) -> None:
         """Merge duplicates the parallel probes created. Adds are ignored: tidy-up only."""
         self._book.set_phase("research", f"round {number}: tidying the list", ACTOR)
@@ -208,8 +267,9 @@ class Researcher:
                 self._book.absorb(keep.id, op.id)    # the kept one takes over the evidence
             self._book.apply(op, "consolidate", Origin.RESEARCH)
 
-    def _keep_raw(self, number: int, lens: Lens, reply: Reply) -> None:
-        write_json(self._space.research / f"round-{number:02d}-{lens.key}.json", {
-            "prompt_version": prompts.VERSION, "lens": lens.key, "model": reply.model,
+    def _keep_raw(self, number: int, lens: Lens | str, reply: Reply) -> None:
+        key = lens if isinstance(lens, str) else lens.key
+        write_json(self._space.research / f"round-{number:02d}-{key}.json", {
+            "prompt_version": prompts.VERSION, "lens": key, "model": reply.model,
             "seconds": reply.seconds, "tokens_in": reply.tokens_in,
             "tokens_out": reply.tokens_out, "reply": reply.data})
