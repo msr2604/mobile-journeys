@@ -108,8 +108,9 @@ def _module_commands(sub: Any, app_command: Callable[[str, str],
                        help="what to run, separated by commas: module names (see `journey "
                             "modules`), each optionally with a walk after a colon "
                             "(colours:dark, localization:fr). Default: the modules that "
-                            "need no walk of their own. `all` adds the ones that do; "
-                            "opt-in modules (by-ear, localization) run only when named. "
+                            "judge the light walk, so the phone is not needed again. `all` "
+                            "adds the ones that need a second pass on the phone; opt-in "
+                            "modules (by-ear, localization) run only when named. "
                             "The stages research, source and walk may be listed too; they "
                             "run first")
     build.add_argument("--journey", action="append", default=[],

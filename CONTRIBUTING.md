@@ -40,7 +40,8 @@ model, and the whole suite runs in a few seconds.
 - Anything that waits takes its clock or sleep as a parameter, so tests never wait.
 
 The dashboard page has its own tests in `tests/web/` (`make test-web`, Node's built-in
-runner, nothing to install). Keep `format.js`, `model.js` and `render.js` free of `document`
+runner: Node 22 or later, and nothing else to install). Without Node they are skipped, as
+the picture tests are without Pillow; CI has both and fails if either is missing. Keep `format.js`, `model.js` and `render.js` free of `document`
 and `fetch` so they stay testable; anything that touches the page belongs in `app.js`.
 
 ## Adding a module

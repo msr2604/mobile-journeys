@@ -106,7 +106,7 @@ def _judge_shot(tools: Tools, shot: Shot) -> Result:
 
 LAYOUT = Module(
     key="layout", label="Largest text",
-    about="Walked with text at 200%: is anything cut off, overlapping or out of reach?",
+    about="Each screen with text at 200%: is anything cut off, overlapping or out of reach?",
     who="people with low vision", judge=_judge, judge_shot=_judge_shot,
     walk="large-text", walks=("large-text",),
     rules=dict.fromkeys(KINDS, ("1.4.4",)))

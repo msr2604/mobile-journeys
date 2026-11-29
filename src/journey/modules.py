@@ -10,7 +10,8 @@ A pick is a module, optionally with the walk it should judge after a colon:
     colours:dark         the same check on a walk made in dark mode
     localization:fr      the localization check on a walk made with the app in French
 
-With nothing named, the modules that need no walk of their own run (`picks()`).
+With nothing named, the modules that judge the light walk run (`picks()`): they need
+nothing more from the phone.
 """
 
 import re

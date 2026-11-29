@@ -8,7 +8,7 @@ user journeys in the real app with an AI agent, and shows you what it found.**
 *Created by Mayuresh Raut · [Apache-2.0](LICENSE) · [how to cite](#citing) · the command
 you type is `journey`*
 
-![The journey dashboard after a walk of the Wikipedia app: journeys walked and how each ended, coverage, cost, module results, the journey list and a log of what changed](docs/images/dashboard.png)
+![The journey dashboard after a walk of the Wikipedia app. Three tabs: Now, Runs, Issues. Now shows what ran last, then the latest full run: journeys walked and how each ended, screens covered, time, model cost, rules with issues, and the list of journeys](docs/images/dashboard.png)
 
 ## What you get
 

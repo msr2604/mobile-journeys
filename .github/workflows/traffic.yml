@@ -24,11 +24,12 @@ jobs:
   archive:
     if: github.repository == 'msr2604/mobile-journeys'    # not in forks
     runs-on: ubuntu-latest
-    env:
-      TRAFFIC_TOKEN: ${{ secrets.TRAFFIC_TOKEN }}
     steps:
+      # the token is given only to the two steps that use it, never to an action
       - name: Is the token set?
         id: token
+        env:
+          TRAFFIC_TOKEN: ${{ secrets.TRAFFIC_TOKEN }}
         run: |
           if [ -z "$TRAFFIC_TOKEN" ]; then
             echo "::notice::TRAFFIC_TOKEN is not set, so no traffic was saved (see RELEASING.md)"
@@ -62,6 +63,8 @@ jobs:
           fi
       - name: Add the last 14 days
         if: steps.token.outputs.set == 'yes'
+        env:
+          TRAFFIC_TOKEN: ${{ secrets.TRAFFIC_TOKEN }}
         run: python code/.github/scripts/traffic.py data
       - name: Save
         if: steps.token.outputs.set == 'yes'

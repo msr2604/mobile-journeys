@@ -134,7 +134,7 @@ def explore(ctx: Context, serial: str = "", snapshot: str = "", rewalk: bool = F
             capture: Sequence[str] = ()) -> ExploreResult:
     """Stage 3: the agent walks the journeys. `capture`: the other ways each new screen of
     a journey is also kept ("dark", "large-text", "motion", "language=fr"), so that the
-    modules need no walk of their own afterwards."""
+    modules need no second pass afterwards."""
     if ctx.platform is not Platform.ANDROID:
         raise ConfigError("the explorer drives Android today; iOS is counted from source only")
     with running(ctx.space, "explore", "Walk of the app", [EXPLORE, WRAP]) as activity:

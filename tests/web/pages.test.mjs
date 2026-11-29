@@ -110,7 +110,7 @@ test("the builder writes the command and starts nothing", () => {
   assert.ok(panel.includes("journey build demo --with keys --journey a"));
   assert.ok(panel.includes("it starts nothing"));
   // three short groups by what running them takes; one line about each module
-  const order = ["Quick: judged from the walk you already have", "Needs one more walk on the emulator", "Only when you ask for it"];
+  const order = ["Quick: judged from the walk you already have", "Needs a second pass on the emulator", "Only when you ask for it"];
   assert.deepEqual(order.map(t => panel.indexOf(t)).map((at, i, all) => at > (all[i - 1] ?? -1)), [true, true, true]);
   assert.ok(panel.indexOf(`data-pick="colours:dark"`) > panel.indexOf(order[1]));
   assert.ok(panel.indexOf(`data-pick="localization"`) > panel.indexOf(order[2]));

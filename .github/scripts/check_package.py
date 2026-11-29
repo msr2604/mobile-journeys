@@ -14,9 +14,12 @@ import tarfile
 import zipfile
 from pathlib import Path
 
-IN_WHEEL = ("journey/__init__.py", "journey/cli.py", "journey/catalog.toml",
-            "journey/live/web/app.js", "journey/live/web/page.html",
-            "journey/live/web/style.css")
+# every file of the dashboard's page: it is put together from all of them, and one that
+# is missing breaks `journey serve` and the report. Read from the source tree, so a file
+# added to the page is asked for here without anyone remembering to.
+WEB = Path(__file__).resolve().parents[2] / "src" / "journey" / "live" / "web"
+PAGE_FILES = tuple(f"journey/live/web/{p.name}" for p in sorted(WEB.glob("*")) if p.is_file())
+IN_WHEEL = ("journey/__init__.py", "journey/cli.py", "journey/catalog.toml", *PAGE_FILES)
 IN_METADATA = ("LICENSE", "NOTICE", "entry_points.txt", "METADATA")
 IN_SOURCE = ("pyproject.toml", "README.md", "LICENSE", "NOTICE", "src/journey/cli.py")
 

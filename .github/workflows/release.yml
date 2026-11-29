@@ -3,6 +3,10 @@
 # No password or token is stored: PyPI trusts this workflow in this repository ("trusted
 # publishing"). A maintainer sets that up once on PyPI; RELEASING.md has the steps and the
 # exact values (workflow `release.yml`, environment `pypi`).
+#
+# What is published cannot be taken back or replaced on PyPI, so the released commit is
+# checked here first (lint, types, tests), whatever CI said about it, and the action that
+# publishes is named by the exact commit of its release, not by a branch that moves.
 name: release
 
 on:
@@ -13,7 +17,27 @@ permissions:
   contents: read
 
 jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - name: Install
+        run: python -m pip install -e ".[dev]"
+      - name: Lint
+        run: ruff check src tests
+      - name: Types
+        run: mypy
+      - name: Tests
+        run: pytest
+
   build:
+    needs: check
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -33,6 +57,12 @@ jobs:
           python -m build
       - name: Check what was built
         run: python .github/scripts/check_package.py dist
+      - name: The built package runs on its own
+        run: |
+          python -m venv /tmp/built
+          /tmp/built/bin/pip install --quiet dist/*.whl
+          cd /tmp && /tmp/built/bin/journey modules > /dev/null
+          cd /tmp && /tmp/built/bin/python -c "from journey.live.page import build_page; build_page()"
       - uses: actions/upload-artifact@v7
         with:
           name: dist
@@ -50,4 +80,5 @@ jobs:
         with:
           name: dist
           path: dist/
-      - uses: pypa/gh-action-pypi-publish@release/v1
+      # v1.14.3, by its commit: a tag or a branch can be moved, a commit cannot
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086

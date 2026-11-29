@@ -94,7 +94,7 @@ def _judge_shot(tools: Tools, shot: Shot) -> Result:
 
 LOCALIZATION = Module(
     key="localization", label="Localization",
-    about="Walked with the app in another language: is it translated, and does it fit?",
+    about="Each screen with the app in another language: is it translated, and does it fit?",
     who="people who use the app in another language",
     judge=_judge, judge_shot=_judge_shot, walk="language=", walks=("language=",),
     reference=True, opt_in=True)

@@ -1,7 +1,8 @@
 # Getting started
 
-From nothing to a first walk of an app. It takes about fifteen minutes of setup; a first
-full run then takes one to two hours, most of it the walk.
+From nothing to a first walk of an app. It takes about fifteen minutes of setup. How long
+a first full run then takes depends on how many journeys the app has: allow from half an
+hour to a couple of hours, most of it the walk (about two minutes a journey).
 
 ## 1. What you need
 
@@ -61,8 +62,8 @@ journey serve                    # the live dashboard at http://127.0.0.1:8787 (
 journey run wikipedia            # research, source, explore, report
 ```
 
-A first run takes one to two hours, most of it the walk. You can watch it on the dashboard,
-and stop it cleanly at any time with `journey stop wikipedia`.
+A first run takes from half an hour to a couple of hours, most of it the walk. You can
+watch it on the dashboard, and stop it cleanly at any time with `journey stop wikipedia`.
 
 ## Troubleshooting
 

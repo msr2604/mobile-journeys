@@ -36,3 +36,8 @@ jobs:
           python -m pip install build
           python -m build
           python .github/scripts/check_package.py dist
+          # the tests above ran on the source tree: see that the built package runs too
+          python -m venv /tmp/built
+          /tmp/built/bin/pip install --quiet dist/*.whl
+          cd /tmp && /tmp/built/bin/journey modules > /dev/null
+          cd /tmp && /tmp/built/bin/python -c "from journey.live.page import build_page; build_page()"

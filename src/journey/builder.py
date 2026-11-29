@@ -3,10 +3,11 @@
 Every module judges the same kind of input (journey.module): one journey as it was
 walked. The builder's whole job is to put that input together and hand it over:
 
-1. Work out which walks the picked modules need. Most judge the light walk; some need a
-   walk of their own (by ear, with the largest text, in dark mode, in another language).
-   Such a walk is made after the light walk of the same journey, and is handed it: it may
-   follow the light walk's moves instead of deciding them again.
+1. Work out what the picked modules need. Most judge the light walk. Some judge the
+   journey seen another way (with the largest text, in dark mode, in another language,
+   or what moved): pictures kept of each screen by one second pass along the light
+   walk's route. One needs a walk of its own (by ear). Either is made after the light
+   walk of the same journey and is handed it; the second pass follows its moves.
 2. Find each walk's saved material. A walk saves, for every move, the screenshot, the
    screen's elements and the control that was used, so a walk is made once and judged as
    often as wanted. A walk that is missing is made by the `Walker` the builder is given

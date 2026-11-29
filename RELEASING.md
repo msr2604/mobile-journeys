@@ -20,8 +20,9 @@ by a workflow.
    No password or token is stored anywhere: PyPI trusts that workflow in this repository.
    The name is not reserved until the first release is published.
 2. **You: the `pypi` environment.** In the repository's *Settings → Environments*, create
-   an environment named `pypi`. Adding yourself as a required reviewer means a release is
-   published only after you approve it.
+   an environment named `pypi`. Add yourself as a required reviewer: then a release is
+   published only after you approve it, and what is published can never be taken back or
+   replaced. The workflow tests the released commit itself before it builds anything.
 3. **You: an archive that gives each release a DOI (optional).** Sign in to
    <https://zenodo.org> with GitHub and switch the repository on there. Do this *before*
    the first release: only releases made afterwards are archived. The repository must be
@@ -40,9 +41,9 @@ by a workflow.
 
 ## Each release
 
-1. Set the version in `src/journey/__init__.py` (`__version__`) and in `CITATION.cff`
-   (`version`, `date-released`), and give `CHANGELOG.md` a section for it. A test fails
-   when the three disagree.
+1. Set the version in `src/journey/__init__.py` (`__version__`), in `CITATION.cff`
+   (`version`, `date-released`) and in the citation entry in `README.md`, and give
+   `CHANGELOG.md` a section for it. A test fails when the four disagree.
 2. `make check`, then commit and push. CI also builds the package and checks what is in
    it.
 3. **You:** on GitHub, *Releases → Draft a new release*, with the tag `v` plus the version

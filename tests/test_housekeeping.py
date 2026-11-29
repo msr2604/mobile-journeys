@@ -1,14 +1,18 @@
 """The repository's own housekeeping: the traffic archive, the package check, and the
-version, which is written in three places that must agree."""
+version, which is written in four places that must agree."""
 
 import importlib.util
 import io
+import os
 import re
+import shutil
 import tarfile
 import zipfile
 from pathlib import Path
 from types import ModuleType
 from typing import Any
+
+import pytest
 
 import journey
 
@@ -113,6 +117,10 @@ def test_the_version_is_the_same_everywhere_it_is_written() -> None:
     assert newest is not None
     assert newest.group(1) == version                        # the newest section is this version
     assert "release.yml" in (ROOT / "RELEASING.md").read_text(encoding="utf-8")
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    cited = re.search(r"^\s*version\s*=\s*\{(.+)\}", readme, re.MULTILINE)
+    assert cited is not None
+    assert cited.group(1) == version                         # the entry people copy to cite it
 
 
 def test_the_workflows_name_what_the_documents_tell_a_maintainer_to_set_up() -> None:
@@ -123,5 +131,35 @@ def test_the_workflows_name_what_the_documents_tell_a_maintainer_to_set_up() -> 
     assert "id-token: write" in release
     assert "password" not in release.replace("No password", "")   # nothing is stored
     assert "secrets.TRAFFIC_TOKEN" in traffic
+    # what is published cannot be taken back: the released commit is tested first, and the
+    # action that publishes is named by a commit, not by a tag or branch that can move
+    assert re.search(r"build:\n\s+needs: check\n", release)
+    for step in ("ruff check", "mypy", "pytest"):
+        assert step in release, step
+    publish = re.search(r"uses: pypa/gh-action-pypi-publish@(\S+)", release)
+    assert publish is not None
+    assert re.fullmatch(r"[0-9a-f]{40}", publish.group(1)), publish.group(1)
+    # the token goes to the steps that use it, not to every step of the job
+    job_env = re.search(r"runs-on: \S+\n\s+env:", traffic)
+    assert job_env is None
     for named in ("`pypi`", "`release.yml`", "`TRAFFIC_TOKEN`", "Administration: Read-only"):
         assert named in guide, named
+
+
+def test_the_package_check_asks_for_every_file_of_the_dashboard_page() -> None:
+    """The page is put together from all of them: one missing from the wheel breaks
+    `journey serve`, and the tests (which run on the source tree) would not notice."""
+    wanted = set(script("check_package").PAGE_FILES)
+    there = {f"journey/live/web/{p.name}" for p in (ROOT / "src/journey/live/web").iterdir()}
+    assert wanted == there
+    assert len(wanted) >= 7
+
+
+def test_on_ci_nothing_is_quietly_skipped() -> None:
+    """The page's tests need Node and the picture tests need Pillow; without them they are
+    skipped, which is right on a laptop. On CI a skip would be a green run that tested
+    less than it says, so there both must be present."""
+    if not os.environ.get("CI"):
+        pytest.skip("only on CI")
+    assert shutil.which("node"), "Node is missing: the dashboard's tests would be skipped"
+    assert importlib.util.find_spec("PIL"), "Pillow is missing: the picture tests would be skipped"

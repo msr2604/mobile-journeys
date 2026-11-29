@@ -153,7 +153,7 @@ read text or focus need it; modules that look at pixels do not.
 
 ## On the dashboard
 
-![The pick-modules page: every module with a tick box, the command it writes, and each journey against what was run](images/modules-page.png)
+![The pick-modules page: every module with a tick box, in three groups by what running it takes (judged from the walk you have, needs a second pass on the emulator, only when you ask), and the command the page writes](images/modules-page.png)
 
 Open a journey, then "Full details". Its page gives the short answer first: every module's
 verdict in one row, then one sentence per module. The findings are one click away, counted
@@ -183,11 +183,16 @@ scorecard lays every finding against those rules: **fails** (a serious or blocki
 finding), **to look at** (only minor ones: something a person should judge, which does
 not by itself show the rule is broken), **no problem found**, or **not checked**.
 
-Modules use the same model as the rest (Claude Opus 5.5) at medium effort
-(`JOURNEY_ACCESS_EFFORT`). On Wikipedia a step by ear cost about $0.01 and a screen's
-colour or large-text review about $0.04. A replayed walk of one journey takes about a
-minute and one model call (the second look); a walk the model decides move by move (the
-light walk, the walk by ear) takes one to two minutes and a call for every move.
+Modules use the same model as the rest (`JOURNEY_MODEL`) at medium effort
+(`JOURNEY_ACCESS_EFFORT`). What it costs depends on the app and on the model's prices,
+so take these as one measurement and not a promise: on Wikipedia for Android, with
+Claude Opus 5.5 in November 2026, a step by ear cost about $0.01 and a screen's colour or
+large-text review about $0.04. A light walk of one six-move journey took about two
+minutes and $0.45 (a model call for every move). The second pass along the same journey,
+keeping dark mode, the largest text, French and motion, took about three minutes and
+$0.21: five of its moves were replayed, and the model made six (confirming the app is
+ready, where a picture had closed a panel, and judging the end). Every run's own cost is
+on the dashboard.
 
 What this is not: a replacement for testing with people who use these tools every day, or
 a statement that an app conforms to WCAG. A machine can show that a rule is broken; it
