@@ -452,13 +452,13 @@ def test_a_walk_made_for_modules_is_shown_while_it_goes(ws: Workspace) -> None:
     assert module_walk(space) is None                    # no walk: nothing to show
     now = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
     stamp = now.strftime("%Y-%m-%dT%H:%M:%SZ")
-    walk = space.walk("dark")
+    walk = space.captures                                # the second pass, along the light route
     walk.root.mkdir(parents=True)
     write_json(walk.book, {"phase": "explore", "updated_at": stamp, "journeys": [
         {"id": "a", "name": "Search", "status": "completed"},
         {"id": "b", "name": "Save", "status": "walking"},
         {"id": "c", "name": "Share", "status": "proposed"}]})
-    assert module_walk(space, now) == {"walk": "dark", "journey": "Save", "ended": 1,
+    assert module_walk(space, now) == {"walk": "capture", "journey": "Save", "ended": 1,
                                        "total": 3, "updated_at": stamp}
     run = walk.run("run-9")
     run.root.mkdir(parents=True)
@@ -468,9 +468,9 @@ def test_a_walk_made_for_modules_is_shown_while_it_goes(ws: Workspace) -> None:
         {"seq": 2, "at": stamp, "journey_id": "b", "action": "scroll down", "screen": "List",
          "outcome": "moved", "replayed": True}]) + "\n")
     moves = live_state._moves(run, read_steps(run), json.loads(walk.book.read_text()),
-                              "the dark walk")
+                              "the second pass")
     assert moves is not None
-    assert moves["of"] == "the dark walk"
+    assert moves["of"] == "the second pass"
     assert [(m["seq"], m["journey"], m["replayed"]) for m in moves["items"]] == [
         (1, "Search", False), (2, "Save", True)]
     # a walk that finished, or whose process died long ago, is not going on
@@ -491,7 +491,7 @@ def test_the_fingerprint_follows_a_walk_made_for_modules(ws: Workspace) -> None:
 def test_the_picture_follows_a_walk_made_for_modules_while_it_goes(
         ws: Workspace, server: str) -> None:
     space = ws.app(APP, Platform.ANDROID)
-    walk = space.walk("dark")
+    walk = space.captures
     run = walk.run("run-9")
     run.shots.mkdir(parents=True)
     (run.shots / "0001.png").write_bytes(PNG)
@@ -504,12 +504,12 @@ def test_the_picture_follows_a_walk_made_for_modules_while_it_goes(
          "run_id": "run-9", "importance": 0.9,
          "shots": [{"seq": 1, "file": "shots/0001.png", "screen": "Home", "action": "tap"}]}]})
     state = app_state(ws, APP, Platform.ANDROID)
-    assert state["following"] == "dark"
+    assert state["following"] == "capture"
     assert [j["status"] for j in state["book"]["journeys"]] == ["walking"]
     assert state["run"]["run_id"] == "run-9"
     assert state["run"]["is_latest"]
     # its screenshots are served from the walk's own folder
-    status, body, _ = get(f"{server}/files/wikipedia/android/walks/dark/runs/run-9/shots/1.png")
+    status, body, _ = get(f"{server}/files/wikipedia/android/walks/capture/runs/run-9/shots/1.png")
     assert (status, body) == (200, PNG)
     assert get(f"{server}/files/wikipedia/android/walks/../runs/run-1/shots/1.png")[0] == 404
     # an earlier run of the real list, when asked for, is shown as it was
@@ -523,7 +523,7 @@ def test_the_picture_follows_a_walk_made_for_modules_while_it_goes(
 
 def test_a_finished_walk_made_for_modules_can_be_picked_by_name(ws: Workspace) -> None:
     space = ws.app(APP, Platform.ANDROID)
-    for name, phase in (("light", "explore done"), ("dark", "explore")):
+    for name, phase in (("light", "explore done"), ("capture", "explore")):
         walk = space.walk(name)
         run = walk.run(f"run-{name}")
         run.root.mkdir(parents=True)
@@ -533,9 +533,9 @@ def test_a_finished_walk_made_for_modules_can_be_picked_by_name(ws: Workspace) -
             {"id": "search-and-read", "name": f"Search ({name})", "status": "completed",
              "importance": 0.9}]})
     live = app_state(ws, APP, Platform.ANDROID)
-    assert [(w["walk"], w["live"]) for w in live["walks"]] == [("dark", True), ("light", False)]
-    assert (live["following"], live["following_live"]) == ("dark", True)
-    plain = app_state(ws, APP, Platform.ANDROID, "walk:light")     # while dark goes on
+    assert [(w["walk"], w["live"]) for w in live["walks"]] == [("capture", True), ("light", False)]
+    assert (live["following"], live["following_live"]) == ("capture", True)
+    plain = app_state(ws, APP, Platform.ANDROID, "walk:light")     # while the second pass goes on
     assert (plain["following"], plain["following_live"]) == ("light", False)
     assert plain["book"]["journeys"][0]["name"] == "Search (light)"
     assert plain["run"]["run_id"] == "run-light"

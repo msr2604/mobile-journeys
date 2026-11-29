@@ -12,7 +12,8 @@ from journey import activity as record
 from journey.activity import DONE, FAILED, PAUSED, RUNNING, STOPPED, Activity, how_ended, running
 from journey.book import write_json
 from journey.live.progress import DIED, progress
-from journey.workspace import AppSpace
+from journey.pipeline import walk_step
+from journey.workspace import CAPTURE_WALK, AppSpace
 
 GONE = 2_000_000_000              # no process has this id
 
@@ -39,13 +40,14 @@ def test_a_command_writes_its_plan_its_step_and_how_far_it_is(tmp_path: Path) ->
     space = AppSpace(tmp_path)
     doing = Activity(space.activity, Clock())
     doing.begin("build", "Modules run", [("walk:light", "Light walk")])
-    doing.plan([("walk:dark", "Dark walk"), ("judge", "Modules"), ("walk:light", "again")])
+    second = walk_step(CAPTURE_WALK)                     # ("walk:capture", "Second pass ...")
+    doing.plan([second, ("judge", "Modules"), ("walk:light", "again")])
     assert saved(space)["state"] == RUNNING
     assert saved(space)["pid"] == os.getpid()
-    assert steps(space) == [("walk:light", "todo"), ("walk:dark", "todo"), ("judge", "todo")]
+    assert steps(space) == [("walk:light", "todo"), (second[0], "todo"), ("judge", "todo")]
     doing.step("walk:light")
-    doing.step("walk:dark")                              # the one before it is done
-    assert steps(space) == [("walk:light", "done"), ("walk:dark", "now"), ("judge", "todo")]
+    doing.step(second[0])                                # the one before it is done
+    assert steps(space) == [("walk:light", "done"), (second[0], "now"), ("judge", "todo")]
     doing.step("judge")
     doing.progress(3, 30, "Save an article")
     judge = saved(space)["steps"][2]
@@ -182,22 +184,22 @@ def test_a_walks_progress_comes_from_that_walks_own_list(tmp_path: Path) -> None
     assert progress(space) is None                           # nothing ever ran
     write_record(space, os.getpid(), [
         step("walk:light", "Light walk", "done", at(-30)),
-        step("walk:dark", "Dark walk", "now", at(-10), total=3),
+        step(*walk_step(CAPTURE_WALK), "now", at(-10), total=3),
         step("judge", "Modules", "todo")])
     walk_list(space, "light", at(-12), ["completed", "completed", "blocked"])
-    walk_list(space, "dark", at(-20), ["completed", "completed", "completed"])   # the last time
+    walk_list(space, CAPTURE_WALK, at(-20), ["completed"] * 3)       # the last time
     picture = progress(space)
     assert picture is not None
     assert (picture["state"], picture["inferred"]) == (RUNNING, False)
-    plain, dark, judge = picture["steps"]
+    plain, second, judge = picture["steps"]
     assert (plain["done"], plain["total"]) == (3, 3)
-    # the dark walk's list is still the one an earlier build left: not this step's numbers
-    assert (dark["done"], dark["total"], dark["item"]) == (0, 3, "")
+    # the second pass's list is still the one an earlier build left: not this step's numbers
+    assert (second["done"], second["total"], second["item"]) == (0, 3, "")
     assert picture["walk"] == ""                             # nothing of its own to show yet
-    walk_list(space, "dark", at(-2), ["completed", "walking", "proposed"])
-    dark = progress(space)["steps"][1]                       # type: ignore[index]
-    assert (dark["done"], dark["total"], dark["item"]) == (1, 3, "Journey 1")
-    assert progress(space)["walk"] == "dark"                 # type: ignore[index]
+    walk_list(space, CAPTURE_WALK, at(-2), ["completed", "walking", "proposed"])
+    second = progress(space)["steps"][1]                     # type: ignore[index]
+    assert (second["done"], second["total"], second["item"]) == (1, 3, "Journey 1")
+    assert progress(space)["walk"] == CAPTURE_WALK           # type: ignore[index]
     assert (judge["status"], judge["done"]) == ("todo", 0)
     (space.root / "stop").write_text("stop")
     assert progress(space)["stop_requested"] is True         # type: ignore[index]

@@ -26,7 +26,7 @@ from journey.live.server import make_handler
 from journey.llm import Request
 from journey.module import LIGHT, Module, Result, Tools, Walked, cut_short, stuck
 from journey.screen import Observation, screen_from_dict, screen_to_dict
-from journey.workspace import AppSpace, RunSpace, Workspace
+from journey.workspace import CAPTURE_WALK, AppSpace, RunSpace, Workspace
 
 HOME = Observation(png=PNG, foreground="com.example", size=(1080, 2400), elements=(
     el(0, "Search", bounds=(40, 200, 1040, 340), focusable=True),
@@ -781,6 +781,18 @@ def scratch_walk(space: AppSpace, kind: str, run_id: str, statuses: dict[str, di
     return run
 
 
+def second_pass(space: AppSpace, run_id: str, statuses: dict[str, dict[str, str]],
+                steps_of: tuple[str, ...], ways: tuple[str, ...] = ("dark",)) -> RunSpace:
+    """A second pass along the light route (`walks/capture/`), saved the way the pipeline
+    saves one: each screen also kept every way in `ways` (here, the same picture)."""
+    run = scratch_walk(space, CAPTURE_WALK, run_id, statuses, steps_of)
+    steps = [{**s, "variants": {w: {"shot": s["shot"], "tree": s["tree"]} for w in ways}}
+             for s in read_steps(run)]
+    run.steps.write_text("".join(json.dumps(s) + "\n" for s in steps))
+    write_json(run.meta, {"run_id": run_id, "extra": {"captured": list(ways)}})
+    return run
+
+
 def test_a_plain_walk_that_was_stopped_does_not_replace_a_finished_one(tmp_path: Path) -> None:
     space, _ = app_with_run(tmp_path)
     scratch_walk(space, "light", "run-2",
@@ -797,12 +809,12 @@ def test_a_plain_walk_that_was_stopped_does_not_replace_a_finished_one(tmp_path:
 def test_a_walk_made_again_that_missed_a_journey_is_not_answered_from_the_old_one(
         tmp_path: Path) -> None:
     space, _ = app_with_run(tmp_path)
-    scratch_walk(space, "dark", "run-2", {"search": {"status": "completed"},
-                                          "menu": {"status": "completed"}}, ("search", "menu"))
+    second_pass(space, "run-2", {"search": {"status": "completed"},
+                                 "menu": {"status": "completed"}}, ("search", "menu"))
 
     def walker(walk: str, ids: Any, plain: Any) -> dict[str, str]:
-        if walk == "dark":                                   # the new walk reaches only "menu"
-            scratch_walk(space, "dark", "run-3", {"menu": {"status": "completed"}}, ("menu",))
+        if walk == "dark":                                   # the new pass reaches only "menu"
+            second_pass(space, "run-3", {"menu": {"status": "completed"}}, ("menu",))
         return {}
 
     results = builder.build(space, BOOK, modules.picks("colours:dark"), RULES,
@@ -1043,14 +1055,19 @@ def test_each_result_says_which_walk_it_was_judged_on_and_whether_that_is_out_of
     assert of(results, "menu", "keys")["out_of_date"] is False           # not walked again
     assert "out_of_date" not in builder.read_results(space)["journeys"]["search"]["results"]["keys"]
     # a newer walk of the result's own kind is saved
-    scratch_walk(space, "dark", "run-3", {"search": {"status": "completed"}}, ("search",))
+    second_pass(space, "run-3", {"search": {"status": "completed"}}, ("search",))
     results["journeys"]["search"]["results"]["colours:dark"] = {"walk": "dark", "run": "run-3"}
     assert builder.mark_judged_on(space, results, BOOK) == 1
-    assert of(results, "search", "colours:dark")["judged_on"] == "the dark walk"
-    scratch_walk(space, "dark", "run-4", {"search": {"status": "completed"}}, ("search",))
+    assert of(results, "search", "colours:dark")["judged_on"] == "the second pass"
+    second_pass(space, "run-4", {"search": {"status": "completed"}}, ("search",))
     assert builder.mark_judged_on(space, results, BOOK) == 2
     assert of(results, "search", "colours:dark")["out_of_date_why"] == \
         "a newer walk of this kind is saved"
+    # a walk of its own (by ear) is named as one
+    scratch_walk(space, "by-ear", "run-5", {"menu": {"status": "completed"}}, ("menu",))
+    results["journeys"]["menu"]["results"]["reader"] = {"walk": "by-ear", "run": "run-5"}
+    assert builder.mark_judged_on(space, results, BOOK) == 2
+    assert of(results, "menu", "reader")["judged_on"] == "the by-ear walk"
     # a journey no longer on the list cannot be told: it counts as current
     results["journeys"]["gone"] = {"results": {"keys": {"walk": "light", "run": "run-0"}}}
     assert builder.mark_judged_on(space, results, BOOK) == 2

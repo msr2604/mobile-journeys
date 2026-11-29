@@ -97,8 +97,8 @@ test("nothing a model or a web page wrote can break out of the page", () => {
                {source: "javascript:alert(1)", checked: "found", quote: "q"}]});
   const s = state([j], {
     activity: {...ACTIVITY, title: HOSTILE},
-    walks_about: {dark: HOSTILE},
-    history: [{id: "r1", walk: "dark", run_id: HOSTILE, started_at: "", finished_at: "", moves: 1, journeys: 1,
+    walks_about: {capture: HOSTILE},
+    history: [{id: "r1", walk: "capture", run_id: HOSTILE, started_at: "", finished_at: "", moves: 1, journeys: 1,
                cost_usd: 1, live: false}],
     showing: "r1",
     moves: {of: "this run", count: 1, items: [{seq: 1, at: "", journey: HOSTILE, screen: HOSTILE, action: HOSTILE,
@@ -245,18 +245,18 @@ test("a screen reader hears the state when it changes, not the seconds", () => {
 });
 const ACTIVITY = {command: "build", title: "Modules run", state: "running", outcome: "", inferred: false,
   started_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:30:00Z", ended_at: "", stop_requested: false,
-  walk: "dark", steps: [
+  walk: "capture", steps: [
     {key: "walk:light", label: "Light walk", status: "done", started_at: "2026-01-01T00:00:00Z", ended_at: "2026-01-01T00:20:00Z", done: 30, total: 30, item: ""},
-    {key: "walk:dark", label: "Dark walk", status: "now", started_at: "2026-01-01T00:20:00Z", ended_at: "", done: 10, total: 30, item: `Save ${HOSTILE}`},
+    {key: "walk:capture", label: "Second pass (pictures)", status: "now", started_at: "2026-01-01T00:20:00Z", ended_at: "", done: 10, total: 30, item: `Save ${HOSTILE}`},
     {key: "judge", label: "Modules", status: "todo", started_at: "", ended_at: "", done: 0, total: 0, item: ""}]};
 const HALF_PAST = new Date("2026-01-01T00:30:00Z").getTime();
 test("the card shows every step, how far the one in hand is, and what it is on", () => {
   const html = nowCard(state([], {activity: ACTIVITY}), HALF_PAST);
   assert.match(html, /running<\/span><b>Modules run<\/b><span class="when">30 min so far<\/span>/);
   assert.match(html, /<li class="s-done">.*done: <\/span>Light walk <small>30 of 30<\/small><\/li>/);
-  assert.match(html, /<li class="s-now" aria-current="step">.*now: <\/span>Dark walk <small>10 of 30<\/small><\/li>/);
+  assert.match(html, /<li class="s-now" aria-current="step">.*now: <\/span>Second pass \(pictures\) <small>10 of 30<\/small><\/li>/);
   assert.match(html, /<li class="s-todo">.*to come: <\/span>Modules<\/li>/);
-  assert.match(html, /role="progressbar" aria-label="Dark walk" aria-valuemin="0" aria-valuemax="30" aria-valuenow="10"/);
+  assert.match(html, /role="progressbar" aria-label="Second pass \(pictures\)" aria-valuemin="0" aria-valuemax="30" aria-valuenow="10"/);
   assert.match(html, /<i style="width:33\.3%">/);
   assert.match(html, /Now: Save .* · about 20 min left in this step/);
   assert.ok(!html.includes("<script>") && !html.includes("<img"));   // a journey's name is text
@@ -270,7 +270,7 @@ test("the card shows every step, how far the one in hand is, and what it is on",
   assert.match(nowCard(state([], {activity: {...ACTIVITY, stop_requested: true}}), HALF_PAST),
                /<b>Stop requested:<\/b> it ends after its current step/);
   // what a walk is, is a hint on its step; "Modules" is not a walk
-  const card = nowCard(state([], {activity: ACTIVITY, walks_about: {light: "The ordinary walk.", dark: "In dark mode."}}), HALF_PAST);
+  const card = nowCard(state([], {activity: ACTIVITY, walks_about: {light: "The ordinary walk.", capture: "The light route again, for pictures."}}), HALF_PAST);
   assert.match(card, /<li class="s-done" title="The ordinary walk\.">/);
   assert.doesNotMatch(card, /<li class="s-todo" title=/);
 });
@@ -283,11 +283,11 @@ test("a command that is over says how it ended, where it stopped and what to do"
   assert.doesNotMatch(done, /again|during|<ol/);                    // one line is enough
   const paused = ended("paused", {outcome: "paused: the plan's limit was reached"});
   assert.match(paused, /paused at the plan&#39;s limit|paused at the plan's limit/);
-  assert.match(paused, /during Dark walk \(10 of 30\)/);
+  assert.match(paused, /during Second pass \(pictures\) \(10 of 30\)/);
   assert.match(paused, /the plan&#39;s limit was reached/);
   assert.match(paused, /Run the same command again later to go on/);
   const died = nowCard(state([], {activity: {...ACTIVITY, state: "died"}}), HALF_PAST + 60_000);
-  assert.match(died, /stopped unexpectedly<\/span>.*during Dark walk \(10 of 30\)/);
+  assert.match(died, /stopped unexpectedly<\/span>.*during Second pass \(pictures\) \(10 of 30\)/);
   assert.match(died, /Run the same command again to go on/);
   assert.match(ended("stopped"), /stopped by a person/);
   // an hour on, and when nothing has run, the card says so in three words

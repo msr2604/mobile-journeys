@@ -132,10 +132,10 @@ test("something is running when the command's own record says so, and only then"
 
 test("the step in hand, and roughly how long it still needs", () => {
   const steps = [{key: "a", label: "Light walk", status: "done"},
-                 {key: "b", label: "Dark walk", status: "now", done: 10, total: 30, started_at: "2026-01-01T00:00:00Z"},
+                 {key: "b", label: "Second pass (pictures)", status: "now", done: 10, total: 30, started_at: "2026-01-01T00:00:00Z"},
                  {key: "c", label: "Modules", status: "todo"}];
   const step = stepNow({steps});
-  assert.deepEqual([step.label, step.number, step.of], ["Dark walk", 2, 3]);
+  assert.deepEqual([step.label, step.number, step.of], ["Second pass (pictures)", 2, 3]);
   assert.equal(stepNow({steps: [steps[0]]}), null);
   assert.equal(stepNow(null), null);
   const now = new Date("2026-01-01T00:10:00Z").getTime();
