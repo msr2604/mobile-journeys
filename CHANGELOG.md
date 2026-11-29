@@ -58,6 +58,8 @@ First public version, created by Mayuresh Raut.
   walk of the build is made.
 - After the look in Settings and menus, a run that started from a snapshot loads it
   again, so a setting switched in that look cannot carry into the walks.
+- Lessons count cited sources on source-code hosts, which are never opened, as a signal
+  of their own with the top hosts, and no longer count them in "quotes not found".
 - Each module result says which walk it was judged on, and when: "Judged on the second
   pass of Nov 29, 10:26 AM". A result judged on a walk older than the journey's light
   walk, or with a newer walk of its kind saved, is out of date: the journey page and Issues

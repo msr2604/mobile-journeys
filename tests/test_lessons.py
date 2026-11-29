@@ -75,6 +75,35 @@ def test_signals_are_counted_from_the_runs_own_records() -> None:
     assert "unverified_claims" in found["unverified_claims"].line()
 
 
+def test_sources_on_source_code_hosts_are_counted_as_not_opened_never_as_not_found() -> None:
+    book = {"journeys": [
+        journey("Sync", "completed", evidence=[
+            {"source": "https://github.com/a/b/issues/1", "checked": "blocked"},
+            {"source": "https://github.com/a/b/issues/2", "checked": "blocked"},
+            {"source": "https://gitlab.com/c/d", "checked": "blocked"},
+            {"source": "https://blog.example/x", "checked": "not_found"},
+            {"source": "https://help.example/y", "checked": "found"}]),
+        journey("Share", "completed", evidence=[
+            {"source": "https://raw.githubusercontent.com/a/b/README.md", "checked": "blocked"}]),
+    ]}
+    found = {s.id: s for s in collect(book, [], [])}
+    blocked = found["sources_not_opened"]
+    assert (blocked.count, blocked.total) == (4, 6)
+    assert blocked.fact == ("4 of 6 cited sources are on source-code hosts and were not "
+                            "opened, so their quotes were never checked.")
+    assert blocked.examples == ("github.com (2x)", "gitlab.com", "raw.githubusercontent.com")
+    assert (found["quotes_not_found"].count, found["quotes_not_found"].total) == (1, 2)
+    assert found["journeys_without_support"].examples == ("Share",)
+
+
+def test_only_blocked_sources_raise_no_quote_signal() -> None:
+    book = {"journeys": [journey("Sync", "completed", evidence=[
+        {"source": "https://github.com/a/b", "checked": "blocked"}])]}
+    found = {s.id for s in collect(book, [], [])}
+    assert "sources_not_opened" in found
+    assert not found & {"quotes_not_found", "pages_unreachable"}
+
+
 def test_a_clean_run_has_no_signals_and_asks_the_model_nothing() -> None:
     signals = collect({"journeys": [journey("Search", "completed")]}, [step(), step()], [])
     assert signals == []

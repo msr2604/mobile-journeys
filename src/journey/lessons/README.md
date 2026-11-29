@@ -33,6 +33,10 @@ flowchart LR
   names the tested app, or gives no reason it holds beyond it, is left out.
 - **How widely it was seen is shown:** "seen in 1 app only so far" until a second app
   raises the same thing.
+- **A source never opened is not a quote not found.** A cited page on a source-code host
+  is never opened, so `sources_not_opened` counts it ("4 of 6 cited sources are on
+  source-code hosts and were not opened", with the top hosts), and `quotes_not_found`
+  counts only the pages that were opened.
 - **Nothing is applied automatically.** No code reads `lessons.json` to change behaviour.
   An accepted lesson is carried out by a developer, with a test.
 

@@ -169,20 +169,27 @@ def _from_journeys(journeys: Sequence[Mapping[str, Any]],
 
 def _from_sources(journeys: Sequence[Mapping[str, Any]]) -> list[Signal]:
     cited = [e for j in journeys for e in j.get("evidence", []) if e.get("checked")]
+    # A source on a source-code host is never opened, so its quote was never looked for:
+    # it counts as not opened, never as "not found", and not in what the opened are out of.
+    opened = [e for e in cited if e["checked"] != "blocked"]
     def hosts(verdict: str) -> tuple[str, ...]:
         return _top(urlsplit(e.get("source", "")).hostname or ""
                     for e in cited if e["checked"] == verdict)
 
-    missing = sum(1 for e in cited if e["checked"] == "not_found")
-    unreachable = sum(1 for e in cited if e["checked"] == "unreachable")
+    missing = sum(1 for e in opened if e["checked"] == "not_found")
+    unreachable = sum(1 for e in opened if e["checked"] == "unreachable")
+    blocked = len(cited) - len(opened)
     unsupported = [j for j in journeys if j.get("origin") == "research" and j.get("evidence")
                    and any(e.get("checked") for e in j["evidence"])
                    and not any(e.get("checked") == "found" for e in j["evidence"])]
     return [
-        Signal("quotes_not_found", f"{missing} of {len(cited)} cited quotes were not on the "
-               "page they were cited from.", missing, len(cited), hosts("not_found")),
-        Signal("pages_unreachable", f"{unreachable} of {len(cited)} cited pages could not "
-               "be read.", unreachable, len(cited), hosts("unreachable")),
+        Signal("quotes_not_found", f"{missing} of {len(opened)} checked quotes were not on "
+               "the page they were cited from.", missing, len(opened), hosts("not_found")),
+        Signal("pages_unreachable", f"{unreachable} of {len(opened)} cited pages journey "
+               "opened could not be read.", unreachable, len(opened), hosts("unreachable")),
+        Signal("sources_not_opened", f"{blocked} of {len(cited)} cited sources are on "
+               "source-code hosts and were not opened, so their quotes were never checked.",
+               blocked, len(cited), hosts("blocked")),
         Signal("journeys_without_support", f"{len(unsupported)} researched journeys have no "
                "source whose quote was found.", len(unsupported), len(journeys),
                tuple(j["name"] for j in unsupported[:MAX_EXAMPLES])),
