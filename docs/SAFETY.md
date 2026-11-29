@@ -61,10 +61,13 @@ stops at the step that would publish, pay or reach another person.
 
 - Emulators only. A phone named with `--serial` must be an emulator too; a physical phone
   is refused.
-- Walks made for modules (`journey build`) may change three things for the length of the
-  walk: text size, dark mode, and the language of the app under test (only that app's;
-  never the phone's own language). Each is read first and put back
-  afterwards, whatever happens in between; a setting that cannot be read is not changed.
+- A walk may change three things on the phone for its length: light or dark mode (every
+  walk names its theme), text size, and the language of the app under test (only that
+  app's; never the phone's own language). Each is read first and put back afterwards,
+  whatever happens in between; a setting that cannot be read is not changed.
+- An app that keeps a theme of its own may be switched by the agent, in the app's own
+  settings, to the theme the walk is made for. That is a display setting, which the guard
+  allows; the step passes the guard like any other and is asked to change nothing else.
 - Only one walk works on an app at a time: an ordinary run and a walk made for modules
   hold the same lock. And only one journey process drives an emulator at a time, whatever
   the app or the workspace: each walk claims its emulator (a lock file per emulator under
@@ -88,21 +91,21 @@ The guard goes by words, and with the app set to another language most of those 
 are gone. So a walk in another language (`localization:fr`) is held to a stricter rule,
 in code (`safety/known.py`), on top of everything above:
 
-- Only a control that the plain walk of the same journeys already pressed may be
+- Only a control that the light walk of the same journeys already pressed may be
   pressed. Controls are matched by what does not change with the language: their id;
   for a control with no id, the id of the text it holds, or the kind of screen it is on
   together with the part of that screen it sits in, its kind and its place. So the third
   button of one screen is never taken for the third button of another.
 - The system's shared ids never count: `android:id/button1` is the yes-button of every
   dialog, so a dialog's buttons are never pressed in such a walk.
-- Each way of pressing is kept apart. Typing goes only into a field the plain walk typed
+- Each way of pressing is kept apart. Typing goes only into a field the light walk typed
   into, and a long press only onto a control it long-pressed.
 - Only journeys that were already walked are walked, nothing is added to the list, and
   there is no free exploration.
 - An app whose screens have no ids at all is not walked in another language: the module
   says so and offers single screenshots instead.
 
-Known limit: rows of one list match each other. If a list holds both a row the plain
+Known limit: rows of one list match each other. If a list holds both a row the light
 walk pressed and a harmful row with no id, this rule does not tell them apart. What is
 left there is the ordinary guard, which knows its main words in several languages, and
 the fixed list of journeys.

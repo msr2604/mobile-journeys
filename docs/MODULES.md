@@ -7,13 +7,13 @@ run one, several or all of them, and adding a module changes nothing else.
 
 | Pick it as | What it finds out | Who it is for | The walk it judges |
 |---|---|---|---|
-| `reader` (default) | **Screen reader, replayed.** Code builds what a screen reader says on each screen. At each step the model hears only that and picks; code compares its pick with the control the walk used. Also flags unnamed controls, vague names, small targets and a reading order that jumps | blind people | plain |
+| `reader` (default) | **Screen reader, replayed.** Code builds what a screen reader says on each screen. At each step the model hears only that and picks; code compares its pick with the control the walk used. Also flags unnamed controls, vague names, small targets and a reading order that jumps | blind people | light |
 | `by-ear` (opt-in) | **Walked by ear.** The agent walks the journey again with no picture at all, only what a screen reader says, finding its own way. Every move is decided by the model, so it costs a full walk; it runs only when you name it | blind people | its own: `by-ear` |
-| `keys` (default) | **Keyboard and switch.** Can each control a step used take focus? Flags long presses and sideways swipes with no other way. Code only | people who cannot use touch | plain |
-| `colours` (default) | **Colour and contrast.** Code measures each text's contrast from the pixels and renders the screen for red-weak, green-weak, blue-weak and no-colour vision; the model reports what stops working | colour-blind and low-vision people | plain; also `colours:dark` |
+| `keys` (default) | **Keyboard and switch.** Can each control a step used take focus? Flags long presses and sideways swipes with no other way. Code only | people who cannot use touch | light |
+| `colours` (default) | **Colour and contrast.** Code measures each text's contrast from the pixels and renders the screen for red-weak, green-weak, blue-weak and no-colour vision; the model reports what stops working | colour-blind and low-vision people | light; also `colours:dark` |
 | `layout` | **Largest text.** With text at 200%: is anything cut off, clipped, overlapping or out of reach? | low-vision people | `large-text` |
 | `motion` | **Motion and time.** Each new screen is watched without touching it: content that keeps moving with no pause, messages that vanish. Code only | slow readers, magnifier and screen-reader users | its own: `motion` |
-| `words` (default) | **Plain words.** The model judges only the app's own words for jargon, unclear buttons and errors | people with cognitive disabilities, second-language readers | plain |
+| `words` (default) | **Plain words.** The model judges only the app's own words for jargon, unclear buttons and errors | people with cognitive disabilities, second-language readers | light |
 | `localization:CODE` (opt-in) | **Localization.** With the app set to another language (`localization:fr`, `localization:ar`): is everything translated, does it fit, are dates and numbers right, is the screen mirrored for right-to-left languages? Code finds placeholders shown raw and texts that did not change | people who use the app in another language | `language=CODE` |
 
 `journey modules` prints this list from the code, so it is always current.
@@ -25,10 +25,37 @@ Two things worth knowing before reading a result:
 - **`colours` measures pictures with Pillow** (`pip install "mobile-journeys[fast]"`).
   Without it the module says "not checked" and tells you why; it never guesses.
 
-- **Default** modules judge the plain walk, so they need no walk of their own. They run
+- **Default** modules judge the light walk, so they need no walk of their own. They run
   when you name nothing. The screen-reader check among them is the replayed one.
 - `all` adds the modules that need their own walk (`colours:dark`, `layout`, `motion`).
 - **Opt-in** modules (`by-ear`, `localization:CODE`) run only when you name them.
+
+## The walks
+
+A module judges a journey as it was walked, and there is more than one way to walk it:
+
+| Walk | What it is |
+|---|---|
+| `light` | The ordinary walk, with the phone and the app in light mode. Every other walk follows the route it found |
+| `dark` | The same route with the phone and the app in dark mode |
+| `large-text` | The same route with the phone's text at its largest (200%) |
+| `motion` | The same route; each new screen is first watched for a few seconds without a touch, to see what moves or vanishes by itself |
+| `by-ear` | Walked with no picture: the agent gets only what a screen reader says and finds its own way |
+| `language=CODE` | The same route with the app set to another language |
+
+`journey modules` prints this list too, and the dashboard says what a walk is wherever it
+names one.
+
+**Every walk names its theme.** The phone is set to light mode (dark for the dark walk)
+for the length of the walk and put back afterwards. Some apps keep a theme of their own
+and ignore the phone. So code measures from the screenshots whether the app is light or
+dark: at the start, and then from the last screens of each journey as it is walked (some
+apps open on a screen that is dark in every theme, so the start screen alone is only a
+first hint). When the app shows the wrong theme, the agent first switches the app's own
+theme, as a step that is in no journey's screenshots. A journey that changes the theme
+therefore does not leave it changed for the journeys after it. If the app cannot be
+switched, the walk still happens, records the theme it was really in, and `colours` says
+"not checked" for it instead of passing dark screens off as light ones.
 
 ## The builder: run what you pick
 
@@ -46,16 +73,16 @@ journey scorecard wikipedia                                # the WCAG 2.2 table;
 
 What the builder does, in order:
 
-1. **Works out the walks.** Modules judge what a walk saved. Most judge the *plain* walk
-   (by sight, phone as it is). Some need a walk of their own: by ear, with the largest
-   text, in dark mode, in another language.
+1. **Works out the walks.** Modules judge what a walk saved. Most judge the *light* walk
+   (by sight, phone and app in light mode). Some need a walk of their own: by ear, with
+   the largest text, in dark mode, in another language.
 2. **Reuses or makes each walk.** A walk saves every screenshot, every screen's elements
    and the control each step used, so one walk can be judged again and again with no phone.
    A walk that is missing is made on the emulator first, from the snapshot that is set;
    `--rewalk` makes them again; `--no-walk` never touches the phone (modules whose walk
    is missing say "not checked").
 3. **Replays instead of deciding again.** A walk in dark mode, with the largest text or
-   in another language follows the moves the plain walk already made: the same control
+   in another language follows the moves the light walk already made: the same control
    on the same kind of screen, found without its words. The model is asked only where
    the app no longer matches. Every replayed move still passes the guard, and the walk
    still gets its second look. So such a walk costs one model call for a journey, not
@@ -67,8 +94,8 @@ What the builder does, in order:
 flowchart LR
     pick["you pick<br/>reader, colours:dark,<br/>localization:fr"] --> builder
     subgraph builder["builder"]
-        walks["which walks?<br/>plain · dark · language=fr"] --> saved{"saved?"}
-        saved -- no --> phone["walk it on the emulator<br/>from the snapshot, following<br/>the plain walk's moves"]
+        walks["which walks?<br/>light · dark · language=fr"] --> saved{"saved?"}
+        saved -- no --> phone["walk it on the emulator<br/>from the snapshot, following<br/>the light walk's moves"]
         saved -- yes --> material["one journey as walked:<br/>screens, pictures, steps"]
         phone --> material
     end
@@ -131,8 +158,8 @@ perceives.** The model picks an item by ear, or reports what it sees in a pictur
 serious it is. Code does the rest: it compares the pick with what the walk did, measures
 the contrast, and sets the verdict. A walk that was stopped, ran out of moves or never
 started is "not checked", never a failure: it says nothing about the app. That holds for
-every walk, the plain one too, and for a walk under a setting that stopped where the
-plain walk had not got through either.
+every walk, the light one too, and for a walk under a setting that stopped where the
+light walk had not got through either.
 
 The accessibility modules name the WCAG 2.2 rules their findings bear on, and the
 scorecard lays every finding against those rules: fails, no problem found, or not checked.
@@ -141,7 +168,7 @@ Modules use the same model as the rest (Claude Opus 5.5) at medium effort
 (`JOURNEY_ACCESS_EFFORT`). On Wikipedia a step by ear cost about $0.01 and a screen's
 colour or large-text review about $0.04. A replayed walk of one journey takes about a
 minute and one model call (the second look); a walk the model decides move by move (the
-plain walk, the walk by ear) takes one to two minutes and a call for every move.
+light walk, the walk by ear) takes one to two minutes and a call for every move.
 
 What this is not: a replacement for testing with people who use these tools every day, or
 a statement that an app conforms to WCAG. A machine can show that a rule is broken; it

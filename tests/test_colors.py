@@ -8,6 +8,7 @@ import pytest
 from fakes import FakeLLM, el
 from journey.colors import KINDS, luminance, measure, ratio, review, simulate
 from journey.colors.vision import MATRICES
+from journey.imaging import brightness, theme_of
 from journey.llm import Request
 
 
@@ -223,3 +224,25 @@ def test_a_short_word_in_a_row_as_wide_as_the_screen_is_measured_by_its_letters(
                                                   bounds=(0, 137, 1080, 263))])[0]
     assert not faint.passes                                  # and a faint one still fails
     assert 1.8 < faint.ratio < 3
+
+
+def test_a_screen_is_light_or_dark_by_most_of_its_pixels() -> None:
+    image = pytest.importorskip("PIL.Image")
+    draw = pytest.importorskip("PIL.ImageDraw")
+
+    def screenshot(grey: int, with_text: bool = False) -> bytes:
+        picture = image.new("RGB", (60, 120), (grey, grey, grey))
+        if with_text:                                        # a block of the opposite tone
+            draw.Draw(picture).rectangle((5, 5, 55, 30), fill=(255 - grey,) * 3)
+        out = io.BytesIO()
+        picture.save(out, format="PNG")
+        return out.getvalue()
+
+    assert theme_of(screenshot(250)) == "light"
+    assert theme_of(screenshot(18)) == "dark"
+    assert theme_of(screenshot(120)) == ""                   # neither plainly: not guessed
+    assert theme_of(b"not a picture") == ""
+    assert theme_of(screenshot(10, with_text=True)) == "dark"    # the background decides
+    value = brightness(screenshot(255))
+    assert value is not None
+    assert value > 0.99

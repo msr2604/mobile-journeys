@@ -38,14 +38,14 @@ def steps(space: AppSpace) -> list[tuple[str, str]]:
 def test_a_command_writes_its_plan_its_step_and_how_far_it_is(tmp_path: Path) -> None:
     space = AppSpace(tmp_path)
     doing = Activity(space.activity, Clock())
-    doing.begin("build", "Modules run", [("walk:plain", "Plain walk")])
-    doing.plan([("walk:dark", "Dark walk"), ("judge", "Modules"), ("walk:plain", "again")])
+    doing.begin("build", "Modules run", [("walk:light", "Light walk")])
+    doing.plan([("walk:dark", "Dark walk"), ("judge", "Modules"), ("walk:light", "again")])
     assert saved(space)["state"] == RUNNING
     assert saved(space)["pid"] == os.getpid()
-    assert steps(space) == [("walk:plain", "todo"), ("walk:dark", "todo"), ("judge", "todo")]
-    doing.step("walk:plain")
+    assert steps(space) == [("walk:light", "todo"), ("walk:dark", "todo"), ("judge", "todo")]
+    doing.step("walk:light")
     doing.step("walk:dark")                              # the one before it is done
-    assert steps(space) == [("walk:plain", "done"), ("walk:dark", "now"), ("judge", "todo")]
+    assert steps(space) == [("walk:light", "done"), ("walk:dark", "now"), ("judge", "todo")]
     doing.step("judge")
     doing.progress(3, 30, "Save an article")
     judge = saved(space)["steps"][2]
@@ -62,15 +62,15 @@ def test_a_command_writes_its_plan_its_step_and_how_far_it_is(tmp_path: Path) ->
 def test_a_command_that_did_not_finish_says_how_and_where(tmp_path: Path) -> None:
     space = AppSpace(tmp_path)
     doing = Activity(space.activity, Clock())
-    doing.begin("build", "Modules run", [("walk:plain", "Plain walk"), ("judge", "Modules")])
-    doing.step("walk:plain")
+    doing.begin("build", "Modules run", [("walk:light", "Light walk"), ("judge", "Modules")])
+    doing.step("walk:light")
     doing.note("no new journey for 120 s (rule: 120 s)")     # an ordinary end: nothing to say
     doing.note("paused: the plan's limit was reached")
     doing.note("stopped by a person")                        # less bad: the pause stands
     doing.end()
     assert saved(space)["state"] == PAUSED
     assert saved(space)["outcome"] == "paused: the plan's limit was reached"
-    assert steps(space) == [("walk:plain", "now"), ("judge", "todo")]     # where it stopped
+    assert steps(space) == [("walk:light", "now"), ("judge", "todo")]     # where it stopped
 
 
 @pytest.mark.parametrize(("stopped", "kind"), [
@@ -161,10 +161,10 @@ def test_a_walks_progress_comes_from_that_walks_own_list(tmp_path: Path) -> None
     space = AppSpace(tmp_path)
     assert progress(space) is None                           # nothing ever ran
     write_record(space, os.getpid(), [
-        step("walk:plain", "Plain walk", "done", at(-30)),
+        step("walk:light", "Light walk", "done", at(-30)),
         step("walk:dark", "Dark walk", "now", at(-10), total=3),
         step("judge", "Modules", "todo")])
-    walk_list(space, "plain", at(-12), ["completed", "completed", "blocked"])
+    walk_list(space, "light", at(-12), ["completed", "completed", "blocked"])
     walk_list(space, "dark", at(-20), ["completed", "completed", "completed"])   # the last time
     picture = progress(space)
     assert picture is not None
@@ -235,3 +235,24 @@ def test_with_no_record_a_walk_that_is_going_on_is_still_found(tmp_path: Path) -
     # and a list that has been quiet for long is not going on
     walk_list(space, "large-text", at(-40), ["completed", "walking", "proposed"])
     assert progress(space)["state"] == DONE                  # type: ignore[index]
+
+
+def test_with_no_record_judging_is_found_from_the_results_it_saves(tmp_path: Path) -> None:
+    space = AppSpace(tmp_path)
+    walk_list(space, "motion", at(-10), ["completed", "completed", "completed"])
+    folder = space.walk("motion")
+    write_json(folder.book, {**json.loads(folder.book.read_text()), "phase": "explore done"})
+    write_json(space.results, {"at": at(-1), "journeys": {
+        "j0": {"results": {"motion": {"at": at(-2), "walk": "motion"},
+                           "words": {"at": at(-1), "walk": "motion"}}},
+        "j1": {"results": {"keys": {"at": at(-60), "walk": "motion"}}}}})   # an earlier build
+    walk_list(space, "light", at(-1), ["completed"])         # another walk, made meanwhile
+    other = space.walk("light")
+    write_json(other.book, {**json.loads(other.book.read_text()), "phase": "explore done"})
+    picture = progress(space)
+    assert picture is not None
+    assert (picture["state"], picture["inferred"], picture["walk"]) == (RUNNING, True, "")
+    only = picture["steps"][0]
+    assert (only["key"], only["label"], only["done"], only["total"]) == ("judge", "Modules", 1, 3)
+    write_json(space.results, {"at": at(-40), "journeys": {}})   # quiet for long: over
+    assert progress(space) is None

@@ -39,7 +39,7 @@ from journey.safety.guard import Guard, Verdict, _refuse
 from journey.screen import Element, Observation, kind_of
 
 SHARED_ID = "android:"          # ids every app shares: they say nothing about what is pressed
-REFUSED = ("in a walk in another language only controls that the plain walk already pressed "
+REFUSED = ("in a walk in another language only controls that the light walk already pressed "
            "are pressed, because the guard cannot read these words")
 
 

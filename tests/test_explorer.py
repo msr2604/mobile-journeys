@@ -665,3 +665,139 @@ def test_a_plan_limit_hit_by_the_last_second_look_still_pauses_the_run(tmp_path:
     assert result.stopped.startswith("paused")
     assert book.journeys[0].check.startswith("not checked")
     assert json.loads(space.run("run-1").meta.read_text())["stopped"].startswith("paused")
+
+
+# ---- the theme a walk is made in ---------------------------------------------------------------
+THEME_ASKED = "this walk needs its light theme"
+
+
+def themed(tmp_path: Path, app_theme: dict[str, str], journeys: list[str],
+           switch_works: bool = True, **more: Any) -> tuple[Explorer, Book, AppSpace, FakeLLM]:
+    """An explorer on an app that shows `app_theme["now"]`, measured by a stand-in for the
+    screenshot's brightness. The scripted agent "switches the theme" when it is asked to."""
+    clock, device = FakeClock(), phone()
+
+    def answer(request: Request) -> dict[str, Any]:
+        if THEME_ASKED in request.prompt:
+            if switch_works:
+                app_theme["now"] = "light"
+            return turn(state="completed", screen="Settings, theme")
+        return turn(state="completed", screen="Home")
+
+    llm = FakeLLM(answer, clock, seconds=10)
+    explorer, book, space = setup(tmp_path, llm, clock, device, journeys, theme="light",
+                                  theme_seen=lambda png: app_theme["now"], **more)
+    return explorer, book, space, llm
+
+
+def asked_to_switch(llm: FakeLLM) -> int:
+    return sum(1 for r in llm.requests if THEME_ASKED in r.prompt)
+
+
+def test_an_app_showing_the_other_theme_is_switched_before_any_journey(tmp_path: Path) -> None:
+    app = {"now": "dark"}
+    explorer, book, space, llm = themed(tmp_path, app, ["Search and read", "Save an article"])
+    explorer.run()
+    assert asked_to_switch(llm) == 1                         # once: then the app is light
+    first = next(r for r in llm.requests if THEME_ASKED in r.prompt)
+    assert "is showing its dark theme" in first.prompt
+    assert "follow the system" in first.prompt
+    meta = json.loads(space.run("run-1").meta.read_text())
+    assert meta["extra"]["theme"] == {"wanted": "light", "seen": "light", "switched": 1}
+    assert {j.status for j in book.journeys} == {Status.COMPLETED}
+    # the switching is a step of its own: in no journey's strip
+    steps = read_steps(space.run("run-1"))
+    assert [s["journey_id"] for s in steps if s["screen"] == "Settings, theme"] == [""]
+    assert all(shot.screen != "Settings, theme" for j in book.journeys for shot in j.shots)
+
+
+def test_a_journey_that_changes_the_theme_does_not_leave_it_for_the_next(
+        tmp_path: Path) -> None:
+    app = {"now": "light"}
+    explorer, book, _, llm = themed(tmp_path, app, ["Change the theme", "Search and read"])
+    original = llm._answer
+
+    def answer(request: Request) -> dict[str, Any] | Exception:
+        walking_it = "Change the theme" in request.prompt and THEME_ASKED not in request.prompt
+        if walking_it:
+            app["now"] = "dark"                              # what that journey does
+        return original(request)
+
+    llm._answer = answer
+    explorer.run()
+    assert asked_to_switch(llm) == 1                         # before the second journey
+    assert app["now"] == "light"
+    assert {j.status for j in book.journeys} == {Status.COMPLETED}
+
+
+def test_an_app_that_keeps_its_theme_is_asked_once_and_the_walk_says_so(
+        tmp_path: Path) -> None:
+    app = {"now": "dark"}
+    explorer, book, space, llm = themed(tmp_path, app, ["Search and read", "Save an article"],
+                                        switch_works=False)
+    explorer.run()
+    assert asked_to_switch(llm) == 1                         # not again before every journey
+    meta = json.loads(space.run("run-1").meta.read_text())
+    assert meta["extra"]["theme"] == {"wanted": "light", "seen": "dark", "switched": 0}
+    assert {j.status for j in book.journeys} == {Status.COMPLETED}     # still walked
+
+
+def test_a_theme_that_cannot_be_told_or_is_not_asked_for_changes_nothing(
+        tmp_path: Path) -> None:
+    unknown = {"now": ""}                                    # a photo, or no way to measure
+    explorer, _, space, llm = themed(tmp_path, unknown, ["Search and read"])
+    explorer.run()
+    assert asked_to_switch(llm) == 0
+    clock, device = FakeClock(), phone()
+    plain = FakeLLM(lambda request: turn(state="completed"), clock, seconds=10)
+    explorer, _, space, = setup(tmp_path / "other", plain, clock, device, ["Search and read"],
+                                theme_seen=lambda png: "dark")           # no theme named
+    explorer.run()
+    assert not any(THEME_ASKED in r.prompt for r in plain.requests)
+    assert "theme" not in json.loads(space.run("run-1").meta.read_text()).get("extra", {})
+
+
+def home_always_dark(tmp_path: Path, app: dict[str, str], switch_works: bool
+                     ) -> tuple[Explorer, FakeLLM, AppSpace]:
+    """An app whose start screen is dark in every theme (a feed over a black backdrop);
+    its other screens follow the app's theme. Each journey goes through three screens."""
+    clock, device = FakeClock(), phone()
+    walked: dict[str, int] = {}
+
+    def answer(request: Request) -> dict[str, Any]:
+        if THEME_ASKED in request.prompt:
+            if switch_works:
+                app["now"] = "light"
+            return turn(state="completed", screen="Settings, theme")
+        if "The journey you are walking" not in request.prompt:
+            return turn(state="completed", screen="Home")
+        journey = request.prompt.split("[", 1)[1].split("]", 1)[0]
+        walked[journey] = walked.get(journey, 0) + 1
+        return [turn(tap(1), screen="Home"), turn(tap(1), screen="Search"),
+                turn(state="completed", screen="Article")][walked[journey] - 1]
+
+    llm = FakeLLM(answer, clock, seconds=10)
+    explorer, _, space = setup(
+        tmp_path, llm, clock, device, ["Search and read", "Read again"], theme="light",
+        theme_seen=lambda png: "dark" if device.current == "home" else app["now"])
+    return explorer, llm, space
+
+
+def test_a_start_screen_that_is_dark_in_every_theme_does_not_fool_the_walk(
+        tmp_path: Path) -> None:
+    app = {"now": "dark"}
+    explorer, llm, space = home_always_dark(tmp_path, app, switch_works=True)
+    explorer.run()
+    assert asked_to_switch(llm) == 1                         # not again at every journey
+    meta = json.loads(space.run("run-1").meta.read_text())
+    # judged from the journeys' own screens, which are light: the switch took
+    assert meta["extra"]["theme"] == {"wanted": "light", "seen": "light", "switched": 1}
+
+
+def test_an_app_dark_on_every_screen_is_said_to_have_stayed_dark(tmp_path: Path) -> None:
+    app = {"now": "dark"}
+    explorer, llm, space = home_always_dark(tmp_path, app, switch_works=False)
+    explorer.run()
+    assert asked_to_switch(llm) == 1
+    meta = json.loads(space.run("run-1").meta.read_text())
+    assert meta["extra"]["theme"] == {"wanted": "light", "seen": "dark", "switched": 0}

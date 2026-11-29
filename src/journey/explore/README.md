@@ -43,7 +43,7 @@ sequenceDiagram
 - **The second look.** When the agent says a journey is done, a separate check sees only
   the last screenshots and decides whether the result is really shown.
 - **Replay.** A walk made to see a journey another way (dark mode, largest text, another
-  language) follows the plain walk's moves and asks the model only where the screen
+  language) follows the light walk's moves and asks the model only where the screen
   differs. Every replayed move still passes the guard.
 - **Hooks, given from outside.** A walk can be handed another way of perceiving (by ear)
   and probes that look at each new screen. The explorer does not know what they are for.

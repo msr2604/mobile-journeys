@@ -463,7 +463,7 @@ def test_a_walk_made_for_modules_is_shown_while_it_goes(ws: Workspace) -> None:
 def test_the_fingerprint_follows_a_walk_made_for_modules(ws: Workspace) -> None:
     space = ws.app(APP, Platform.ANDROID)
     before = state_token(ws, APP, Platform.ANDROID)
-    walk = space.walk("plain")
+    walk = space.walk("light")
     walk.root.mkdir(parents=True)
     write_json(walk.book, {"phase": "explore", "journeys": []})
     assert state_token(ws, APP, Platform.ANDROID) != before
@@ -504,7 +504,7 @@ def test_the_picture_follows_a_walk_made_for_modules_while_it_goes(
 
 def test_a_finished_walk_made_for_modules_can_be_picked_by_name(ws: Workspace) -> None:
     space = ws.app(APP, Platform.ANDROID)
-    for name, phase in (("plain", "explore done"), ("dark", "explore")):
+    for name, phase in (("light", "explore done"), ("dark", "explore")):
         walk = space.walk(name)
         run = walk.run(f"run-{name}")
         run.root.mkdir(parents=True)
@@ -514,14 +514,30 @@ def test_a_finished_walk_made_for_modules_can_be_picked_by_name(ws: Workspace) -
             {"id": "search-and-read", "name": f"Search ({name})", "status": "completed",
              "importance": 0.9}]})
     live = app_state(ws, APP, Platform.ANDROID)
-    assert [(w["walk"], w["live"]) for w in live["walks"]] == [("dark", True), ("plain", False)]
+    assert [(w["walk"], w["live"]) for w in live["walks"]] == [("dark", True), ("light", False)]
     assert (live["following"], live["following_live"]) == ("dark", True)
-    plain = app_state(ws, APP, Platform.ANDROID, "walk:plain")     # while dark goes on
-    assert (plain["following"], plain["following_live"]) == ("plain", False)
-    assert plain["book"]["journeys"][0]["name"] == "Search (plain)"
-    assert plain["run"]["run_id"] == "run-plain"
-    assert plain["moves"]["of"] == "the plain walk"                # its own moves, too
-    token = state_token(ws, APP, Platform.ANDROID, "walk:plain")
+    plain = app_state(ws, APP, Platform.ANDROID, "walk:light")     # while dark goes on
+    assert (plain["following"], plain["following_live"]) == ("light", False)
+    assert plain["book"]["journeys"][0]["name"] == "Search (light)"
+    assert plain["run"]["run_id"] == "run-light"
+    assert plain["moves"]["of"] == "the light walk"                # its own moves, too
+    token = state_token(ws, APP, Platform.ANDROID, "walk:light")
     assert token != state_token(ws, APP, Platform.ANDROID)
     # a name that is not a walk shows the real list, never a folder elsewhere
     assert app_state(ws, APP, Platform.ANDROID, "walk:../..")["following"] == ""
+
+
+def test_only_walks_that_exist_under_todays_names_are_offered(ws: Workspace) -> None:
+    space = ws.app(APP, Platform.ANDROID)
+    for name in ("light", "plain", "language-fr"):           # "plain": an old name
+        walk = space.walk(name)
+        run = walk.run(f"run-{name}")
+        run.root.mkdir(parents=True)
+        write_json(run.meta, {"run_id": f"run-{name}"})
+        write_json(walk.book, {"phase": "explore done", "updated_at": "2026-01-01T00:00:00Z",
+                               "journeys": []})
+    known = {"light": "The ordinary walk.", "language": "In another language."}
+    offered = app_state(ws, APP, Platform.ANDROID, walks_about=known)["walks"]
+    assert sorted(w["walk"] for w in offered) == ["language-fr", "light"]
+    everything = app_state(ws, APP, Platform.ANDROID)["walks"]         # nobody named them
+    assert len(everything) == 3

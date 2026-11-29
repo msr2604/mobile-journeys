@@ -168,7 +168,7 @@ def test_a_move_that_cannot_be_made_again_as_it_was_is_left_to_the_model() -> No
         ActionType.SCROLL, "up", ActionType.BACK)
 
 
-# ---- recipes from a plain walk ------------------------------------------------------------------
+# ---- recipes from a light walk ------------------------------------------------------------------
 def walked(ended: str = "completed") -> Walked:
     return Walked("a", "A", ended=ended, outcome="the article is open", steps=(
         Step("Home", home(), kind="tap", target=0),
@@ -211,7 +211,7 @@ def test_a_walk_in_dark_mode_follows_the_plain_walk_without_asking_the_model(
     device = phone()
     found = pipeline.build(ctx, modules.picks("colours:dark"), llm=walker(seen), device=device)
     assert of(found, "search", "colours:dark")["verdict"] == "passes"
-    assert len(decisions(seen)) == 2                         # the plain walk's two; dark: none
+    assert len(decisions(seen)) == 2                         # the light walk's two; dark: none
     dark = ctx.space.walk("dark").latest_run()
     assert dark is not None
     steps = [s for s in read_steps(dark) if s["journey_id"]]
@@ -228,15 +228,15 @@ def test_a_walk_in_dark_mode_follows_the_plain_walk_without_asking_the_model(
     checked = [r for r in seen if "check another agent's claim" in r.system]
     assert len(checked) == 2                                 # a replayed walk gets its second look
     assert ("night", "", "yes") in device.setting_log        # and the phone really was dark
-    plain = ctx.space.walk("plain").latest_run()
+    plain = ctx.space.walk("light").latest_run()
     assert plain is not None
-    assert not any(s["replayed"] for s in read_steps(plain)) # the plain walk is decided, always
+    assert not any(s["replayed"] for s in read_steps(plain)) # the light walk is decided, always
 
 
 def test_a_walk_by_ear_is_never_replayed(tmp_path: Path) -> None:
     """Finding the way by ear is the point of it."""
     ctx = workspace_with_a_walked_journey(tmp_path)
-    pipeline.build(ctx, modules.picks("keys"), llm=walker([]), device=phone())   # a plain walk
+    pipeline.build(ctx, modules.picks("keys"), llm=walker([]), device=phone())   # a light walk
     seen: list[Request] = []
     pipeline.build(ctx, modules.picks("by-ear"), llm=walker(seen), device=phone())
     assert len(decisions(seen)) == 2
@@ -248,7 +248,7 @@ def test_a_walk_by_ear_is_never_replayed(tmp_path: Path) -> None:
 def test_where_the_model_takes_over_in_another_language_the_strict_guard_holds(
         tmp_path: Path) -> None:
     ctx = workspace_with_a_walked_journey(tmp_path)
-    pipeline.build(ctx, modules.picks("keys"), llm=walker([]), device=phone())   # a plain walk
+    pipeline.build(ctx, modules.picks("keys"), llm=walker([]), device=phone())   # a light walk
     changed = FakePhone([                                    # the home screen has a new banner
         FakeScreen("home", [el(0, "Rechercher", focusable=True, package=WIKI,
                                resource_id=f"{WIKI}:id/search"),
@@ -265,7 +265,7 @@ def test_where_the_model_takes_over_in_another_language_the_strict_guard_holds(
     settings = changed.screens["home"].elements[1].center
     assert f"tap {settings[0]},{settings[1]}" not in changed.inputs   # Settings was never tapped
     assert "settings" not in changed.visited                 # so its screen never showed
-    assert any("only controls that the plain walk already pressed" in r.prompt for r in seen)
+    assert any("only controls that the light walk already pressed" in r.prompt for r in seen)
     assert changed.language == ""                            # the language was put back
 
 
@@ -276,9 +276,9 @@ def test_every_walk_starts_from_the_snapshot_that_is_set(tmp_path: Path) -> None
     pipeline.build(ctx, modules.picks("colours:dark"), llm=walker([]), device=device,
                    snapshot="clean")
     loads = [i for i, what in enumerate(device.inputs) if what == "load clean"]
-    assert len(loads) == 2                                   # the plain walk, and the dark one
+    assert len(loads) == 2                                   # the light walk, and the dark one
     assert device.inputs[loads[0] + 1] != "load clean"
-    for kind in ("plain", "dark"):
+    for kind in ("light", "dark"):
         run = ctx.space.walk(kind).latest_run()
         assert run is not None
         assert json.loads(run.meta.read_text())["snapshot"] == "clean"

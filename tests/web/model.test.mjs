@@ -100,7 +100,7 @@ test("something is running when the command's own record says so, and only then"
 });
 
 test("the step in hand, and roughly how long it still needs", () => {
-  const steps = [{key: "a", label: "Plain walk", status: "done"},
+  const steps = [{key: "a", label: "Light walk", status: "done"},
                  {key: "b", label: "Dark walk", status: "now", done: 10, total: 30, started_at: "2026-01-01T00:00:00Z"},
                  {key: "c", label: "Modules", status: "todo"}];
   const step = stepNow({steps});

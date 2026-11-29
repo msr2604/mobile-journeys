@@ -28,8 +28,11 @@ First public version, created by Mayuresh Raut.
   it (the default) or walked by ear (opt-in); keyboard and switch reach; colour and
   contrast, also in dark mode; the largest text; motion and vanishing messages; plain
   words; and a scorecard against the WCAG 2.2 rules.
+- Every walk names its theme. The ordinary walk is the light walk: the phone is set to
+  light mode (dark for the dark walk), code measures what the app really shows, and the
+  agent switches an app that keeps a theme of its own before a journey starts.
 - Every walk can start from an emulator snapshot (`journey snapshot save NAME`,
-  `JOURNEY_SNAPSHOT`), and a walk made for a module follows the plain walk's moves
+  `JOURNEY_SNAPSHOT`), and a walk made for a module follows the light walk's moves
   instead of asking the model for each one; every replayed move still passes the guard.
 - `journey score APP --fill` asks the answer key's open questions one at a time.
 - iOS is source-count only: journeys are researched and screens counted from source;
@@ -37,5 +40,5 @@ First public version, created by Mayuresh Raut.
 - Localization module: the journey walked with the app in another language
   (`localization:fr`): untranslated words, translations that do not fit, placeholders
   shown raw, formats, mirroring for right-to-left languages. Such a walk may press only
-  controls the plain walk already pressed.
+  controls the light walk already pressed.
 - Your own apps (`apps.toml`) with source from any git repository or folder.

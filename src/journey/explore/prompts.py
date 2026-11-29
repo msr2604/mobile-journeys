@@ -6,7 +6,7 @@ from journey.book import Journey, Shot
 from journey.catalog import App, Platform
 from journey.screen import Element, Observation
 
-VERSION = "explore-8"
+VERSION = "explore-9"
 MAX_ELEMENTS = 90
 MAX_LABEL = 70
 
@@ -92,6 +92,18 @@ SETUP_GOAL = (
     "journey_state \"completed\".")
 
 
+def theme_goal(wanted: str, showing: str) -> str:
+    """What the agent is asked when the app shows the other theme than the walk needs."""
+    return (
+        f"No journey has started yet. The app is showing its {showing} theme, and this walk "
+        f"needs its {wanted} theme. The phone itself is already in {wanted} mode, so the app "
+        "has a theme setting of its own. Open the app's settings (look for Appearance, "
+        "Display or Theme) and set its theme to follow the system or the phone; if there is "
+        f"no such choice, pick the {wanted} one. Change nothing else. Then go back to the "
+        "app's main screen and answer journey_state \"completed\". If the app has no theme "
+        "setting, answer journey_state \"not_available\".")
+
+
 VERIFY_SYSTEM = """\
 You check another agent's claim. It used a mobile app and says it completed a user journey. \
 You get the journey and the last screenshots of its walk, oldest first. You do not get its \
@@ -142,12 +154,14 @@ def turn_parts(app: App, platform: Platform, obs: Observation, journeys: list[Jo
                focus: Journey | None, moves_used: int, moves_max: int,
                history: list[str], notices: list[str],
                removed: list[Journey] | None = None, setup: bool = False,
-               visited: list[str] | None = None, screen: str | None = None) -> tuple[str, str]:
+               visited: list[str] | None = None, screen: str | None = None,
+               goal: str = "") -> tuple[str, str]:
     """One move's prompt in two parts: what rarely changes between moves (the app, the
     journey list), sent first so it is read from the cache, then what changes every move.
     `visited`: the agent's own names for the screens it has been to, most visited first,
     shown while it looks around so it goes somewhere new. `screen`: the screen as text,
-    when the walk perceives it another way than by sight (journey.explore.view)."""
+    when the walk perceives it another way than by sight (journey.explore.view). `goal`:
+    what a getting-ready step is for, when it is not the usual one (first-launch screens)."""
     stable = [f"App: {app.name} on {platform.label}. Signed out.",
               "== All journeys ==\n" + "\n".join(
                   f"- [{j.id}] {j.name} ({j.status.value})" for j in journeys)]
@@ -156,7 +170,7 @@ def turn_parts(app: App, platform: Platform, obs: Observation, journeys: list[Jo
             f"- {j.name}" for j in removed))
     parts: list[str] = []
     if setup:
-        parts.append(f"== Getting ready ==\n{SETUP_GOAL}\nMoves used: {moves_used} of "
+        parts.append(f"== Getting ready ==\n{goal or SETUP_GOAL}\nMoves used: {moves_used} of "
                      f"{moves_max}.")
     elif focus is not None:
         parts.append(_focus_block(focus, moves_used, moves_max))

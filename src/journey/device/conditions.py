@@ -34,6 +34,8 @@ class Condition:
 LARGE_TEXT = Condition("large_text", "largest text (200%)",
                        settings=(("system", "font_scale", "2.0"),))
 DARK = Condition("dark", "dark mode", night="yes")
+# Every walk names its theme: the phone is set to it, not left as it happens to be.
+LIGHT_MODE = Condition("light", "light mode", night="no")
 
 
 LANGUAGE_TAG = re.compile(r"[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*")

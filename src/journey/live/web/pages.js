@@ -64,8 +64,8 @@ export function buildCommand(state, picked, value, journeyId) {
 
 // The picks in three short groups, by what running them takes.
 const GROUPS = [
-  ["Quick: judged from the walk you already have", c => !c.module.opt_in && c.walk === "plain"],
-  ["Needs one more walk on the emulator", c => !c.module.opt_in && c.walk !== "plain"],
+  ["Quick: judged from the walk you already have", c => !c.module.opt_in && c.walk === "light"],
+  ["Needs one more walk on the emulator", c => !c.module.opt_in && c.walk !== "light"],
   ["Only when you ask for it", c => c.module.opt_in],
 ];
 

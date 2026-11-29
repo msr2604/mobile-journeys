@@ -19,7 +19,7 @@ the answer is an empty "304 Not Modified" and the picture is not even rebuilt.
 import json
 import logging
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from functools import lru_cache
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -53,6 +53,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
 
     workspace: Workspace                    # set by `make_handler`
     modules: Sequence[dict[str, Any]] = ()  # the modules there are to pick from
+    walks: Mapping[str, str] = {}           # what each walk is, in a sentence, by its name
 
     def do_GET(self) -> None:
         url = urlsplit(self.path)
@@ -91,7 +92,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._send(HTTPStatus.NOT_MODIFIED, b"", "application/json", tag=tag)
             return
         try:
-            picture = app_state(self.workspace, app, platform, run_id, self.modules)
+            picture = app_state(self.workspace, app, platform, run_id, self.modules,
+                                self.walks)
         except (ValueError, KeyError, TypeError, OSError) as err:
             # a saved file that is damaged or was edited by hand: say which app and why
             where = self.workspace.app(app, platform).root
@@ -139,19 +141,23 @@ class DashboardHandler(BaseHTTPRequestHandler):
         log.debug("dashboard: " + format, *args)
 
 
-def make_handler(ws: Workspace, catalogue: Sequence[dict[str, Any]] = ()
+def make_handler(ws: Workspace, catalogue: Sequence[dict[str, Any]] = (),
+                 walks_about: Mapping[str, str] | None = None
                  ) -> type[BaseHTTPRequestHandler]:
     """The handler class for one workspace (the server makes one object per request).
-    `catalogue`: the modules there are, described for a person choosing."""
+    `catalogue`: the modules there are, described for a person choosing. `walks_about`:
+    what each walk is, in a sentence."""
     class Handler(DashboardHandler):
         workspace = ws
         modules = catalogue
+        walks = walks_about or {}
 
     return Handler
 
 
-def serve(ws: Workspace, port: int = 8787, catalogue: Sequence[dict[str, Any]] = ()) -> None:
-    server = ThreadingHTTPServer(("127.0.0.1", port), make_handler(ws, catalogue))
+def serve(ws: Workspace, port: int = 8787, catalogue: Sequence[dict[str, Any]] = (),
+          walks_about: Mapping[str, str] | None = None) -> None:
+    server = ThreadingHTTPServer(("127.0.0.1", port), make_handler(ws, catalogue, walks_about))
     print(f"journey dashboard: http://127.0.0.1:{port}  (Ctrl-C to stop)", flush=True)
     try:
         server.serve_forever()

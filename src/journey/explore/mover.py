@@ -152,10 +152,23 @@ class Mover:
         self._last_acted = False
         self._fresh_start = True
 
+    @property
+    def last_screen(self) -> bytes:
+        """The screenshot of the move just made (b"" before any)."""
+        return self._last_png
+
+    def screenshot(self) -> bytes:
+        """The screen as it is now, once it has come to rest (b"" if it cannot be read)."""
+        try:
+            return self._look().png
+        except DeviceError:
+            return b""
+
     def move(self, focus_id: str, move: int, moves_max: int, history: list[str],
-             notices: list[str], setup: bool = False) -> Moved:
+             notices: list[str], setup: bool = False, goal: str = "") -> Moved:
         """One move. `focus_id` is the journey being walked ("" when looking around
-        or, with `setup`, when getting the app ready)."""
+        or, with `setup`, when getting the app ready; `goal` then says what for, when it
+        is not first-launch screens)."""
         if self._checks is not None:
             self._checks.raise_if_failed()
         self._quiet.attempt_started()
@@ -174,7 +187,7 @@ class Mover:
             spent = Spent()
             if turn is None:
                 turn, spent = self._decide(obs, focus_id, move, moves_max, history,
-                                           notices, setup)
+                                           notices, setup, goal)
         except (LLMError, DeviceError, ValueError) as err:
             if isinstance(err, PlanLimitError):
                 raise
@@ -270,14 +283,15 @@ class Mover:
 
     def _decide(self, obs: Observation, focus_id: str, move: int, moves_max: int,
                 history: list[str], notices: list[str],
-                setup: bool) -> tuple[Turn, Spent]:
+                setup: bool, goal: str = "") -> tuple[Turn, Spent]:
         focus = self._book.get(focus_id) if focus_id else None
         visited = [name for name, _ in self._visited.most_common(VISITED_SHOWN)]
         described, pictures = self._view.describe(obs)
         stable, prompt = prompts.turn_parts(self._app, self._platform, obs,
                                             self._book.journeys, focus, move, moves_max,
                                             history, notices, self._book.removed,
-                                            setup=setup, visited=visited, screen=described)
+                                            setup=setup, visited=visited, screen=described,
+                                            goal=goal)
         system = prompts.SYSTEM + (f"\n{self._view.rules}" if self._view.rules else "")
         reply = ask_with_retry(self._llm, Request(
             system=system, prefix=stable, prompt=prompt, schema=TURN_SCHEMA,

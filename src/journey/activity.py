@@ -7,8 +7,8 @@ progress from this record and from nothing else, so they never have to guess fro
 effects what is going on.
 
     with running(space, "build", "Modules run") as activity:
-        activity.plan([("walk:plain", "Plain walk"), ("judge", "Modules")])
-        activity.step("walk:plain")
+        activity.plan([("walk:light", "Light walk"), ("judge", "Modules")])
+        activity.step("walk:light")
         ...
         activity.step("judge")
         activity.progress(3, 30, "Save an article")

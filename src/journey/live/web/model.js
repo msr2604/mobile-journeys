@@ -76,6 +76,14 @@ export function showsNow(activity, now) {
   return !isNaN(last) && now - last < NOW_SHOWN_MS;
 }
 
+// What a walk is, in a sentence: by its folder name ("large-text"), any language walk
+// ("language-fr") under "language". "" when nobody said.
+export function walkAbout(state, walk) {
+  const about = (state && state.walks_about) || {};
+  const name = String(walk || "").replace(/^walk:/, "");
+  return about[name] || (/^language[-=]/.test(name) ? about.language : "") || "";
+}
+
 // The list is narrowed when a filter or a search is on: what it finds is then always shown.
 export function narrowed(ui) {
   return ui.filter !== "all" || !!(ui.query || "").trim();

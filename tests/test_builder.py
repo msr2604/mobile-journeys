@@ -18,7 +18,7 @@ from journey.device.conditions import DARK, LARGE_TEXT, Condition, applied, lang
 from journey.errors import ConfigError, DeviceError
 from journey.explore import Recorder, read_probe, read_steps, read_tree
 from journey.llm import Request
-from journey.module import PLAIN, Module, Result, Tools, Walked
+from journey.module import LIGHT, Module, Result, Tools, Walked
 from journey.screen import Observation, screen_from_dict, screen_to_dict
 from journey.workspace import AppSpace, RunSpace, Workspace
 
@@ -110,7 +110,7 @@ def test_only_the_picked_modules_run_for_each_journey_and_are_kept(tmp_path: Pat
     assert of(results, "search", "words")["verdict"] == "passes"
     assert of(results, "search", "colours")["facts"]["screens"] == 2
     reader = of(results, "search", "reader")
-    assert (reader["module"], reader["walk"], reader["run"]) == ("reader", "plain", "run-1")
+    assert (reader["module"], reader["walk"], reader["run"]) == ("reader", "light", "run-1")
     assert builder.read_results(space)["journeys"] == results["journeys"]
     assert "Search and read: Screen reader, replayed: check" in said
     assert "Open the menu: Keyboard and switch: fails" in said
@@ -159,7 +159,7 @@ def test_a_run_from_before_screens_were_saved_says_what_to_do(tmp_path: Path) ->
 
 
 def test_motion_is_judged_from_its_own_watched_walk_only(tmp_path: Path) -> None:
-    """A plain walk's "still changing when the wait ran out" is no evidence: a slow page
+    """A light walk's "still changing when the wait ran out" is no evidence: a slow page
     does that too. Without its own walk the motion module says nothing."""
     space, run = app_with_run(tmp_path)
     steps = read_steps(run)
@@ -168,8 +168,8 @@ def test_motion_is_judged_from_its_own_watched_walk_only(tmp_path: Path) -> None
     found = of(run_modules(space, "motion", model()), "search", "motion")
     assert found["verdict"] == "not checked"
     assert found["findings"] == []
-    with pytest.raises(ConfigError, match="cannot judge a 'plain' walk"):
-        modules.picks("motion:plain")
+    with pytest.raises(ConfigError, match="cannot judge a 'light' walk"):
+        modules.picks("motion:light")
     with pytest.raises(ConfigError, match="cannot judge a 'high-contrast' walk"):
         modules.picks("colours:high-contrast")
 
@@ -226,20 +226,20 @@ def test_the_builder_runs_any_module_it_is_handed(tmp_path: Path) -> None:
         return {}
 
     results = builder.build(space, BOOK, [mine], RULES, Tools(None), walker=walker)
-    assert asked == [("upside-down", ["search", "menu"])]    # the plain walk was already saved
+    assert asked == [("upside-down", ["search", "menu"])]    # the light walk was already saved
     assert handed == [["menu", "search"]]                    # and is handed to the walker
     assert of(results, "search", "mine")["summary"] == "2 steps on the upside-down walk"
     assert of(results, "search", "mine")["run"] == "run-9"
     search = next(w for w in given if w.id == "search")
     assert (search.ended, search.reference is not None) == ("completed", True)
     assert search.reference is not None
-    assert search.reference.walk == PLAIN
+    assert search.reference.walk == LIGHT
     assert next(w for w in given if w.id == "menu").ended == "blocked"
     asked.clear()
     builder.build(space, BOOK, [mine], RULES, Tools(None), walker=walker)
     assert asked == []                                       # a saved walk is used again
     builder.build(space, BOOK, [mine], RULES, Tools(None), walker=walker, rewalk=True)
-    assert [walk for walk, _ in asked] == ["plain", "upside-down"]   # unless asked to rewalk
+    assert [walk for walk, _ in asked] == ["light", "upside-down"]   # unless asked to rewalk
 
 
 def test_two_builds_cannot_run_at_once_for_one_app(tmp_path: Path) -> None:
@@ -446,12 +446,12 @@ def test_the_motion_walk_watches_each_new_kind_of_screen(tmp_path: Path) -> None
 
 
 def test_one_build_makes_each_walk_once_and_shares_it(tmp_path: Path) -> None:
-    """Three modules on the plain walk need one plain walk; it is saved and used again."""
+    """Three modules on the light walk need one light walk; it is saved and used again."""
     ctx = workspace_with_a_walked_journey(tmp_path)
     device = phone()
     pipeline.build(ctx, modules.picks("keys,words,colours"), llm=walker([]), device=device)
     assert device.inputs.count("launch") >= 1
-    assert len(list(ctx.space.walk("plain").runs.iterdir())) == 1
+    assert len(list(ctx.space.walk("light").runs.iterdir())) == 1
     launches = len(device.inputs)
     again = pipeline.build(ctx, modules.picks("keys"), llm=walker([]), device=device)
     assert len(device.inputs) == launches                    # the saved walk: no phone
@@ -471,7 +471,8 @@ def test_a_walk_in_another_language_presses_only_what_the_plain_walk_pressed(
                              device=device)
     found = of(results, "search", "localization:fr")
     assert (found["verdict"], found["facts"]["language"]) == ("passes", "fr")
-    assert device.setting_log == [("language", WIKI, "fr"), ("language", WIKI, "")]
+    languages = [change for change in device.setting_log if change[0] == "language"]
+    assert languages == [("language", WIKI, "fr"), ("language", WIKI, "")]
     told = [r for r in seen if "set to the language" in r.prompt]
     assert told
     assert all('"fr"' in r.prompt for r in told)
@@ -489,7 +490,7 @@ def test_an_app_with_no_ids_is_not_walked_in_another_language(tmp_path: Path) ->
     found = of(results, "search", "localization:fr")
     assert found["verdict"] == "not checked"
     assert "cannot be kept safe" in found["summary"]
-    assert bare.setting_log == []                            # the language was never changed
+    assert not [c for c in bare.setting_log if c[0] == "language"]   # never changed
     assert not ctx.space.walk("language=fr").runs.exists()
 
 
@@ -604,13 +605,13 @@ def scratch_walk(space: AppSpace, kind: str, run_id: str, statuses: dict[str, di
 
 def test_a_plain_walk_that_was_stopped_does_not_replace_a_finished_one(tmp_path: Path) -> None:
     space, _ = app_with_run(tmp_path)
-    scratch_walk(space, "plain", "run-2",
+    scratch_walk(space, "light", "run-2",
                  {"search": {"status": "partial", "stopped_by": "interrupted"}}, ("search",))
-    kept = builder.material(space, PLAIN, BOOK["journeys"][0])
+    kept = builder.material(space, LIGHT, BOOK["journeys"][0])
     assert kept is not None
     assert kept.run == "run-1"                               # the finished ordinary run
-    scratch_walk(space, "plain", "run-3", {"search": {"status": "completed"}}, ("search",))
-    newer = builder.material(space, PLAIN, BOOK["journeys"][0])
+    scratch_walk(space, "light", "run-3", {"search": {"status": "completed"}}, ("search",))
+    newer = builder.material(space, LIGHT, BOOK["journeys"][0])
     assert newer is not None
     assert newer.run == "run-3"                              # a whole newer walk does replace it
 
@@ -637,7 +638,7 @@ def test_a_walk_made_again_that_missed_a_journey_is_not_answered_from_the_old_on
 def test_a_run_that_is_gone_does_not_lend_its_status_to_another(tmp_path: Path) -> None:
     space, _ = app_with_run(tmp_path)
     moved = {**BOOK["journeys"][0], "run_id": "run-that-was-deleted"}
-    assert builder.material(space, PLAIN, moved) is None
+    assert builder.material(space, LIGHT, moved) is None
 
 
 def test_damaged_files_are_not_checked_not_a_crash(tmp_path: Path) -> None:
@@ -716,7 +717,7 @@ def test_a_build_writes_down_its_plan_and_how_far_it_got(tmp_path: Path) -> None
     assert (record["command"], record["title"], record["state"]) == ("build", "Modules run",
                                                                      "done")
     assert [(s["key"], s["label"], s["status"]) for s in record["steps"]] == [
-        ("walk:plain", "Plain walk", "done"), ("walk:dark", "Dark walk", "done"),
+        ("walk:light", "Light walk", "done"), ("walk:dark", "Dark walk", "done"),
         ("judge", "Modules", "done")]
     judge = record["steps"][-1]
     assert (judge["done"], judge["total"]) == (1, 1)         # the one walked journey
@@ -729,3 +730,44 @@ def test_a_build_writes_down_its_plan_and_how_far_it_got(tmp_path: Path) -> None
     failed = json.loads(ctx.space.activity.read_text())
     assert (failed["command"], failed["state"]) == ("explore", "failed")
     assert "not installed" in failed["outcome"]
+
+
+# ---- the theme a walk was made in --------------------------------------------------------------
+def test_every_walk_sets_the_phones_theme_and_puts_it_back(tmp_path: Path) -> None:
+    ctx = workspace_with_a_walked_journey(tmp_path)
+    device = phone()
+    device.night = "yes"                                     # how the phone happens to be
+    pipeline.build(ctx, modules.picks("colours:dark"), llm=walker([]), device=device)
+    nights = [value for kind, _, value in device.setting_log if kind == "night"]
+    assert nights == ["no", "yes",                           # the light walk, and back
+                      "yes", "yes"]                          # the dark walk, and back
+    assert device.night == "yes"
+    for kind, wanted in (("light", "light"), ("dark", "dark")):
+        run = ctx.space.walk(kind).latest_run()
+        assert run is not None
+        # the fake screenshot cannot be measured, so nothing is recorded as seen
+        assert json.loads(run.meta.read_text())["extra"].get("theme", {}).get("wanted",
+                                                                              wanted) == wanted
+
+
+def test_colours_are_not_judged_on_a_walk_the_app_made_in_the_wrong_theme(
+        tmp_path: Path) -> None:
+    space, _ = app_with_run(tmp_path)
+    run = scratch_walk(space, "light", "run-2", {"search": {"status": "completed"}}, ("search",))
+    write_json(run.meta, {"run_id": "run-2", "extra": {
+        "theme": {"wanted": "light", "seen": "dark", "switched": 0}}})
+    found = builder.material(space, LIGHT, BOOK["journeys"][0])
+    assert found is not None
+    assert (found.walked.theme, found.walked.theme_seen, found.walked.wrong_theme) == (
+        "light", "dark", "dark")
+    results = run_modules(space, "colours,keys", model())
+    colours = of(results, "search", "colours")
+    assert colours["verdict"] == "not checked"
+    assert "stayed in its dark theme" in colours["summary"]
+    assert of(results, "search", "keys")["verdict"] != "not checked"     # a theme changes no key
+    # a walk that kept to its theme, or one from before themes were recorded, is judged
+    write_json(run.meta, {"run_id": "run-2", "extra": {
+        "theme": {"wanted": "light", "seen": "light", "switched": 1}}})
+    kept = builder.material(space, LIGHT, BOOK["journeys"][0])
+    assert kept is not None
+    assert kept.walked.wrong_theme == ""

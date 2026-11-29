@@ -2,7 +2,7 @@
 // except the `now` passed in. Everything that came from a model or a web page goes through
 // `esc`, so a journey name can never become markup.
 import { esc, pct, span, localTime, clockTime, webAddress, plural } from "./format.js";
-import { STATUS, STOPPED, FILTERS, counts, visible, grouped, summaryLine, evidence, timing, shotUrl, journeysOf, narrowed, stepNow, stepLeftMs, showsNow } from "./model.js";
+import { STATUS, STOPPED, FILTERS, counts, visible, grouped, summaryLine, evidence, timing, shotUrl, journeysOf, narrowed, stepNow, stepLeftMs, showsNow, walkAbout } from "./model.js";
 
 const FEED_SHOWN = 8;        // changes shown at once; the earlier ones are one click away
 const CHECK_MARK = {found: "quote found", not_found: "quote not on the page",
@@ -275,16 +275,17 @@ export function runOptions(state) {
     hour: "2-digit", minute: "2-digit"}) : "";
   const chosen = yes => (yes ? " selected" : "");
   const name = w => esc(w.walk.replace(/-/g, " "));
+  const hint = w => (walkAbout(state, w.walk) ? ` title="${esc(walkAbout(state, w.walk))}"` : "");
   const walks = state.walks || [], live = walks.filter(w => w.live), past = walks.filter(w => !w.live);
   const group = (label, options) => options.length ? `<optgroup label="${label}">${options.join("")}</optgroup>` : "";
   const whole = runs.map((r, i) =>
     `<option value="${i === 0 && !live.length ? "" : esc(r.run_id)}"${chosen(r.run_id === picked && !state.following)}>` +
     `${i === 0 ? "Latest run" : "Run"} · ${esc(when(r.started_at) || r.run_id)} · ${esc(r.moves)} moves</option>`);
   return group("Now", live.map(w =>
-      `<option value=""${chosen(state.following === w.walk)}>${name(w)} walk, live</option>`)) +
+      `<option value=""${chosen(state.following === w.walk)}${hint(w)}>${name(w)} walk, live</option>`)) +
     group("Whole list", whole) +
     group("Walks for modules", past.map(w =>
-      `<option value="walk:${esc(w.walk)}"${chosen(state.following === w.walk)}>${name(w)}${w.updated_at ? ` · ${esc(when(w.updated_at))}` : ""}</option>`)) ||
+      `<option value="walk:${esc(w.walk)}"${chosen(state.following === w.walk)}${hint(w)}>${name(w)}${w.updated_at ? ` · ${esc(when(w.updated_at))}` : ""}</option>`)) ||
     `<option value="">no runs yet</option>`;
 }
 
@@ -328,7 +329,8 @@ export function nowCard(state, now) {
   const place = step && step.of > 1 ? `step ${step.number} of ${step.of}` : "";
   const steps = (a.steps || []).map(s => {
     const [mark, words] = STEP_MARK[s.status] || STEP_MARK.todo;
-    return `<li class="s-${esc(s.status)}"${s.status === "now" ? ` aria-current="step"` : ""}>` +
+    const about = walkAbout(state, s.key.startsWith("walk:") ? s.key : "");
+    return `<li class="s-${esc(s.status)}"${s.status === "now" ? ` aria-current="step"` : ""}${about ? ` title="${esc(about)}"` : ""}>` +
       `<span class="mark" aria-hidden="true">${mark}</span><span class="sr">${words}: </span>${esc(s.label)}` +
       (stepCount(s) ? ` <small>${stepCount(s)}</small>` : "") + `</li>`;
   }).join("");
@@ -338,10 +340,12 @@ export function nowCard(state, now) {
   const left = stepLeftMs(step, now);
   const line = [step && step.item ? `Now: ${esc(step.item)}` : "",
                 left ? `about ${span(left)} left in this step` : ""].filter(Boolean).join(" · ");
+  const what = step ? walkAbout(state, step.key.startsWith("walk:") ? step.key : "") : "";
   return `<div class="nowhead"><span class="status tone-info"><span aria-hidden="true">▶</span>running</span>` +
     `<b>${esc(a.title)}</b><span class="when">${[place, started].filter(Boolean).join(" · ")}</span></div>` +
     `<ol class="steps">${steps}</ol>${bar}` +
     (line ? `<p class="nowline">${line}</p>` : "") +
+    (what ? `<p class="nowline">${esc(step.label)}: ${esc(what)}</p>` : "") +
     (a.stop_requested ? `<p class="nowline"><b>Stop requested:</b> it ends after its current step.</p>` : "") +
     (a.inferred ? `<p class="nowline">Started by an older version of journey, so only the step in hand is known.</p>` : "");
 }
@@ -352,7 +356,9 @@ export function viewingLine(state) {
   const name = esc(state.following.replace(/-/g, " "));
   const runs = state.runs || [], live = (state.walks || []).some(w => w.live);
   const back = !live ? "" : runs.length ? runs[0].run_id : null;      // null: no whole list to show
+  const about = walkAbout(state, state.following);
   return `Showing the <b>${name} walk</b> for modules${state.following_live ? ", live" : ""}: its own copy of the list. ` +
+    (about ? `${esc(about)} ` : "") +
     (back === null ? "" : `<button type="button" class="link" data-view="${esc(back)}">Show the whole list</button>`);
 }
 

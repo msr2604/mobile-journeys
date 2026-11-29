@@ -2,7 +2,7 @@
 
 It judges the screens of a walk made with the app set to another language
 ("localization:fr", "localization:ar"): is everything translated, does it fit, are dates
-and numbers written the right way? It is given the plain walk of the same journey too, so
+and numbers written the right way? It is given the light walk of the same journey too, so
 it can tell which texts did not change. It also judges one screenshot, told its language.
 """
 
@@ -77,7 +77,7 @@ def _judge(tools: Tools, walked: Walked) -> Result:
         summary += "; and the walk could not be finished this way"
     return Result(verdict_of(findings), summary
                   + (f"; {skipped} could not be reviewed" if skipped else "")
-                  + ("" if reference else "; there was no plain walk to compare with")
+                  + ("" if reference else "; there was no light walk to compare with")
                   + cut_short(walked),
                   tuple(findings), {"language": language, "screens": reviewed}, cost)
 

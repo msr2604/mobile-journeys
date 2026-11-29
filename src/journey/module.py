@@ -34,7 +34,7 @@ PASSES, CHECK, FAILS, UNKNOWN = "passes", "check", "fails", "not checked"
 # How much a finding matters. "blocks" and "serious" fail; "minor" asks for a look;
 # a "hint" is a place to look that nothing is counted against.
 BLOCKS, SERIOUS, MINOR, HINT = "blocks", "serious", "minor", "hint"
-PLAIN = "plain"                  # the ordinary walk: by sight, phone as it is
+LIGHT = "light"                  # the ordinary walk: by sight, phone and app in light mode
 
 
 @dataclass(frozen=True, slots=True)
@@ -104,10 +104,22 @@ class Walked:
     ended: str = ""                              # completed, unverified, blocked, partial...
     outcome: str = ""                            # how the walk ended, in words
     stopped_by: str = ""                         # interrupted, out_of_moves, guard...
-    walk: str = PLAIN                            # the walk this is from: "plain", "dark"...
+    walk: str = LIGHT                            # the walk this is from: "light", "dark"...
     options: Mapping[str, str] = field(default_factory=dict)   # e.g. {"language": "fr"}
-    reference: "Walked | None" = None            # the same journey from the plain walk,
+    reference: "Walked | None" = None            # the same journey from the light walk,
     #                                              when one is saved
+    theme: str = ""                              # the theme the walk was made for: "light",
+    #                                              "dark" ("" when it was not recorded)
+    theme_seen: str = ""                         # the theme the app really showed, measured
+    #                                              from its screens ("" when not known)
+
+    @property
+    def wrong_theme(self) -> str:
+        """The theme the app showed instead of the one asked for ("" when it kept to it,
+        or when that is not known): an app with a theme setting of its own that could not
+        be switched."""
+        differs = self.theme and self.theme_seen and self.theme != self.theme_seen
+        return self.theme_seen if differs else ""
 
     @property
     def finished(self) -> bool:
@@ -145,20 +157,20 @@ def unfinished(walked: Walked) -> Result | None:
 
 GUARD = "guard"                  # a walk stopped by journey's own safety rules
 # Stops that are about what the journey needs, not about how it was walked: they would
-# stop the plain walk just the same.
+# stop the light walk just the same.
 NOT_THE_SETTING = (GUARD, "sign_in", "payment", "publishing", "missing_data", "interrupted",
                    "out_of_moves")
 
 
 def stuck(walked: Walked, kind: str) -> Finding | None:
-    """The finding for a walk under a setting that the app stopped where the plain walk
+    """The finding for a walk under a setting that the app stopped where the light walk
     got through: then the setting itself is what blocked it.
 
-    That can only be said when the plain walk is known and did get through. A walk that
+    That can only be said when the light walk is known and did get through. A walk that
     journey's own guard stopped, or that needs an account or money, is not one: that says
     nothing about the setting (see `cut_short`)."""
     plain = walked.reference
-    if (walked.walk == PLAIN or walked.ended in ("completed", "unverified")
+    if (walked.walk == LIGHT or walked.ended in ("completed", "unverified")
             or walked.stopped_by in NOT_THE_SETTING
             or plain is None or plain.ended not in ("completed", "unverified")):
         return None
@@ -170,7 +182,7 @@ def stuck(walked: Walked, kind: str) -> Finding | None:
 def cut_short(walked: Walked) -> str:
     """Words to add to a summary when a walk under a setting ended before the journey did,
     so the screens after that point were never judged ("" when it got to the end)."""
-    if walked.walk == PLAIN or walked.ended in ("completed", "unverified"):
+    if walked.walk == LIGHT or walked.ended in ("completed", "unverified"):
         return ""
     why = ("journey's safety guard stopped it" if walked.stopped_by == GUARD
            else f"it stopped: {walked.stopped_by.replace('_', ' ')}" if walked.stopped_by
@@ -212,11 +224,11 @@ class Module:
     who: str                                     # who it helps
     judge: Callable[[Tools, Walked], Result] | None = None      # a walked journey
     judge_shot: Callable[[Tools, Shot], Result] | None = None   # one screenshot
-    walk: str = PLAIN                            # the walk whose material it judges by default
-    walks: tuple[str, ...] = (PLAIN,)            # the walks it can judge: "colours:dark".
+    walk: str = LIGHT                            # the walk whose material it judges by default
+    walks: tuple[str, ...] = (LIGHT,)            # the walks it can judge: "colours:dark".
     #                                              A name ending in "=" takes a value:
     #                                              "language=" for "localization:fr"
-    reference: bool = False                      # it needs the plain walk of the same journey
+    reference: bool = False                      # it needs the light walk of the same journey
     #                                              too: one is made if there is none
     uses_model: bool = True
     opt_in: bool = False                         # runs only when named: never by default,

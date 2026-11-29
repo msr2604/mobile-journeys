@@ -33,16 +33,16 @@ sequenceDiagram
     participant P as Phone
     participant G as Guard
     B->>P: set only this app's language (never the phone's)
-    loop each move of the plain walk
+    loop each move of the light walk
         B->>G: the same control, found without its words
-        G-->>B: allowed only if the plain walk pressed it
+        G-->>B: allowed only if the light walk pressed it
         B->>P: press it, save the screenshot
     end
     B->>P: put the app's language back
 ```
 
 The guard reads words, and in another language it cannot. So such a walk may press only
-what the plain walk already pressed ([Safety](../../../docs/SAFETY.md)).
+what the light walk already pressed ([Safety](../../../docs/SAFETY.md)).
 
 ## Inside
 

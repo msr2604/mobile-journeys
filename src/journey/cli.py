@@ -20,7 +20,7 @@ from journey.lessons import Decision, LessonBook
 from journey.live import app_state
 from journey.live.server import serve
 from journey.live.terminal import render, watch
-from journey.module import PLAIN, Result, Shot, Tools
+from journey.module import LIGHT, Result, Shot, Tools
 from journey.workspace import Workspace
 
 
@@ -182,7 +182,7 @@ def _doctor(settings: Settings, workspace: Workspace, args: argparse.Namespace) 
 
 
 def _serve(settings: Settings, workspace: Workspace, args: argparse.Namespace) -> int:
-    serve(workspace, args.port, modules.catalogue())
+    serve(workspace, args.port, modules.catalogue(), pipeline.WALKS_ABOUT)
     return 0
 
 
@@ -281,7 +281,10 @@ def _modules(settings: Settings, workspace: Workspace, args: argparse.Namespace)
               + (f" (also {', '.join(f'{m.key}:{w}' for w in takes)})" if takes else "")
               + ("" if m.uses_model else "; judged in code, no model")
               + ("; opt-in: runs only when named" if m.opt_in else
-                 "; runs by default" if m.walk == PLAIN else "; part of `all`"))
+                 "; runs by default" if m.walk == LIGHT else "; part of `all`"))
+    print("\nThe walks a module can judge:")
+    for walk, about in pipeline.WALKS_ABOUT.items():
+        print(f"  {walk + ('=CODE' if walk == 'language' else ''):16} {about}")
     print("\nRun the default ones:           journey build APP"
           "\nRun some on an app's journeys:  journey build APP --with reader,colours:dark"
           "\nRun one on one screenshot:      journey use colours --png shot.png")

@@ -1,8 +1,13 @@
-"""Making a screenshot smaller. One function, used wherever a full-size picture is more
-than the reader needs: the model's copy of each screen, and the dashboard's thumbnails.
+"""Two small things done to a screenshot.
 
-It uses Pillow when it is installed and macOS's built-in `sips` otherwise. With neither it
-returns None and the caller keeps the original: slower or heavier, never wrong.
+`shrink_to_jpeg` makes it smaller, wherever a full-size picture is more than the reader
+needs: the model's copy of each screen, and the dashboard's thumbnails. It uses Pillow when
+it is installed and macOS's built-in `sips` otherwise. With neither it returns None and the
+caller keeps the original: slower or heavier, never wrong.
+
+`brightness` and `theme_of` say whether a screen is light or dark, measured from its
+pixels: how a walk knows which theme the app is really showing. They need Pillow; without
+it the answer is "cannot say", never a guess.
 """
 
 import importlib
@@ -63,3 +68,32 @@ def _with_sips(png: bytes, max_side: int) -> bytes | None:
         if done.returncode != 0 or not target.is_file():
             return None
         return target.read_bytes()
+
+
+# ---- light or dark -----------------------------------------------------------------------------
+LIGHT, DARK = "light", "dark"
+DARK_BELOW, LIGHT_ABOVE = 0.3, 0.6       # the middle is "cannot say": a photo, a colour
+
+
+def brightness(png: bytes) -> float | None:
+    """How bright most of the screenshot is, 0 (black) to 1 (white): the middle value of
+    all its pixels, which is the background and not the text on it. None when it cannot
+    be measured here."""
+    if not _has_pillow():
+        return None
+    try:
+        image = importlib.import_module("PIL.Image").open(io.BytesIO(png))
+        grey = image.convert("L").resize((48, 96))
+        values = sorted(grey.tobytes())
+    except Exception as err:
+        log.debug("could not measure a screenshot: %s", err)
+        return None
+    return values[len(values) // 2] / 255 if values else None
+
+
+def theme_of(png: bytes) -> str:
+    """ "light" or "dark" for a screen that is plainly one of them, else "". """
+    value = brightness(png)
+    if value is None:
+        return ""
+    return DARK if value < DARK_BELOW else LIGHT if value > LIGHT_ABOVE else ""

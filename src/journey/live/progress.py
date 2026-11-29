@@ -7,7 +7,7 @@ research from the real one. The result is one picture the dashboard and the term
 as it is:
 
     {"title": "Modules run", "state": "running", "started_at": ..., "walk": "dark",
-     "steps": [{"key": "walk:plain", "label": "Plain walk", "status": "done", "done": 30,
+     "steps": [{"key": "walk:light", "label": "Light walk", "status": "done", "done": 30,
                 "total": 30, ...},
                {"key": "walk:dark", "label": "Dark walk", "status": "now", "done": 12,
                 "total": 30, "item": "Save an article", ...},
@@ -191,6 +191,9 @@ def _inferred(space: AppSpace, now: datetime) -> dict[str, Any] | None:
                 "total": walk["total"], "item": walk["journey"]}
         return _guess("build", "Modules run", step, walk["updated_at"], walk["walk"],
                       space)
+    judging = _judging(space, now)
+    if judging is not None:
+        return judging
     book = _read(space.book)
     phase = book.get("phase")
     if phase not in ("explore", "research") or not _lately(book, now):
@@ -205,6 +208,31 @@ def _inferred(space: AppSpace, now: datetime) -> dict[str, Any] | None:
             "item": str(book.get("phase_detail", ""))}
     title = "Walk of the app" if phase == "explore" else "Research"
     return _guess(str(phase), title, step, str(book.get("updated_at", "")), "", space)
+
+
+def _judging(space: AppSpace, now: datetime) -> dict[str, Any] | None:
+    """Guessed from the results file: a build whose walks are over saves it after every
+    journey it judges. Going on when it changed lately; the journeys judged are those with
+    a result newer than the last walk, out of as many as that walk had."""
+    results = _read(space.results)
+    if not _lately({"updated_at": results.get("at", "")}, now):
+        return None
+    entries = [e for e in results.get("journeys", {}).values() if isinstance(e, dict)]
+    # the walks these results were judged on: another walk made meanwhile is not this build's
+    judged_on = {space.walk(str(r.get("walk", ""))).root.name for e in entries
+                 for r in e.get("results", {}).values() if isinstance(r, dict) and r.get("walk")}
+    walks = [_read(book) for book in walk_books(space) if book.parent.name in judged_on]
+    last = max(walks, key=lambda book: str(book.get("updated_at", "")), default=None)
+    if last is None:
+        return None
+    since = str(last.get("updated_at", ""))
+    judged = sum(1 for entry in entries
+                 if any(str(r.get("at", "")) > since
+                        for r in entry.get("results", {}).values() if isinstance(r, dict)))
+    total = len([j for j in last.get("journeys", []) if isinstance(j, dict)])
+    step = {"key": "judge", "label": "Modules", "status": NOW, "started_at": since,
+            "ended_at": "", "done": min(judged, total), "total": total, "item": ""}
+    return _guess("build", "Modules run", step, str(results.get("at", "")), "", space)
 
 
 def _guess(command: str, title: str, step: dict[str, Any], changed: str, walk: str,

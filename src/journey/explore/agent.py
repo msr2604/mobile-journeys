@@ -40,18 +40,22 @@ from journey.book.book import Clock, utc_now
 from journey.catalog import App, Platform
 from journey.device.port import Device
 from journey.errors import PlanLimitError
+from journey.explore import prompts
 from journey.explore.mover import ACTOR, SETTLE_SECONDS, Mover
 from journey.explore.recorder import Recorder, RunRecord
 from journey.explore.replay import Replayer
 from journey.explore.turn import JourneyState
 from journey.explore.verifier import Verifier
 from journey.explore.view import Probe, ScreenView
+from journey.imaging import theme_of
 from journey.llm import LLM
 from journey.safety import Guard
 from journey.stopping import QuietWindow
 
 MAX_FAILURES = 3                 # model or phone failures in a row before the run stops
 SETUP_MOVES = 12                 # moves it may spend getting past first-launch screens
+THEME_MOVES = 10                 # moves it may spend switching the app's own theme
+THEME_JUDGED_BY = 3              # the last screens of a journey that say which theme it is
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,7 +74,12 @@ class Explorer:
                  settle_seconds: float = SETTLE_SECONDS,
                  background_checks: bool = True, view: ScreenView | None = None,
                  probes: tuple[Probe, ...] = (), fixed_list: bool = False,
-                 replayer: Replayer | None = None) -> None:
+                 replayer: Replayer | None = None, theme: str = "",
+                 theme_seen: Callable[[bytes], str] = theme_of) -> None:
+        """`theme`: "light" or "dark" when the walk is to be made in that theme ("" when it
+        does not matter). The phone is set by whoever starts the walk; an app that keeps a
+        theme of its own is seen here, from the screenshot (`theme_seen`), and the agent
+        switches it before a journey starts."""
         self._book = book
         self._recorder = recorder
         self._quiet = quiet
@@ -80,6 +89,12 @@ class Explorer:
         self._setup_moves = setup_moves
         self._should_stop = should_stop
         self._clock = clock
+        self._theme = theme
+        self._theme_seen = theme_seen
+        self._theme_readings: list[str] = []     # the theme of each screen of this journey
+        self._theme_asked = False        # the agent was asked to switch; not confirmed yet
+        self._theme_stuck = False        # the app keeps the other theme: do not ask again
+        self._start_misleads = False     # its start screen looks the same in every theme
         self._mover = Mover(llm=llm, device=device, guard=guard, book=book, recorder=recorder,
                             quiet=quiet, app=app, platform=platform, record=record,
                             clock=clock, sleep=sleep, verifier=verifier,
@@ -100,6 +115,7 @@ class Explorer:
                 stopped = self._walk(journey) if journey else self._look_around()
         except PlanLimitError as err:
             stopped = f"paused: {err}"
+        self._keep_theme(last=True)          # what the last journey's screens showed
         try:
             self._mover.finish()             # the second looks still running
         except PlanLimitError as err:        # the last one hit the plan's limit
@@ -128,7 +144,71 @@ class Explorer:
             result = self._mover.move("", move, self._setup_moves, history, notices, setup=True)
             if result.state is not JourneyState.WORKING:
                 break                        # the main screen is showing (or cannot be reached)
+        return self._keep_theme()
+
+    def _keep_theme(self, last: bool = False) -> str:
+        """See that the app shows the theme this walk is made in. The phone is already set;
+        an app with a theme setting of its own may still show the other one (and a journey
+        that changes the theme leaves it so for the journeys after it). Then the agent
+        switches it, as a step of its own that is in no journey's strip.
+
+        What the app shows is judged from the last screens of the journey just walked. The
+        start screen alone is only a first hint: some apps open on a screen that is dark in
+        every theme. So after the agent was asked, the next journey's screens say whether
+        it took; an app that still shows the other theme is not asked again.
+
+        `last`: the walk is over; only what was seen is written down. Returns why the whole
+        run must stop, or ""."""
+        if not self._theme:
+            return ""
+        note = self._record.extra.setdefault(
+            "theme", {"wanted": self._theme, "seen": "", "switched": 0})
+        recent, self._theme_readings = self._theme_readings[-THEME_JUDGED_BY:], []
+        sure = len(recent) == THEME_JUDGED_BY
+        if sure:
+            seen = max(sorted(set(recent)), key=recent.count)
+        elif last or self._theme_stuck or self._start_misleads:
+            return ""
+        else:
+            seen = self._theme_seen(self._mover.screenshot())
+        if seen:
+            note["seen"] = seen
+        if seen in ("", self._theme):
+            if seen and self._theme_asked:           # asked, and now it shows: it took
+                note["switched"] += 1
+                self._theme_asked = False
+                if sure and not last and self._theme_seen(self._mover.screenshot()) not in (
+                        "", self._theme):
+                    self._start_misleads = True      # this app's start screen says nothing
+            return ""
+        if self._theme_asked:
+            if sure:                                 # asked, walked, and still the other one
+                self._theme_stuck, self._theme_asked = True, False
+            return ""                                # else: the journey ahead will tell
+        if last or self._theme_stuck:
+            return ""
+        self._book.set_phase("explore", f"setting the app to its {self._theme} theme", ACTOR)
+        goal = prompts.theme_goal(self._theme, seen)
+        history: list[str] = []
+        notices: list[str] = []
+        for move in range(THEME_MOVES):
+            halt = self._halt_reason()
+            if halt:
+                return halt
+            result = self._mover.move("", move, THEME_MOVES, history, notices, setup=True,
+                                      goal=goal)
+            if result.state is not JourneyState.WORKING:
+                break
+        self._mover.restart_app(notices)
+        self._theme_asked = True
         return ""
+
+    def _see_theme(self) -> None:
+        """Note which theme the screen of the move just made was in."""
+        if self._theme:
+            seen = self._theme_seen(self._mover.last_screen)
+            if seen:
+                self._theme_readings.append(seen)
 
     def _walk(self, journey: Journey) -> str:
         """Walk one journey to its end. Returns why the whole run must stop, or ""."""
@@ -139,6 +219,10 @@ class Explorer:
         notices: list[str] = []
         self._mover.start_walk(journey.id)
         self._mover.restart_app(notices)
+        halt = self._keep_theme()            # the journey before may have changed it
+        if halt:
+            self._book.set_status(journey.id, Status.PROPOSED, "", ACTOR, run_id)
+            return halt
         for move in range(self._max_moves):
             halt = self._halt_reason()
             if halt:
@@ -150,6 +234,7 @@ class Explorer:
             except PlanLimitError:
                 self._book.set_status(journey.id, Status.PROPOSED, "", ACTOR, run_id)
                 raise                    # not walked: it stays in the queue for the next run
+            self._see_theme()
             if result.state is not JourneyState.WORKING:
                 return ""
         self._book.set_status(journey.id, Status.PARTIAL,

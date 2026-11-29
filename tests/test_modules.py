@@ -16,9 +16,9 @@ from journey.module import (
     CHECK,
     FAILS,
     HINT,
+    LIGHT,
     MINOR,
     PASSES,
-    PLAIN,
     SERIOUS,
     UNKNOWN,
     Finding,
@@ -84,12 +84,12 @@ def test_a_walk_that_never_got_to_an_end_says_nothing_about_the_app() -> None:
     assert early is not None
     assert early.verdict == UNKNOWN
     assert unfinished(walked("blocked")) is None
-    never = unfinished(walked("proposed", walk=PLAIN))       # the plain walk too: never walked
+    never = unfinished(walked("proposed", walk=LIGHT))       # the light walk too: never walked
     assert never is not None
     assert never.verdict == UNKNOWN
-    assert unfinished(walked("blocked", walk=PLAIN)) is None     # the app stopped it: judged
+    assert unfinished(walked("blocked", walk=LIGHT)) is None     # the app stopped it: judged
 
-    # a setting is to blame only where the plain walk of the same journey got through
+    # a setting is to blame only where the light walk of the same journey got through
     def under(ended: str, stopped_by: str = "other", plain: str = "completed") -> Walked:
         return Walked("a", "A", ended=ended, stopped_by=stopped_by, walk="dark",
                       reference=Walked("a", "A", ended=plain) if plain else None)
@@ -102,7 +102,7 @@ def test_a_walk_that_never_got_to_an_end_says_nothing_about_the_app() -> None:
     assert stuck(under("blocked", plain=""), "x") is None           # nothing to compare with
     for reason in ("guard", "sign_in", "payment", "publishing", "missing_data"):
         assert stuck(under("blocked", reason), "x") is None, reason  # not about the setting
-    assert stuck(walked("blocked", walk=PLAIN), "x") is None     # the plain walk blocked: not ours
+    assert stuck(walked("blocked", walk=LIGHT), "x") is None     # the light walk blocked: not ours
 
 
 def test_each_kind_of_screen_of_a_walk_is_handed_over_once() -> None:
@@ -129,7 +129,7 @@ def test_every_module_follows_the_contract() -> None:
         assert info["key"] == m.key
         assert isinstance(info["rules"], list)
         if m.view is not None or m.probe is not None:        # equipment is for its own walk
-            assert m.walk != PLAIN, m.key
+            assert m.walk != LIGHT, m.key
 
 
 def test_every_module_answers_in_the_same_shape_on_the_same_input() -> None:
@@ -163,9 +163,9 @@ def test_a_pick_names_a_module_and_the_walk_it_judges() -> None:
         p = modules.pick(text)
         return p.key, p.walk, p.options
 
-    assert named("colours") == ("colours", "plain", {})
+    assert named("colours") == ("colours", "light", {})
     assert named("colours:dark") == ("colours:dark", "dark", {})
-    assert named("colours:plain") == ("colours", "plain", {})            # its usual walk
+    assert named("colours:light") == ("colours", "light", {})            # its usual walk
     assert named("motion") == ("motion", "motion", {})
     assert named("localization:pt-BR") == ("localization:pt-BR", "language=pt-BR",
                                            {"language": "pt-BR"})
@@ -256,7 +256,7 @@ def test_the_localization_module_judges_a_walk_in_a_language_or_one_shot() -> No
     assert result.verdict == FAILS
     assert [(f.kind, f.severity, f.where) for f in result.findings] == [
         ("untranslated", SERIOUS, "Home")]
-    assert "- Settings" in seen[0].prompt                    # the plain walk's words were used
+    assert "- Settings" in seen[0].prompt                    # the light walk's words were used
     assert result.facts == {"language": "fr", "screens": 1}
     no_language = module.judge(Tools(quiet()), Walked("a", "A", ended="completed"))
     assert no_language.verdict == UNKNOWN
@@ -301,16 +301,16 @@ def test_in_another_language_only_controls_the_plain_walk_pressed_are_pressed() 
     def tap(g: Guard, index: int) -> bool:
         return g.check_tap(obs, *obs.elements[index].center).ok
 
-    assert tap(guard, 0)                                     # the plain walk pressed it
+    assert tap(guard, 0)                                     # the light walk pressed it
     assert tap(ordinary, 1)                                  # the ordinary guard cannot read it
     assert not tap(guard, 1)                                 # so the strict one refuses it
     assert not tap(guard, 2)                                 # no id: cannot be matched
     assert not tap(guard, 3)                                 # every dialog's yes shares this id
     refused = guard.check_tap(obs, *obs.elements[1].center)
-    assert "only controls that the plain walk already pressed" in refused.reason
+    assert "only controls that the light walk already pressed" in refused.reason
     assert guard.check_type(obs.elements[5], "moon", False).ok
     assert tap(guard, 5)                                     # typing starts with a tap on it
-    # a field the plain walk only tapped is not typed into; a control it only tapped is
+    # a field the light walk only tapped is not typed into; a control it only tapped is
     # not long-pressed
     assert tap(guard, 4)
     assert not guard.check_type(obs.elements[4], "moon", False).ok
@@ -467,7 +467,7 @@ def test_screens_without_ids_are_not_all_the_same_kind() -> None:
 
 
 def test_a_stopped_walk_is_not_judged_by_any_module() -> None:
-    """Stopped by a person or out of moves: "not checked", also for the plain walk."""
+    """Stopped by a person or out of moves: "not checked", also for the light walk."""
     home = screen(el(0, "Search", focusable=True, resource_id="a:id/search",
                      bounds=(40, 200, 1040, 400)))
     stopped = Walked("a", "A", ended="partial", stopped_by="interrupted", outcome="stopped",

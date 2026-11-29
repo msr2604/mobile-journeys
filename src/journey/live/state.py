@@ -20,7 +20,7 @@ lists them for the run picker.
 
 import hashlib
 import json
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -52,10 +52,12 @@ def list_apps(ws: Workspace) -> list[dict[str, Any]]:
 
 
 def app_state(ws: Workspace, app: App, platform: Platform, run_id: str = "",
-              modules: Sequence[dict[str, Any]] = ()) -> dict[str, Any]:
+              modules: Sequence[dict[str, Any]] = (),
+              walks_about: Mapping[str, str] | None = None) -> dict[str, Any]:
     """The picture for one run: `run_id`, or the latest run when it is empty or unknown.
     `modules`: the modules there are to pick from, as whoever starts the view describes
-    them; this part shows them and knows none of them."""
+    them; this part shows them and knows none of them. `walks_about`: what each walk is,
+    in a sentence, by its name ("language" stands for every language walk)."""
     space = ws.app(app, platform)
     activity = progress(space)
     walk = activity["walk"] if activity else ""      # the walk made for modules going on
@@ -95,7 +97,8 @@ def app_state(ws: Workspace, app: App, platform: Platform, run_id: str = "",
         "activity": activity,
         "following": following.root.name if following else "",
         "following_live": bool(following and following.root.name == walk),
-        "walks": _walks(space, walk),
+        "walks": _walks(space, walk, walks_about),
+        "walks_about": dict(walks_about or {}),
         # the moves of what is shown: the walk picked or followed, else the run
         "moves": _moves(run_space, steps, book,
                         f"the {following.root.name} walk" if following else "this run"),
@@ -118,13 +121,18 @@ def _followed(space: AppSpace, walk: str, run_id: str) -> AppSpace | None:
     return scratch if scratch.latest_run() is not None else None
 
 
-def _walks(space: AppSpace, walk: str) -> list[dict[str, Any]]:
+def _walks(space: AppSpace, walk: str,
+           known: Mapping[str, str] | None = None) -> list[dict[str, Any]]:
     """Every walk made for modules that has a run, newest first: its name, whether it is
-    going on, and when it last changed."""
+    going on, and when it last changed. When the walks there are were named (`known`),
+    only those: a folder left by a walk that no longer exists under that name is not
+    offered."""
     out = []
     for book_file in walk_books(space):
         scratch = AppSpace(book_file.parent)
-        if scratch.latest_run() is None:
+        name = book_file.parent.name
+        named = not known or name in known or name.split("-")[0] in known
+        if scratch.latest_run() is None or not (named or name == walk):
             continue
         out.append({"walk": book_file.parent.name, "live": walk == book_file.parent.name,
                     "updated_at": str(_read_json(book_file).get("updated_at", ""))})

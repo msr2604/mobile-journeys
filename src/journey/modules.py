@@ -6,7 +6,7 @@ write its package and add it to `ALL`.
 
 A pick is a module, optionally with the walk it should judge after a colon:
 
-    colours              the colour check on the plain walk
+    colours              the colour check on the light walk
     colours:dark         the same check on a walk made in dark mode
     localization:fr      the localization check on a walk made with the app in French
 
@@ -22,7 +22,7 @@ from journey.errors import ConfigError
 from journey.keys import KEYS
 from journey.layout import LAYOUT
 from journey.localization import LOCALIZATION
-from journey.module import PLAIN, Module
+from journey.module import LIGHT, Module
 from journey.motion import MOTION
 from journey.screenreader import BY_EAR, READER
 from journey.words import WORDS
@@ -37,7 +37,7 @@ class Pick:
     """One module, and the walk whose material it is to judge."""
 
     module: Module
-    walk: str                    # "plain", "dark", "language=fr"
+    walk: str                    # "light", "dark", "language=fr"
 
     @property
     def key(self) -> str:
@@ -90,12 +90,12 @@ def pick(text: str) -> Pick:
 def picks(text: str = "") -> list[Pick]:
     """Picks from a comma-separated list, each once, in the order given.
 
-    Nothing named: the modules that judge the plain walk, so no extra walk is made.
+    Nothing named: the modules that judge the light walk, so no extra walk is made.
     "all": those, and every module that needs a walk of its own, on every walk it can
     judge. A module marked opt-in (the walk by ear, localization) runs only when named."""
     names = [n for n in (part.strip() for part in text.split(",")) if n]
     if not names:
-        return [Pick(m, m.walk) for m in ALL if not m.opt_in and m.walk == PLAIN]
+        return [Pick(m, m.walk) for m in ALL if not m.opt_in and m.walk == LIGHT]
     chosen: dict[str, Pick] = {}
     for name in names:                           # "all" may stand beside others: all,by-ear
         for p in (_everything() if name == "all" else [pick(name)]):

@@ -33,7 +33,7 @@ from journey.explore.turn import Action, ActionType, JourneyState, Turn
 from journey.safety.known import identity, receiver
 from journey.screen import Element, Observation, kind_of
 
-REPLAYED = "replayed from the plain walk"
+REPLAYED = "replayed from the light walk"
 PRESSES = (ActionType.TAP, ActionType.LONG_PRESS, ActionType.TYPE)
 REPLAYABLE = (*PRESSES, ActionType.SCROLL, ActionType.BACK)
 

@@ -120,7 +120,7 @@ def _judge_by_ear(tools: Tools, walked: Walked) -> Result:
                              f"not confirm it: {walked.outcome}"[:300], (), moves)
     halted = stuck(walked, "blind_stuck")
     if halted is None:                           # stopped, but not by having no picture
-        why = walked.stopped_by.replace("_", " ") or "there is no plain walk to compare with"
+        why = walked.stopped_by.replace("_", " ") or "there is no light walk to compare with"
         return not_checked(f"the walk by ear ended early ({why}): that says nothing about "
                            "doing it by ear")
     return Result(FAILS, f"by ear the walk got stuck: {walked.outcome}"[:300], (halted,), moves)

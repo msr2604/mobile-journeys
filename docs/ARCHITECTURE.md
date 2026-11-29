@@ -302,11 +302,11 @@ cannot touch the phone.
 
 **Walks for modules** run on a scratch copy of the journey list under `walks/<walk>/`,
 start from the emulator snapshot that is set, and put back every phone setting they
-change. A walk that sees a journey another way **replays** the plain walk's moves
+change. A walk that sees a journey another way **replays** the light walk's moves
 (`explore/replay.py`): a move is replayed only on the same kind of screen, on a control
 found again without its words; elsewhere the model decides. A replayed move goes through
 the guard like any other, and the walk still gets its second look. A walk in another
-language may press only what the plain walk pressed ([Safety](SAFETY.md)).
+language may press only what the light walk pressed ([Safety](SAFETY.md)).
 
 The rule everywhere: **code measures and compares, the model only perceives.** The model
 picks an item by ear or reports what it sees and how serious it is; code compares, measures

@@ -3,10 +3,10 @@
 Every module judges the same kind of input (journey.module): one journey as it was
 walked. The builder's whole job is to put that input together and hand it over:
 
-1. Work out which walks the picked modules need. Most judge the plain walk; some need a
+1. Work out which walks the picked modules need. Most judge the light walk; some need a
    walk of their own (by ear, with the largest text, in dark mode, in another language).
-   Such a walk is made after the plain walk of the same journey, and is handed it: it may
-   follow the plain walk's moves instead of deciding them again.
+   Such a walk is made after the light walk of the same journey, and is handed it: it may
+   follow the light walk's moves instead of deciding them again.
 2. Find each walk's saved material. A walk saves, for every move, the screenshot, the
    screen's elements and the control that was used, so a walk is made once and judged as
    often as wanted. A walk that is missing is made by the `Walker` the builder is given
@@ -41,7 +41,7 @@ from journey.errors import ConfigError
 from journey.explore import read_probe, read_steps, read_tree
 from journey.module import (
     HINT,
-    PLAIN,
+    LIGHT,
     UNKNOWN,
     Module,
     Result,
@@ -77,7 +77,7 @@ class Picked(Protocol):
 
 
 # Makes the walk named by the first argument for the journeys named by the second, and
-# saves it under the app's `walks/<walk>/`. The third argument is the plain walk of each of
+# saves it under the app's `walks/<walk>/`. The third argument is the light walk of each of
 # those journeys, where one is saved: a later walk may follow its moves instead of deciding
 # them again, and a walk in another language may press only what it pressed. Returns, for
 # each journey it did not walk, why.
@@ -155,15 +155,15 @@ def _save(space: AppSpace, results: dict[str, Any], rules: Rules) -> None:
 # ---- a walk's saved material, as a module's input ------------------------------------------
 def material(space: AppSpace, walk: str, journey: dict[str, Any]) -> Material | None:
     """The newest saved walk of `journey` of the kind `walk`, or None when there is none.
-    The plain walk is the ordinary run that walked the journey, or a newer plain walk made
+    The light walk is the ordinary run that walked the journey, or a newer light walk made
     for the modules; every other kind lives under `walks/<walk>/`."""
     found = _from_scratch(space.walk(walk), walk, journey)
-    if walk != PLAIN:
+    if walk != LIGHT:
         return found
     ordinary = _from_run(space, walk, journey)
     if ordinary is None:
         return found
-    # a newer plain walk made for the modules replaces the ordinary run's only when it is a
+    # a newer light walk made for the modules replaces the ordinary run's only when it is a
     # whole walk: one that was stopped halfway must not stand in for a finished one
     if found is not None and found.run > ordinary.run and found.usable \
             and found.walked.finished:
@@ -228,12 +228,14 @@ def _material(run: RunSpace, walk: str, journey: dict[str, Any], ended: dict[str
             text=_typed(s), submit=_submitted(s), direction=_direction(s),
             replayed=bool(s.get("replayed")),
             probed=probed.get(kind_of(screen.elements), {}) if screen is not None else {}))
+    theme = (_read(run.meta).get("extra") or {}).get("theme") or {}
     walked = Walked(
         id=journey["id"], name=journey.get("name", journey["id"]),
         goal=journey.get("goal", ""), done_when=journey.get("done_when", ""),
         steps=tuple(out), ended=ended.get("status", ""),
         outcome=ended.get("check") or ended.get("outcome", ""),
-        stopped_by=ended.get("stopped_by", ""), walk=walk)
+        stopped_by=ended.get("stopped_by", ""), walk=walk,
+        theme=str(theme.get("wanted", "")), theme_seen=str(theme.get("seen", "")))
     return Material(walked, run.root.name, any(step.screen is not None for step in out))
 
 
@@ -324,21 +326,21 @@ def _build(space: AppSpace, journeys: list[dict[str, Any]], picked: Sequence[Pic
                len(journeys))
     have: dict[tuple[str, str], Material | None] = {}
     why_not: dict[tuple[str, str], str] = {}
-    for walk in walks:                           # the plain walk first: others build on it
+    for walk in walks:                           # the light walk first: others build on it
         missing = [j for j in journeys
                    if rewalk or not _usable(material(space, walk, j))]
         before = {j["id"]: found.run for j in missing
                   if (found := material(space, walk, j)) is not None}
         if missing and walker is not None:
-            if walk != PLAIN:
-                # a walk that sees a journey another way follows its plain walk, so that
+            if walk != LIGHT:
+                # a walk that sees a journey another way follows its light walk, so that
                 # one is made first where there is none yet
-                first = [j for j in missing if not _usable(material(space, PLAIN, j))]
+                first = [j for j in missing if not _usable(material(space, LIGHT, j))]
                 if first:
-                    say(f"walking {len(first)} journeys: {PLAIN}")
-                    walker(PLAIN, [j["id"] for j in first], {})
+                    say(f"walking {len(first)} journeys: {LIGHT}")
+                    walker(LIGHT, [j["id"] for j in first], {})
             plain = {j["id"]: found.walked for j in missing
-                     if _usable(found := material(space, PLAIN, j)) and found is not None}
+                     if _usable(found := material(space, LIGHT, j)) and found is not None}
             say(f"walking {len(missing)} journeys: {walk}")
             for jid, why in walker(walk, [j["id"] for j in missing], plain).items():
                 why_not[walk, jid] = why
@@ -351,8 +353,8 @@ def _build(space: AppSpace, journeys: list[dict[str, Any]], picked: Sequence[Pic
                     have[walk, j["id"]] = None
                     why_not.setdefault((walk, j["id"]), "the walk was made again but did not "
                                                         "reach this journey")
-    for j in journeys:                           # the plain walk, for whoever compares with it
-        have.setdefault((PLAIN, j["id"]), material(space, PLAIN, j))
+    for j in journeys:                           # the light walk, for whoever compares with it
+        have.setdefault((LIGHT, j["id"]), material(space, LIGHT, j))
     results = read_results(space)
     results.setdefault("journeys", {})
     for number, j in enumerate(journeys):
@@ -363,7 +365,7 @@ def _build(space: AppSpace, journeys: list[dict[str, Any]], picked: Sequence[Pic
         try:
             for p in picked:
                 found = have.get((p.walk, j["id"]))
-                result = _judge(p, found, have.get((PLAIN, j["id"])), tools,
+                result = _judge(p, found, have.get((LIGHT, j["id"])), tools,
                                 why_not.get((p.walk, j["id"]), ""), walker is not None)
                 filed[p.key] = {"module": p.module.key, "label": p.label, "walk": p.walk,
                                 "run": found.run if found else "", "at": _now(),
@@ -379,23 +381,23 @@ def _build(space: AppSpace, journeys: list[dict[str, Any]], picked: Sequence[Pic
 def _walks_to_make(space: AppSpace, walks: Sequence[str], journeys: list[dict[str, Any]],
                    rewalk: bool) -> list[str]:
     """The walks a build is about to make, in the order it makes them: each needed walk
-    that some journey lacks, and the plain walk before the first one that follows it."""
+    that some journey lacks, and the light walk before the first one that follows it."""
     made: list[str] = []
     for walk in walks:
         missing = [j for j in journeys if rewalk or not _usable(material(space, walk, j))]
         if not missing:
             continue
-        if walk != PLAIN and PLAIN not in made and any(
-                not _usable(material(space, PLAIN, j)) for j in missing):
-            made.append(PLAIN)
+        if walk != LIGHT and LIGHT not in made and any(
+                not _usable(material(space, LIGHT, j)) for j in missing):
+            made.append(LIGHT)
         made.append(walk)
     return made
 
 
 def _walks_needed(picked: Sequence[Picked]) -> list[str]:
     walks = list(dict.fromkeys(p.walk for p in picked))
-    if PLAIN in walks or any(p.module.reference for p in picked):
-        walks = [PLAIN, *(w for w in walks if w != PLAIN)]
+    if LIGHT in walks or any(p.module.reference for p in picked):
+        walks = [LIGHT, *(w for w in walks if w != LIGHT)]
     return walks
 
 
@@ -411,7 +413,7 @@ def _judge(p: Picked, found: Material | None, plain: Material | None, tools: Too
             f"this needs a {p.walk} walk of the journey and none is saved: build again "
             "with a phone connected"))
     walked = replace(found.walked, options=p.options,
-                     reference=plain.walked if plain and p.walk != PLAIN else None)
+                     reference=plain.walked if plain and p.walk != LIGHT else None)
     if p.module.judge is None:
         return not_checked(f"{p.module.key} judges single screenshots only")
     return p.module.judge(tools, walked)

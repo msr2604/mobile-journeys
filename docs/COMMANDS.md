@@ -76,7 +76,7 @@ workspace/apps/wikipedia/android/
   results.json         what the modules said, per journey, and the scorecard
   activity.json        what the running command is doing: its steps and how far it is
                        (what the dashboard's "now" card and `journey status` show)
-  walks/<walk>/        walks made for modules (plain, by-ear, dark, language-fr...): their
+  walks/<walk>/        walks made for modules (light, dark, by-ear, language-fr...): their
                        own copy of the list and their own runs
   runs/<run>/
     report.html        the dashboard frozen at the end of the run: open it, no server needed

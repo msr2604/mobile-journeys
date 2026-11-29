@@ -270,7 +270,7 @@ test("while a command runs, the header names it and its step; the card says the 
 const ACTIVITY = {command: "build", title: "Modules run", state: "running", outcome: "", inferred: false,
   started_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:30:00Z", ended_at: "", stop_requested: false,
   walk: "dark", steps: [
-    {key: "walk:plain", label: "Plain walk", status: "done", started_at: "2026-01-01T00:00:00Z", ended_at: "2026-01-01T00:20:00Z", done: 30, total: 30, item: ""},
+    {key: "walk:light", label: "Light walk", status: "done", started_at: "2026-01-01T00:00:00Z", ended_at: "2026-01-01T00:20:00Z", done: 30, total: 30, item: ""},
     {key: "walk:dark", label: "Dark walk", status: "now", started_at: "2026-01-01T00:20:00Z", ended_at: "", done: 10, total: 30, item: `Save ${HOSTILE}`},
     {key: "judge", label: "Modules", status: "todo", started_at: "", ended_at: "", done: 0, total: 0, item: ""}]};
 const HALF_PAST = new Date("2026-01-01T00:30:00Z").getTime();
@@ -278,7 +278,7 @@ const HALF_PAST = new Date("2026-01-01T00:30:00Z").getTime();
 test("the card shows every step, how far the one in hand is, and what it is on", () => {
   const html = nowCard(state([], {activity: ACTIVITY}), HALF_PAST);
   assert.match(html, /<b>Modules run<\/b><span class="when">step 2 of 3 · started .* · 30 min so far<\/span>/);
-  assert.match(html, /<li class="s-done">.*done: <\/span>Plain walk <small>30 of 30<\/small><\/li>/);
+  assert.match(html, /<li class="s-done">.*done: <\/span>Light walk <small>30 of 30<\/small><\/li>/);
   assert.match(html, /<li class="s-now" aria-current="step">.*now: <\/span>Dark walk <small>10 of 30<\/small><\/li>/);
   assert.match(html, /<li class="s-todo">.*to come: <\/span>Modules<\/li>/);
   assert.match(html, /role="progressbar" aria-label="Dark walk" aria-valuemin="0" aria-valuemax="30" aria-valuenow="10"/);
@@ -330,7 +330,7 @@ test("above the list it says which walk is shown, and offers the way back", () =
     walks: [{walk: "large-text", live: true}]}));
   assert.match(live, /Showing the <b>large text walk<\/b> for modules, live/);
   assert.match(live, /data-view="run-2">Show the whole list/);
-  const past = viewingLine(state([], {runs, following: "plain", following_live: false, walks: [{walk: "plain", live: false}]}));
+  const past = viewingLine(state([], {runs, following: "light", following_live: false, walks: [{walk: "light", live: false}]}));
   assert.doesNotMatch(past, /, live/);
   assert.match(past, /data-view="">Show the whole list/);          // nothing live: the latest is the default
   assert.doesNotMatch(viewingLine(state([], {runs: [], following: "dark", following_live: true,
@@ -338,16 +338,16 @@ test("above the list it says which walk is shown, and offers the way back", () =
 });
 
 test("the log's moves view says what the agent did, newest first, and why on request", () => {
-  const moves = {of: "the plain walk", count: 120, items: [
+  const moves = {of: "the light walk", count: 120, items: [
     {seq: 7, at: "2026-01-01T00:00:01Z", journey: "Search", screen: "Home", action: 'tap "Search"', outcome: "opened search", thinking: "the search icon", replayed: false},
     {seq: 8, at: "2026-01-01T00:00:09Z", journey: "Search", screen: "Search", action: `type "${HOSTILE}"`, outcome: "", thinking: "", replayed: true}]};
   const html = moveLog(state([], {moves}), new Set());
-  assert.match(html, /120 moves in the plain walk; the latest 2, newest first/);
+  assert.match(html, /120 moves in the light walk; the latest 2, newest first/);
   assert.ok(html.indexOf("#8") < html.indexOf("#7"));                   // newest first
   assert.equal((html.match(/class="movehead"/g) || []).length, 1);     // the journey named once
   assert.match(html, /tap &quot;Search&quot; → opened search/);
   assert.match(html, /<span class="tag">replayed<\/span>/);
-  assert.match(html, /<details data-key="move:the plain walk:7"><summary>why<\/summary>/);
+  assert.match(html, /<details data-key="move:the light walk:7"><summary>why<\/summary>/);
   assert.ok(!html.includes("<script>") && !html.includes("<img"));
   assert.match(moveLog(state([], {moves: null}), new Set()), /No moves yet/);
 });
@@ -362,12 +362,34 @@ test("while a walk made for modules is followed, the run picker says so first", 
 
 test("every walk made for modules can be picked; the one going on is now", () => {
   const runs = [{run_id: "run-2", started_at: "", moves: 3}];
-  const walks = [{walk: "dark", live: true, updated_at: ""}, {walk: "plain", live: false, updated_at: ""}];
+  const walks = [{walk: "dark", live: true, updated_at: ""}, {walk: "light", live: false, updated_at: ""}];
   const following = runOptions(state([], {runs, walks, following: "dark", following_live: true, run: {run_id: "w", is_latest: true}}));
   assert.match(following, /<option value="" selected>dark walk, live/);
-  assert.match(following, /<optgroup label="Walks for modules"><option value="walk:plain">plain/);
-  const picked = runOptions(state([], {runs, walks, following: "plain", following_live: false, run: {run_id: "w", is_latest: true}}));
-  assert.match(picked, /<option value="walk:plain" selected>/);
+  assert.match(following, /<optgroup label="Walks for modules"><option value="walk:light">light/);
+  const picked = runOptions(state([], {runs, walks, following: "light", following_live: false, run: {run_id: "w", is_latest: true}}));
+  assert.match(picked, /<option value="walk:light" selected>/);
   assert.match(picked, /<option value="">dark walk, live/);
   assert.equal(runOptions(state([], {runs: [], walks: []})), `<option value="">no runs yet</option>`);
+});
+
+test("a walk's name comes with what the walk is, wherever it is shown", () => {
+  const walks_about = {"light": "The ordinary walk.", "by-ear": "Walked with no picture.",
+                       "language": "The app in another language.", "dark": "In dark mode."};
+  const runs = [{run_id: "run-2", started_at: "", moves: 3}];
+  const shown = viewingLine(state([], {runs, walks_about, following: "by-ear", following_live: false,
+    walks: [{walk: "by-ear", live: false}]}));
+  assert.match(shown, /its own copy of the list\. Walked with no picture\. <button/);
+  const french = viewingLine(state([], {runs, walks_about, following: "language-fr", following_live: false,
+    walks: [{walk: "language-fr", live: false}]}));
+  assert.match(french, /The app in another language\./);
+  // in the card: under the steps, for the walk in hand; and as a hint on each walk step
+  const card = nowCard(state([], {activity: ACTIVITY, walks_about}), HALF_PAST);
+  assert.match(card, /<p class="nowline">Dark walk: In dark mode\.<\/p>/);
+  assert.match(card, /<li class="s-done" title="The ordinary walk\.">/);
+  assert.doesNotMatch(card, /<li class="s-todo" title=/);             // "Modules" is not a walk
+  // in the picker: a hint on each walk
+  const picker = runOptions(state([], {runs, walks_about, walks: [{walk: "light", live: false, updated_at: ""}]}));
+  assert.match(picker, /<option value="walk:light" title="The ordinary walk\.">light/);
+  // nobody said what it is: nothing is made up
+  assert.doesNotMatch(viewingLine(state([], {runs, following: "motion", walks: [{walk: "motion", live: false}]})), /undefined/);
 });

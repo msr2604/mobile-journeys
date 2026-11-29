@@ -7,11 +7,11 @@ import { journey, state } from "./fixtures.mjs";
 // The modules as the server describes them: the page knows none of them by name.
 const MODULES = [
   {key: "reader", label: "Screen reader, replayed", about: "Each step, judged by ear.", who: "blind people",
-   walk: "plain", walks: ["plain"], uses_model: true, journeys: true, screenshots: true, rules: ["4.1.2"]},
+   walk: "light", walks: ["light"], uses_model: true, journeys: true, screenshots: true, rules: ["4.1.2"]},
   {key: "colours", label: "Colour and contrast", about: "Contrast, and other colour vision.", who: "people with low vision",
-   walk: "plain", walks: ["plain", "dark"], uses_model: true, journeys: true, screenshots: true, rules: ["1.4.3"]},
+   walk: "light", walks: ["light", "dark"], uses_model: true, journeys: true, screenshots: true, rules: ["1.4.3"]},
   {key: "keys", label: "Keyboard and switch", about: "Can every control take focus?", who: "people who cannot touch",
-   walk: "plain", walks: ["plain"], uses_model: false, journeys: true, screenshots: true, rules: ["2.1.1"]},
+   walk: "light", walks: ["light"], uses_model: false, journeys: true, screenshots: true, rules: ["2.1.1"]},
   {key: "localization", label: "Localization", about: "Is it translated?", who: "people in another language",
    walk: "language=", walks: ["language="], uses_model: true, opt_in: true, journeys: true, screenshots: true, rules: []},
 ];
@@ -19,16 +19,16 @@ const MODULES = [
 const RESULTS = {
   at: "2026-01-01T00:00:00Z",
   journeys: {a: {name: "Save an article", results: {
-    reader: {module: "reader", label: "Screen reader, replayed", walk: "plain", run: "run-1", at: "2026-01-01T00:00:00Z",
+    reader: {module: "reader", label: "Screen reader, replayed", walk: "light", run: "run-1", at: "2026-01-01T00:00:00Z",
              verdict: "fails", summary: "blocked at step 2 (Home): no name", cost_usd: 0.12, facts: {steps: 2, found: 1, stops: ["a", "b"]},
              findings: [{kind: "lost", severity: "blocks", where: "step 2 · Home", detail: "nothing mentions <b>tabs</b>"},
                         {kind: "small_target", severity: "minor", where: "Home", detail: "a button with no <name>"}]},
     "colours:dark": {module: "colours", label: "Colour and contrast (dark)", walk: "dark", run: "run-2", at: "",
                      verdict: "check", summary: "2 screens reviewed, none fail", cost_usd: 0, facts: {},
                      findings: [{kind: "may_look", severity: "hint", where: "Home", detail: "a place to look"}]},
-    "a_new_module": {module: "a_new_module", label: "Something new", walk: "plain", run: "run-1", at: "",
+    "a_new_module": {module: "a_new_module", label: "Something new", walk: "light", run: "run-1", at: "",
                      verdict: "passes", summary: "all good", cost_usd: 0, facts: {}, findings: []},
-    keys: {module: "keys", label: "Keyboard and switch", walk: "plain", run: "", at: "", verdict: "not checked",
+    keys: {module: "keys", label: "Keyboard and switch", walk: "light", run: "", at: "", verdict: "not checked",
            summary: "the walk did not save its screens", cost_usd: 0, facts: {}, findings: []},
   }}},
   scorecard: {
@@ -60,7 +60,7 @@ test("a journey's page gives the short answer first and folds the rest", () => {
   assert.match(html, /<h4>lost <small>blocks<\/small><\/h4>.*<b>step 2 · Home<\/b>: nothing mentions &lt;b&gt;tabs&lt;\/b&gt;/s);
   assert.match(html, /<h4>may look <small>a place to look<\/small><\/h4>/);
   assert.ok(html.includes("a button with no &lt;name&gt;"));
-  assert.ok(html.includes("steps: 2") && html.includes("model cost $0.12") && html.includes("walk: plain"));
+  assert.ok(html.includes("steps: 2") && html.includes("model cost $0.12") && html.includes("walk: light"));
   assert.ok(!html.includes("stops:"), "facts that are lists are not shown");
   // the plan and the builder are folded too
   assert.match(html, /<details data-key="plan:a"><summary>Expected steps and sources<\/summary>/);
@@ -115,7 +115,7 @@ test("the builder writes the command and starts nothing", () => {
   assert.ok(panel.indexOf(`data-pick="colours:dark"`) > panel.indexOf(order[1]));
   assert.ok(panel.indexOf(`data-pick="localization"`) > panel.indexOf(order[2]));
   assert.match(panel, /title="For blind people"/);          // who it helps: there for whoever hovers
-  assert.doesNotMatch(panel, /Walk: plain|judged in code/);
+  assert.doesNotMatch(panel, /Walk: light|judged in code/);
   assert.ok(!/<form|method=|fetch\(/.test(panel), "nothing in the panel can send anything");
   assert.match(builderPanel(s, {picks: new Set(), value: ""}, ""), /tick at least one module.*disabled/);
 });

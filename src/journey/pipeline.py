@@ -12,6 +12,7 @@ only knows the interfaces.
 import json
 import logging
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from contextlib import ExitStack
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -27,6 +28,7 @@ from journey.device import AndroidDevice
 from journey.device.conditions import (
     DARK,
     LARGE_TEXT,
+    LIGHT_MODE,
     Condition,
     applied,
     language,
@@ -47,7 +49,7 @@ from journey.explore import prompts as explore_prompts
 from journey.lessons import LessonBook, Reflection, collect, reflect
 from journey.live import app_state
 from journey.llm import LLM, AnthropicAPILLM, ClaudeCodeLLM
-from journey.module import PLAIN, Tools, Walked
+from journey.module import LIGHT, Tools, Walked
 from journey.report import write_report
 from journey.research import Researcher, ResearchResult
 from journey.research.sources import SourceChecker
@@ -165,8 +167,9 @@ def explore(ctx: Context, serial: str = "", snapshot: str = "", rewalk: bool = F
                     app=ctx.app, platform=ctx.platform, record=record,
                     max_moves_per_journey=ctx.settings.max_moves_per_journey,
                     max_free_moves=ctx.settings.max_free_moves, should_stop=ctx.stop_requested,
-                    settle_seconds=ctx.settings.settle_seconds)
-                result = explorer.run()
+                    settle_seconds=ctx.settings.settle_seconds, theme=LIGHT)
+                with applied(phone, LIGHT_MODE):     # the walk of the list is a light walk
+                    result = explorer.run()
                 activity.note(result.stopped)
             finally:
                 phone.close()                # stops the screen helper, gives the emulator back
@@ -245,7 +248,22 @@ def _phone(serial: str, device: AndroidDevice | None) -> AndroidDevice:
 # The phone settings a walk can be made under, by the walk's name. A walk named
 # "language=fr" sets the app's language. A walk no setting is named for ("by-ear",
 # "motion") is one a module brings its own equipment to: a way of perceiving, or a probe.
+# Every walk also names its theme: dark for the dark walk, light for every other one. The
+# phone is set to it for the walk, and the app is seen to show it (journey.explore.agent).
 SETTINGS: dict[str, Condition] = {"large-text": LARGE_TEXT, "dark": DARK}
+DARK_WALK = "dark"
+# What each walk is, in a sentence, for whoever reads its name (the dashboard, the docs).
+WALKS_ABOUT: dict[str, str] = {
+    LIGHT: "The ordinary walk, with the phone and the app in light mode. Every other walk "
+           "follows the route it found.",
+    DARK_WALK: "The same route with the phone and the app in dark mode.",
+    "large-text": "The same route with the phone's text at its largest (200%).",
+    "motion": "The same route; each new screen is first watched for a few seconds without "
+              "a touch, to see what moves or vanishes by itself.",
+    "by-ear": "Walked with no picture: the agent gets only what a screen reader says and "
+              "finds its own way.",
+    "language": "The same route with the app set to another language.",
+}
 LANGUAGE = "language="
 NO_IDS = ("this app's screens have no ids to tell controls apart by, so a walk in another language "
           "cannot be kept safe (the guard cannot read the words); judge single screenshots "
@@ -263,7 +281,7 @@ def build(ctx: Context, picked: Sequence[modules.Pick], journey_ids: Sequence[st
     phone (`walk=False`: never; modules whose walk is missing say "not checked"). `rewalk`
     makes every needed walk again. Every walk starts from the emulator snapshot that is
     set (`snapshot`, the app's own, or the setting), and a walk under a setting follows
-    the plain walk's moves where it can. Only `results.json` and the scratch walks are
+    the light walk's moves where it can. Only `results.json` and the scratch walks are
     written; the journey list and its runs are not touched."""
     book = read_book(ctx.space)
     if book is None:
@@ -295,16 +313,16 @@ def walk_for_modules(ctx: Context, kind: str, journey_ids: Sequence[str],
                      snapshot: str = "", first: bool = True) -> dict[str, str]:
     """Walk journeys again, the way `kind` names, and save the walk for modules to judge.
 
-    `kind`: "plain"; a phone setting ("large-text", "dark": the phone is set that way for
+    `kind`: "light"; a phone setting ("large-text", "dark": the phone is set that way for
     the walk and put back afterwards); "language=fr" (the app is set to that language and
     put back); or a walk a module brings equipment to ("by-ear": the agent gets only what
     a screen reader says; "motion": each new screen is watched).
 
-    `plain`: the plain walk of each journey, where one is saved. A walk that sees the
+    `plain`: the light walk of each journey, where one is saved. A walk that sees the
     journey another way follows its moves instead of asking the model for each one
     (journey.explore.replay); the model decides only where the screen no longer matches.
-    Not so for the plain walk itself, nor for a walk the agent must find its own way
-    through (by ear). In another language, only what the plain walk pressed may be pressed.
+    Not so for the light walk itself, nor for a walk the agent must find its own way
+    through (by ear). In another language, only what the light walk pressed may be pressed.
 
     The walk starts from the emulator snapshot that is set, and runs on a scratch copy of
     the journey list in its own folder, so the real list, its statuses and its runs are
@@ -316,8 +334,8 @@ def walk_for_modules(ctx: Context, kind: str, journey_ids: Sequence[str],
     if ctx.platform is not Platform.ANDROID:
         raise ConfigError("walks drive Android today; iOS is counted from source only")
     owners = [m for m in modules.ALL if m.walk == kind and (m.view or m.probe)]
-    if kind != PLAIN and kind not in SETTINGS and not kind.startswith(LANGUAGE) and not owners:
-        raise ConfigError(f"unknown walk {kind!r}; known: plain, {', '.join(SETTINGS)}, "
+    if kind != LIGHT and kind not in SETTINGS and not kind.startswith(LANGUAGE) and not owners:
+        raise ConfigError(f"unknown walk {kind!r}; known: light, {', '.join(SETTINGS)}, "
                           f"{LANGUAGE}CODE, "
                           + ", ".join(m.walk for m in modules.ALL if m.view or m.probe))
     main = read_book(ctx.space)
@@ -344,7 +362,7 @@ def walk_for_modules(ctx: Context, kind: str, journey_ids: Sequence[str],
 
 @dataclass(frozen=True, slots=True)
 class Pressed:
-    """What the plain walks pressed, said without words (journey.safety.known), kept
+    """What the light walks pressed, said without words (journey.safety.known), kept
     apart by how: a walk in another language may do to a control only what was done."""
 
     tapped: frozenset[str] = frozenset()
@@ -363,7 +381,7 @@ class Pressed:
 
 
 def recipes(plain: Mapping[str, Walked]) -> dict[str, Script]:
-    """Each journey's plain walk as a recipe a later walk can follow. Only a walk that got
+    """Each journey's light walk as a recipe a later walk can follow. Only a walk that got
     to the journey's end is one: a walk that was blocked has no route to follow."""
     scripts = {}
     for journey_id, walked in plain.items():
@@ -394,16 +412,19 @@ def _walk(ctx: Context, kind: str, chosen: list[dict[str, Any]], main: dict[str,
         phone.load_snapshot(snapshot)
     if not phone.installed(package):
         raise ConfigError(f"{package} is not installed on {phone.serial}")
+    theme = DARK_WALK if kind == DARK_WALK else LIGHT
     try:
-        condition = (language(kind.removeprefix(LANGUAGE), package)
-                     if kind.startswith(LANGUAGE) else SETTINGS.get(kind))
+        setting = (language(kind.removeprefix(LANGUAGE), package)
+                   if kind.startswith(LANGUAGE) else SETTINGS.get(kind))
     except DeviceError as err:
         raise ConfigError(str(err)) from err
+    conditions = [DARK if theme == DARK_WALK else LIGHT_MODE,
+                  *([setting] if setting is not None and setting is not DARK else [])]
     owners = [m for m in modules.ALL if m.walk == kind]
     view = next((m.view for m in owners if m.view is not None), None)
-    # the plain walk is the route itself, and a walk with its own way of perceiving (by
+    # the light walk is the route itself, and a walk with its own way of perceiving (by
     # ear) is about finding the way: neither follows a recipe
-    replayer = Replayer(recipes(plain)) if kind != PLAIN and view is None else None
+    replayer = Replayer(recipes(plain)) if kind != LIGHT and view is None else None
     run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     with BookStore(scratch) as store:
         book = store.open(ctx.app.id, ctx.platform.value)
@@ -426,12 +447,15 @@ def _walk(ctx: Context, kind: str, chosen: list[dict[str, Any]], main: dict[str,
             max_free_moves=0,                        # only the named journeys, no looking around
             should_stop=ctx.stop_requested, settle_seconds=ctx.settings.settle_seconds,
             view=view, probes=tuple(m.probe for m in owners if m.probe is not None),
-            fixed_list=True, replayer=replayer)      # and nothing is added to the list
+            fixed_list=True, replayer=replayer,      # and nothing is added to the list
+            # the agent switches an app's own theme only where it can see the screen and
+            # may press what it needs: not by ear, not under the strict guard of a
+            # walk in another language
+            theme="" if view is not None or kind.startswith(LANGUAGE) else theme)
         try:
-            if condition is not None:
-                with applied(phone, condition):      # the phone is put back whatever happens
-                    explorer.run()
-            else:
+            with ExitStack() as put_back:            # the phone is put back whatever happens
+                for condition in conditions:
+                    put_back.enter_context(applied(phone, condition))
                 explorer.run()
         finally:
             if replayer is not None:

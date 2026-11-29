@@ -2,7 +2,7 @@
 
 It judges each kind of screen a walk showed, once: measured text contrast, and a model
 looking at the screen as people with other colour vision see it. It can be given the
-plain walk, or a walk made with the phone in dark mode ("colours:dark"): the judging is
+light walk, or a walk made with the phone in dark mode ("colours:dark"): the judging is
 the same, the screens differ.
 It also judges one screenshot from anywhere.
 """
@@ -49,6 +49,12 @@ def _judge(tools: Tools, walked: Walked) -> Result:
         return early
     if not can_measure():
         return not_checked(NEEDS_PILLOW)
+    if walked.wrong_theme:
+        # colours are the one thing a theme changes: the wrong theme's are not this walk's
+        return not_checked(f"the app stayed in its {walked.wrong_theme} theme, though this "
+                           f"walk is made for the {walked.theme} one: the app has a theme "
+                           "setting of its own that could not be switched. Set it to follow "
+                           "the phone, then walk again")
     findings: list[Finding] = []
     cost, reviewed, skipped, measured = 0.0, 0, 0, 0
     for key, step in screens(walked):
@@ -99,7 +105,7 @@ COLOURS = Module(
     key="colours", label="Colour and contrast",
     about="Measured text contrast, and each screen as people with other colour vision see it.",
     who="people with low vision or who see colour differently",
-    judge=_judge, judge_shot=_judge_shot, walks=("plain", "dark"),
+    judge=_judge, judge_shot=_judge_shot, walks=("light", "dark"),
     rules={"contrast": ("1.4.3",), "text_over_picture": ("1.4.3",),
            "colour_only": ("1.4.1",), "states_look_alike": ("1.4.1",),
            "low_contrast": ("1.4.11",), "vanishes": ("1.4.11",)})
