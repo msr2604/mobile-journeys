@@ -1,13 +1,13 @@
-"""Second looks that run beside the walk instead of holding it up.
+"""The second look, made at once, while the phone still shows the journey's last screen.
 
 When the agent says a journey is completed, the verifier looks at the walk's last
-screenshots (journey.explore.verifier). That check does not change what the explorer does
-next, so the explorer starts the next journey at once and the check finishes in the
-background. Its verdict goes into the book when it is ready; its cost is added to the next
-step that is logged; and the run does not end until every check has come back.
+screenshots (journey.explore.verifier). The walk waits for it: when the check says the
+result is not shown, the agent is still on that screen and may make a few more moves to
+show it (journey.explore.mover). The check's cost is added to the next step that is
+logged.
 
 A plan limit hit by a check stops the run like one hit by a move: it is raised at the next
-move.
+move. (`check`, in the background, is kept for callers that do not wait.)
 """
 
 import logging
@@ -38,6 +38,22 @@ class SecondLooks:
     @property
     def max_shots(self) -> int:
         return self._verifier.max_shots
+
+    def look(self, journey: Journey, shots: Shots) -> tuple[bool | None, str]:
+        """The second look, now: (True, why) confirmed, (False, why) not shown, or
+        (None, why) when it could not look at all (the plan's limit, an error)."""
+        try:
+            verdict = self._verifier.check(journey, shots)
+        except PlanLimitError as err:
+            with self._lock:
+                self._error = err
+            return None, "not checked: plan limit"
+        except (LLMError, OSError) as err:
+            log.warning("second look at %s failed: %s", journey.id, err)
+            return None, f"not checked: {str(err)[:120]}"
+        with self._lock:
+            self._cost += verdict.cost_usd
+        return verdict.confirmed, verdict.reason
 
     def check(self, journey: Journey, shots: Callable[[], Shots]) -> None:
         """Check `journey`'s "completed" claim, in the background when that is on.

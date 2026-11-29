@@ -69,6 +69,13 @@ CAPTURE_TRIES = 2            # times a variant may fail to show before the walk 
 # list opened did nothing; the same tap at the model's pace worked). So a replayed move
 # is not made sooner than this after the move before it.
 REPLAY_PACE_S = 4.0
+# When the second look says the result is not shown, the agent is still on that screen: it
+# may make this many more moves to show it, and the check looks once more.
+SHOW_MOVES = 3
+NOT_SHOWN = ("the check of your \"completed\" says the result is not shown on the screen: "
+             "{why}. You have {moves} more moves to show it: close what covers it, wait for "
+             "it, or scroll to it, then answer \"completed\" on the screen that shows it. "
+             "If the journey is not done after all, keep going.")
 CLOSED = ("the screen changed while it was being photographed in other settings: a menu "
           "or sheet may have closed, or a short message may have gone away by itself. "
           "Look at the screenshot. Open it again only if the journey still needs it, and "
@@ -113,6 +120,11 @@ class Mover:
         self._clock = clock
         self._sleep = sleep
         self._checks = SecondLooks(verifier, book, background_checks) if verifier else None
+        # a journey whose "completed" the check did not see: moves left to show it, the
+        # check's reason, and what the agent said it had done
+        self._showing_left: dict[str, tuple[int, str, str]] = {}
+        self._ended: JourneyState | None = None     # how `_end_walk` ended the move
+        self._told: list[str] = []                  # notices `_end_walk` has for the agent
         self._settle_seconds = settle_seconds
         self._view: ScreenView = view or Sighted()
         self._probes = probes
@@ -168,6 +180,7 @@ class Mover:
         over (a refusal at its end, a run of misses, where its recipe stood)."""
         self._last_refused = False
         self._misses = 0
+        self._showing_left.pop(journey_id, None)    # nothing carries over from a walk before
         if self._replayer is not None:
             self._replayer.begin(journey_id)
 
@@ -205,6 +218,8 @@ class Mover:
         is not first-launch screens)."""
         if self._checks is not None:
             self._checks.raise_if_failed()
+        if self._out_of_showing(focus_id):
+            return Moved(JourneyState.COMPLETED)
         self._quiet.attempt_started()
         started = time.monotonic()
         try:
@@ -253,11 +268,13 @@ class Mover:
                   round(time.monotonic() - started, 1))
         self._record_step(focus_id, turn, obs, action, outcome, showing, fresh_start, timing,
                           spent, ending)
+        notices += self._told
         history.append(f"{turn.screen}: {action} -> {outcome.detail}")
         del history[:-HISTORY]
         self._quiet.attempt_finished(added, new_screen)
         counts = focus is not None or setup    # looking around has no state to end
-        return Moved(turn.state if counts else JourneyState.WORKING, added)
+        # `_ended`: the check did not see the result, so the walk is not over yet
+        return Moved(self._ended or (turn.state if counts else JourneyState.WORKING), added)
 
     def _act(self, turn: Turn, obs: Observation, notices: list[str]) -> tuple[Outcome, str]:
         """Hand the chosen action to the executor; what did not happen becomes a notice."""
@@ -459,6 +476,10 @@ class Mover:
                      ending: bool) -> None:
         """Save the screenshot, attach it to the journey, log the step, and remember what
         the next turn needs to know about this one."""
+        self._ended, self._told = None, []
+        left = self._showing_left.get(focus_id)
+        if left is not None and not ending:        # one of the moves to show the result
+            self._showing_left[focus_id] = (left[0] - 1, left[1], left[2])
         self._seq += 1
         shot_file, thumb = self._recorder.save_shot(self._seq, obs.png)
         tree_file = self._recorder.save_tree(self._seq, obs)
@@ -499,8 +520,10 @@ class Mover:
             self._fresh_start = True
 
     def _end_walk(self, journey_id: str, turn: Turn) -> None:
-        """Record how a walk ended: why it stopped short, or, for "completed", start the
-        second look (which finishes in the background)."""
+        """Record how a walk ended: why it stopped short, or, for "completed", what the
+        second look made of it. The look is made at once, while the phone still shows the
+        last screen. When it does not see the result, the walk is not over: the agent is
+        told why and gets `SHOW_MOVES` more moves, once, to show it (`self._ended`)."""
         status = END_STATUS[turn.state]
         run_id = self._record.run_id
         if status is not Status.COMPLETED:
@@ -509,14 +532,49 @@ class Mover:
             self._book.set_status(journey_id, status, turn.note, ACTOR, run_id,
                                   turn.stopped_by or default)
             return
-        self._book.set_status(journey_id, Status.COMPLETED, turn.note, ACTOR, run_id)
         journey = self._book.get(journey_id)
         if self._checks is None or journey is None:
+            self._book.set_status(journey_id, Status.COMPLETED, turn.note, ACTOR, run_id)
             return
         last = journey.shots[-self._checks.max_shots:]
         read = self._recorder.read_shot
-        self._checks.check(journey, lambda: [(f"{s.screen} (then: {s.action})", read(s.file))
-                                             for s in last])
+        seen, why = self._checks.look(
+            journey, [(f"{s.screen} (then: {s.action})", read(s.file)) for s in last])
+        if seen is False and journey_id not in self._showing_left:
+            self._showing_left[journey_id] = (SHOW_MOVES, why, turn.note)
+            self._told.append(NOT_SHOWN.format(why=why, moves=SHOW_MOVES))
+            self._ended = JourneyState.WORKING
+            if self._replayer is not None:
+                self._replayer.missed(journey_id)    # the model shows it, not the recipe
+            return
+        self._showing_left.pop(journey_id, None)
+        self._close(journey_id, turn.note, bool(seen), why)
+
+    def end_showing(self, journey_id: str) -> bool:
+        """The walk of `journey_id` is over before its moves to show the result were used
+        up (it ran out of moves): it ends unverified, with the check's reason. True when
+        it was in that window."""
+        left = self._showing_left.pop(journey_id, None)
+        if left is None:
+            return False
+        self._close(journey_id, left[2], False, left[1])
+        return True
+
+    def _out_of_showing(self, journey_id: str) -> bool:
+        """The moves to show a result the check did not see are spent: the walk ends,
+        unverified, with the check's reason. True when it ended."""
+        left = self._showing_left.get(journey_id)
+        if left is None or left[0] > 0:
+            return False
+        del self._showing_left[journey_id]
+        self._close(journey_id, left[2], False, left[1])
+        return True
+
+    def _close(self, journey_id: str, note: str, seen: bool, why: str) -> None:
+        """The walk is over, and the second look has had its say: "completed" when it saw
+        the result, else "unverified" with its reason."""
+        self._book.set_status(journey_id, Status.COMPLETED, note, ACTOR, self._record.run_id)
+        self._book.set_verdict(journey_id, seen, why, "verifier")
 
     def _showing(self) -> tuple[str, ...]:
         """The code screens in front, for coverage. Never given to the model."""

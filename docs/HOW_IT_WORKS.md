@@ -67,8 +67,8 @@ sequenceDiagram
     end
     X->>X: save the screenshot, log the move
     opt the agent says the journey is done
-        X-)V: check the last screenshots (runs in the background)
-        V--)X: confirmed, or "said done, not confirmed"
+        X->>V: check the last screenshots, while the screen is still there
+        V-->>X: confirmed; or not shown, and why: 3 more moves to show it, then one more look
     end
 ```
 
@@ -85,7 +85,7 @@ stateDiagram-v2
     [*] --> to_walk: research or the agent adds it
     to_walk --> walking: the agent starts
     walking --> completed: done, and the second look agrees
-    walking --> said_done_not_confirmed: done, but the screenshots do not show it
+    walking --> said_done_not_confirmed: done, but even after 3 more moves the screenshots do not show it
     walking --> stopped_at_a_safety_limit: the next step would pay, sign in or publish
     walking --> not_in_the_app: the app does not offer it
     walking --> not_finished: out of moves

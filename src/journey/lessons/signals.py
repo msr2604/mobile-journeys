@@ -59,10 +59,15 @@ def _from_steps(steps: Sequence[Mapping[str, Any]]) -> list[Signal]:
     changed = [s for s in steps if "screen changed while" in s.get("outcome", "")]
     missed = [s for s in steps if s.get("prev_worked") == "no"]
     before_first = next((i for i, s in enumerate(steps) if s.get("journey_id")), moves)
-    unsettled = [s for s in steps if s.get("relooks")]
+    # The walk already waits for a screen to come to rest before the model sees it, by
+    # glancing again until two glances agree (journey.explore.settle). A glance taken again
+    # is that wait doing its job, not a problem. What is worth a lesson is a screen that was
+    # still moving when the wait ran out: the model saw it, and acted on it, half drawn.
+    unsettled = [s for s in steps if s.get("settled") is False]
     signals = [
         Signal("screen_still_changing", f"On {len(unsettled)} of {moves} moves the screen "
-               "was still changing when it was first read, and was read again.",
+               "had not come to rest when the wait for it ran out, and the model was shown "
+               "it while it was still changing.",
                len(unsettled), moves, _top(str(s.get("screen", ""))[:60] for s in unsettled)),
         Signal("guard_refusals", f"The guard refused {len(refused)} of {moves} moves.",
                len(refused), moves, _top(r[:90] for r in refused)),

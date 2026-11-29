@@ -355,3 +355,16 @@ def test_the_count_of_lessons_filed_says_which_are_new(tmp_path: Path) -> None:
     second = pipeline.lessons(ctx, run_id="run-2", llm=llm)
     assert second.again == ["explorer-unverified-claims"]
     assert len(LessonBook(ctx.workspace.lessons).all()) == 1
+
+
+def test_a_screen_read_again_while_the_walk_waits_for_it_is_not_a_problem() -> None:
+    """The walk glances again until a screen holds still: that is the wait doing its job.
+    Only a screen still moving when the wait ran out is worth a lesson."""
+    waited = [{**step(), "relooks": 2, "settled": True} for _ in range(5)]
+    ran_out = [{**step(), "relooks": 9, "settled": False, "screen": "Home feed"}]
+    signals = {s.id: s for s in collect({"journeys": []}, waited + ran_out, [])}
+    still = signals["screen_still_changing"]
+    assert (still.count, still.total) == (1, 6)
+    assert "Home feed" in still.examples[0]
+    quiet = {s.id for s in collect({"journeys": []}, waited, [])}
+    assert "screen_still_changing" not in quiet

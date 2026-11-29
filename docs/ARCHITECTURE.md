@@ -126,8 +126,11 @@ around* for journeys the list is missing. One move:
 
 Three habits keep a walk honest. The model judges its own previous action against the new
 screen, and two misses in a row earn it a nudge. "Completed" is a claim: a separate call
-sees only the journey and the last screenshots and decides whether the result is shown,
-running beside the walk. And every walk that stops short records what stopped it.
+sees only the journey and the last screenshots and decides whether the result is shown.
+The walk waits for it, so an agent that stopped one step early (a message still covering
+the result) is told why and gets 3 more moves to show it, once. And every walk that stops
+short records what stopped it. Before the walks, the agent looks in Settings and the
+overflow menus, changing nothing, for journeys research could not find on the web.
 
 **The app outranks the web.** When the explorer corrects a journey from what the app
 showed, the reason is kept (`app_note`). From then on the book lets research add sources

@@ -35,6 +35,14 @@ First public version, created by Mayuresh Raut.
 - Largest text says, from code alone, when a control the journey used is no longer on
   the screen at 200%. The scorecard says it is evidence on its rules, not a claim of
   conformance.
+- The agent is told to bring a journey's result onto the screen before it says
+  "completed". The second look is made at once, while that screen is still there: when it
+  does not see the result, the agent is told why and has 3 more moves to show it, once.
+- Before the walks, the agent looks in Settings and the overflow menus, changing nothing,
+  and adds the journeys it finds there that the list lacks.
+- The lesson about screens that are still changing counts only screens that had not come
+  to rest when the wait for them ran out: a screen glanced at again during the wait is the
+  wait working.
 - A module judges the pictures a second pass kept, never a walk under a setting left over
   from before second passes existed; and each journey's material is looked up once every
   walk of the build is made.

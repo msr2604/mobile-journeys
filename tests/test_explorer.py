@@ -2,7 +2,6 @@
 
 import io
 import json
-import threading
 from pathlib import Path
 from typing import Any
 
@@ -78,7 +77,8 @@ def setup(tmp_path: Path, llm: FakeLLM, clock: FakeClock, device: FakePhone,
                         recorder=Recorder(space.run("run-1")), quiet=QuietWindow(120, clock),
                         app=APP, platform=Platform.ANDROID, record=record, clock=clock.now,
                         sleep=lambda seconds: None,
-                        **{"setup_moves": 0, "background_checks": False, **more})
+                        **{"setup_moves": 0, "inventory_moves": 0, "background_checks": False,
+                           **more})
     return explorer, book, space
 
 
@@ -563,35 +563,71 @@ def test_while_looking_around_the_agent_is_shown_where_it_has_been(tmp_path: Pat
     assert "Where you have been" not in llm.requests[0].prompt        # not while walking
 
 
-def test_the_second_look_runs_beside_the_walk_and_the_run_waits_for_it(tmp_path: Path) -> None:
-    """The next journey starts before the check of the last one has come back."""
+def test_the_walk_waits_for_the_second_look_and_no_check_cost_is_lost(
+        tmp_path: Path) -> None:
+    """The check is made while the phone still shows the journey's last screen, so the
+    next journey starts only after it."""
     clock, device = FakeClock(), phone()
-    release = threading.Event()
     order: list[str] = []
 
     def answer(request: Request) -> dict[str, Any]:
         if "check another agent's claim" in request.system:
-            release.wait(5)                     # held until the second walk has begun
             order.append("check")
             return judged("confirmed", "seen")
         order.append("move")
-        if len(order) >= 2:
-            release.set()
         return turn(state="completed")
 
     llm = FakeLLM(answer, clock, seconds=10, cost_usd=0.01)
     explorer, book, space = setup(tmp_path, llm, clock, device,
                                   ["Search and read", "Save an article"],
-                                  verifier=Verifier(llm), background_checks=True)
+                                  verifier=Verifier(llm))
     explorer.run()
-    assert order.index("move", 1) < order.index("check")    # walking went on meanwhile
+    assert order[:4] == ["move", "check", "move", "check"]   # each claim, checked at once
     assert {j.status for j in book.journeys} == {Status.COMPLETED}
-    assert all(j.check == "seen" for j in book.journeys)     # every check came back
+    assert all(j.check == "seen" for j in book.journeys)
     steps = read_steps(space.run("run-1"))
     meta = json.loads(space.run("run-1").meta.read_text())
     late = (meta.get("extra") or {}).get("late_cost_usd", 0)
     total = sum(s["cost_usd"] for s in steps) + late
     assert total == pytest.approx(0.01 * len(llm.requests))  # no check's cost is lost
+
+
+def test_a_result_the_check_did_not_see_can_still_be_shown(tmp_path: Path) -> None:
+    """The agent stopped one step early (a message still covered the result). It is told
+    why, makes the step, and the check looks again: completed."""
+    book, llm = with_verifier(
+        tmp_path, [judged("not_shown", "a message covers the list"),
+                   judged("confirmed", "the saved list is shown")],
+        [turn(tap(1), screen="Home"), turn(state="completed", screen="Search"),
+         turn(tap(0), screen="Search"), turn(state="completed", screen="Article")],
+        ["Search and read"])
+    journey = book.journeys[0]
+    assert (journey.status, journey.check) == (Status.COMPLETED, "the saved list is shown")
+    told = [r for r in llm.requests if "the check of your" in r.prompt]
+    assert told
+    assert "a message covers the list" in told[0].prompt
+    assert "3 more moves" in told[0].prompt
+
+
+def test_a_result_still_not_shown_after_the_extra_moves_is_unverified(tmp_path: Path) -> None:
+    """Once only: a second "no", or the extra moves spent without a new claim, ends it."""
+    book, _ = with_verifier(
+        tmp_path, [judged("not_shown", "a dialog is open"), judged("not_shown", "still open")],
+        [turn(state="completed", screen="Dialog"), turn(state="completed", screen="Dialog")],
+        ["Search and read"])
+    assert (book.journeys[0].status, book.journeys[0].check) == (Status.UNVERIFIED, "still open")
+    spent, _ = with_verifier(
+        tmp_path / "spent", [judged("not_shown", "a dialog is open")],
+        [turn(state="completed", screen="Dialog"), turn(tap(0)), turn(tap(0)), turn(tap(0)),
+         turn(tap(0))], ["Search and read"])
+    assert (spent.journeys[0].status, spent.journeys[0].check) == (
+        Status.UNVERIFIED, "a dialog is open")
+
+
+def test_the_agent_is_told_to_show_the_result_before_it_says_completed() -> None:
+    text = " ".join(prompts.SYSTEM.split())
+    assert "get the result onto this screen" in text
+    assert "never one step before" in text
 
 
 def test_the_second_look_judges_the_main_result_as_the_user_would() -> None:
@@ -842,3 +878,62 @@ def test_an_app_dark_on_every_screen_is_said_to_have_stayed_dark(tmp_path: Path)
     assert asked_to_switch(llm) == 1
     meta = json.loads(space.run("run-1").meta.read_text())
     assert meta["extra"]["theme"] == {"wanted": "light", "seen": "dark", "switched": 0}
+
+
+def test_settings_and_menus_are_looked_in_for_journeys_before_the_walks(tmp_path: Path) -> None:
+    """Journeys that live in Settings or an overflow menu are rarely on the web. The agent
+    looks there first, adds what is missing, and those are walked in the same run."""
+    clock, device = FakeClock(), phone()
+    walked: list[str] = []
+
+    def answer(request: Request) -> dict[str, Any]:
+        if "take stock of what the app offers" in request.prompt:
+            if "Turn on reading focus" in request.prefix + request.prompt:
+                return turn(state="completed", screen="Home")
+            return turn(tap(2), screen="Settings", ops=[add_op("Turn on reading focus")])
+        walked.append(request.prompt.split("== The journey you are walking ==\n")[1]
+                      .split("\n")[0])
+        return turn(state="completed")
+
+    llm = FakeLLM(answer, clock, seconds=10)
+    explorer, book, space = setup(tmp_path, llm, clock, device, ["Search and read"],
+                                  inventory_moves=4, max_free_moves=0)
+    explorer.run()
+    found = book.get("turn-on-reading-focus")
+    assert found is not None
+    assert found.origin is Origin.EXPLORER
+    assert "[turn-on-reading-focus] Turn on reading focus" in walked
+    meta = json.loads(space.run("run-1").meta.read_text())
+    assert meta["extra"]["inventory"]["added"] == 1
+    assert "change nothing" in " ".join(prompts.INVENTORY_GOAL.split())
+
+
+def test_a_walk_made_for_modules_does_not_look_for_new_journeys(tmp_path: Path) -> None:
+    clock, device = FakeClock(), phone()
+    llm = FakeLLM(lambda request: turn(state="completed"), clock, seconds=10)
+    explorer, _, _ = setup(tmp_path, llm, clock, device, ["Search and read"],
+                           inventory_moves=4, fixed_list=True, max_free_moves=0)
+    explorer.run()
+    assert not any("take stock of what the app offers" in r.prompt for r in llm.requests)
+
+
+def test_a_claim_the_check_did_not_see_stays_unverified_when_the_moves_run_out(
+        tmp_path: Path) -> None:
+    """The extra moves to show it outlast the journey's own: it is "unverified" with the
+    check's reason, not "not finished"."""
+    clock, device = FakeClock(), phone()
+
+    def answer(request: Request) -> dict[str, Any]:
+        if "check another agent's claim" in request.system:
+            return judged("not_shown", "a dialog is open")
+        if "the check of your" in request.prompt:
+            return turn(tap(0))
+        return turn(state="completed")
+
+    llm = FakeLLM(answer, clock, seconds=10)
+    explorer, book, _ = setup(tmp_path, llm, clock, device, ["Search and read"],
+                              verifier=Verifier(llm), max_moves_per_journey=2,
+                              max_free_moves=0)
+    explorer.run()
+    assert (book.journeys[0].status, book.journeys[0].check) == (
+        Status.UNVERIFIED, "a dialog is open")

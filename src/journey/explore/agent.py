@@ -54,6 +54,10 @@ from journey.stopping import QuietWindow
 
 MAX_FAILURES = 3                 # model or phone failures in a row before the run stops
 SETUP_MOVES = 12                 # moves it may spend getting past first-launch screens
+# Moves for a look in Settings and the overflow menus before the walks, for journeys the
+# list does not have yet: research found none of them on the web (a run of Wikipedia found
+# six in the app only, all in such places). Only in a walk that may add to the list.
+INVENTORY_MOVES = 15
 THEME_MOVES = 10                 # moves it may spend switching the app's own theme
 THEME_JUDGED_BY = 3              # the last screens of a journey that say which theme it is
 
@@ -74,6 +78,7 @@ class Explorer:
                  settle_seconds: float = SETTLE_SECONDS,
                  background_checks: bool = True, view: ScreenView | None = None,
                  probes: tuple[Probe, ...] = (), fixed_list: bool = False,
+                 inventory_moves: int = INVENTORY_MOVES,
                  replayer: Replayer | None = None, theme: str = "",
                  theme_seen: Callable[[bytes], str] = theme_of,
                  variants: tuple[Variant, ...] = (), theme_measured: bool = False) -> None:
@@ -94,6 +99,7 @@ class Explorer:
         self._max_free = max_free_moves
         self._free_left = max_free_moves     # moves left for looking around (see there)
         self._setup_moves = setup_moves
+        self._inventory_moves = 0 if fixed_list else inventory_moves
         self._should_stop = should_stop
         self._clock = clock
         self._theme = theme
@@ -117,7 +123,7 @@ class Explorer:
         self._book.reset_walks(ACTOR)        # journeys a dead run left mid-walk
         stopped = ""
         try:
-            stopped = self._get_ready()
+            stopped = self._get_ready() or self._take_inventory()
             while not stopped:
                 journey = self._book.next_to_walk()
                 stopped = self._walk(journey) if journey else self._look_around()
@@ -155,6 +161,29 @@ class Explorer:
             if result.state is not JourneyState.WORKING:
                 break                        # the main screen is showing (or cannot be reached)
         return self._keep_theme()
+
+    def _take_inventory(self) -> str:
+        """Look in Settings and the overflow menus for journeys the list does not have, and
+        add them, before any journey is walked: they are walked in this run like the rest.
+        It changes nothing in the app. Returns why the whole run must stop, or "". """
+        if not self._inventory_moves:
+            return ""
+        self._book.set_phase("explore", "looking in Settings and menus for journeys", ACTOR)
+        listed = len(self._book.journeys)
+        history: list[str] = []
+        notices: list[str] = []
+        self._mover.restart_app(notices)
+        for move in range(self._inventory_moves):
+            halt = self._halt_reason()
+            if halt:
+                return halt
+            result = self._mover.move("", move, self._inventory_moves, history, notices,
+                                      setup=True, goal=prompts.INVENTORY_GOAL)
+            if result.state is not JourneyState.WORKING:
+                break
+        self._record.extra["inventory"] = {"moves": move + 1 if self._inventory_moves else 0,
+                                           "added": len(self._book.journeys) - listed}
+        return ""
 
     def _keep_theme(self, last: bool = False) -> str:
         """See that the app shows the theme this walk is made in. The phone is already set;
@@ -248,9 +277,10 @@ class Explorer:
             self._see_theme()
             if result.state is not JourneyState.WORKING:
                 return ""
-        self._book.set_status(journey.id, Status.PARTIAL,
-                              f"not finished within {self._max_moves} moves", ACTOR, run_id,
-                              Stopped.OUT_OF_MOVES)
+        if not self._mover.end_showing(journey.id):  # a claim the check did not see stands
+            self._book.set_status(journey.id, Status.PARTIAL,      # as unverified
+                                  f"not finished within {self._max_moves} moves", ACTOR,
+                                  run_id, Stopped.OUT_OF_MOVES)
         return ""
 
     def _look_around(self) -> str:

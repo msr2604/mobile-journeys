@@ -6,7 +6,7 @@ from journey.book import Journey, Shot
 from journey.catalog import App, Platform
 from journey.screen import Element, Observation
 
-VERSION = "explore-9"
+VERSION = "explore-10"
 MAX_ELEMENTS = 90
 MAX_LABEL = 70
 
@@ -46,7 +46,11 @@ or the guard refused it); you are on the last screen you may reach
 - "not_available": you looked where a user would look and the app does not offer it
 When the state is not "working", this screen is the journey's last screenshot and your \
 action is ignored. A separate check then looks at the screenshots without your notes and \
-decides whether "completed" is really shown, so finish on the screen that shows the result.
+decides whether "completed" is really shown, so finish on the screen that shows the result. \
+Before you answer "completed", get the result onto this screen: wait for a passing message \
+or loading to end, close a sheet, menu or tip that covers it, scroll it into view. Answer \
+"completed" only on the screen that shows it, never one step before. If the check says it \
+is not shown, you are told why and may make a few more moves to show it.
 When the state is "blocked" or "not_available", say in stopped_by what stopped it: \
 sign_in, payment, publishing, guard (the guard refused the way forward), missing_data (the \
 phone lacks something it needs, such as a location or a file), not_offered, or other.
@@ -90,6 +94,17 @@ SETUP_GOAL = (
     "it to its main screen: skip onboarding, tips and sign-in offers, and deny permission "
     "requests. Do not start any journey. When the app's main screen is showing, answer "
     "journey_state \"completed\".")
+
+
+INVENTORY_GOAL = (
+    "No journey has started yet. Before the walks, take stock of what the app offers that "
+    "the list may have missed. Open the app's Settings, and the overflow menus (the ⋮ or "
+    "More button) of its main screens: the start screen, a page of one item (an article, "
+    "a product), and the lists of saved things or open tabs. Look; change nothing: do not "
+    "switch a setting or press an option in a menu. For each thing a signed-out user can "
+    "do there that is not on the list under any name, add a journey (op \"add\"), with "
+    "the reason \"seen in\" and where. When you have looked in Settings and those menus, go "
+    "back to the main screen and answer journey_state \"completed\".")
 
 
 def theme_goal(wanted: str, showing: str) -> str:
