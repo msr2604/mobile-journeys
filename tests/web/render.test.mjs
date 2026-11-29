@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { costRow, coverageSheet, feed, filterBar, freshnessAnnouncement, freshnessText, headline, journeyList, journeyRow, metrics, moreNumbers, phaseWords, runOptions, statusPill } from "../../src/journey/live/web/render.js";
+import { costRow, coverageSheet, feed, filterBar, moveLog, freshnessAnnouncement, freshnessText, headline, journeyList, journeyRow, metrics, moreNumbers, phaseWords, runOptions, statusPill } from "../../src/journey/live/web/render.js";
 import { journeyPage } from "../../src/journey/live/web/pages.js";
 import { journey, state } from "./fixtures.mjs";
 
@@ -263,4 +263,19 @@ test("a walk made for modules is what the header says the app is doing", () => {
   assert.equal(words.label, "Walking for modules (large text)");
   assert.equal(words.detail, "4 of 30 done · now: Save");
   assert.equal(phaseWords({phase: "explore done", phase_detail: "quiet"}, null).label, "Walk finished");
+});
+
+test("the log's moves view says what the agent did, newest first, and why on request", () => {
+  const moves = {of: "the plain walk", count: 120, items: [
+    {seq: 7, at: "2026-01-01T00:00:01Z", journey: "Search", screen: "Home", action: 'tap "Search"', outcome: "opened search", thinking: "the search icon", replayed: false},
+    {seq: 8, at: "2026-01-01T00:00:09Z", journey: "Search", screen: "Search", action: `type "${HOSTILE}"`, outcome: "", thinking: "", replayed: true}]};
+  const html = moveLog(state([], {moves}), new Set());
+  assert.match(html, /120 moves in the plain walk; the latest 2, newest first/);
+  assert.ok(html.indexOf("#8") < html.indexOf("#7"));                   // newest first
+  assert.equal((html.match(/class="movehead"/g) || []).length, 1);     // the journey named once
+  assert.match(html, /tap &quot;Search&quot; → opened search/);
+  assert.match(html, /<span class="tag">replayed<\/span>/);
+  assert.match(html, /<details data-key="move:the plain walk:7"><summary>why<\/summary>/);
+  assert.ok(!html.includes("<script>") && !html.includes("<img"));
+  assert.match(moveLog(state([], {moves: null}), new Set()), /No moves yet/);
 });

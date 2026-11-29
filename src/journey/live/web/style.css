@@ -162,7 +162,15 @@ main.nofeed { grid-template-columns: minmax(0, 1fr); }
   background: none; border: 0; padding: 0; color: var(--accent); font-size: var(--t-meta); }
 .feed h2 button + button { margin-left: 0; }
 .feed.hidden { position: static; padding: 8px 14px; }
-.feed.hidden #events, .feed.hidden #mode { display: none; }
+.feed.hidden #events, .feed.hidden .logviews { display: none; }
+.logviews { display: flex; gap: 4px; margin-bottom: 8px; }
+.logviews button { border: 1px solid var(--line); background: var(--panel); color: var(--muted);
+  border-radius: 999px; padding: 2px 10px; font-size: var(--t-meta); }
+.logviews button[aria-pressed=true] { background: var(--ink); color: var(--panel); border-color: var(--ink); }
+.move .what { display: block; }
+.move .where { color: var(--muted); font-size: var(--t-meta); display: block; }
+.move .tag { color: var(--muted); font-size: var(--t-meta); margin-left: 4px; }
+.movehead { color: var(--muted); font-size: var(--t-meta); margin: 0 0 6px; }
 .ev { padding: 6px 0; border-top: 1px solid var(--line); color: var(--muted); }
 .ev:first-of-type { border-top: 0; }
 .ev time { font-variant-numeric: tabular-nums; margin-right: 6px; }

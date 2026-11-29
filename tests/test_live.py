@@ -18,6 +18,7 @@ from fakes import PNG, FakeClock
 from journey.book import BookStore, JourneyOp, Origin, Status, write_json
 from journey.catalog import Platform, find_app
 from journey.live import app_state, list_apps
+from journey.live import state as live_state
 from journey.live.feed import digest
 from journey.live.server import make_handler
 from journey.live.state import module_walk, state_token
@@ -438,6 +439,18 @@ def test_a_walk_made_for_modules_is_shown_while_it_goes(ws: Workspace) -> None:
         {"id": "c", "name": "Share", "status": "proposed"}]})
     assert module_walk(space, now) == {"walk": "dark", "journey": "Save", "ended": 1,
                                        "total": 3, "updated_at": stamp}
+    run = walk.run("run-9")
+    run.root.mkdir(parents=True)
+    run.steps.write_text("\n".join(json.dumps(s) for s in [
+        {"seq": 1, "at": stamp, "journey_id": "a", "action": 'tap "Search"', "screen": "Home",
+         "outcome": "", "thinking": "the icon"},
+        {"seq": 2, "at": stamp, "journey_id": "b", "action": "scroll down", "screen": "List",
+         "outcome": "moved", "replayed": True}]) + "\n")
+    moves = live_state._moves(space, module_walk(space, now), None, [], None)
+    assert moves is not None
+    assert moves["of"] == "the dark walk"
+    assert [(m["seq"], m["journey"], m["replayed"]) for m in moves["items"]] == [
+        (1, "Search", False), (2, "Save", True)]
     # a walk that finished, or whose process died long ago, is not going on
     assert module_walk(space, now + timedelta(hours=1)) is None
     write_json(walk.book, {"phase": "explore done", "updated_at": stamp, "journeys": []})

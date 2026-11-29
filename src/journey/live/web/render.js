@@ -229,6 +229,28 @@ export function feed(state, everyEvent, openGroups) {
   return html || `<div class="empty">Nothing yet.</div>`;
 }
 
+// The agent's latest moves, newest first: what it did, what came of it, on which screen.
+// Its reasoning for a move is one click away. A run of moves for one journey is headed by
+// the journey's name once.
+export function moveLog(state, openGroups) {
+  const moves = state.moves;
+  if (!moves || !(moves.items || []).length) return `<div class="empty">No moves yet.</div>`;
+  const time = at => `<time title="${esc(at)}">${esc(localTime(at))}</time>`;
+  let last = null;
+  const rows = moves.items.slice().reverse().map(m => {
+    const head = m.journey !== last ? `<div class="movehead">${esc(m.journey || "")}</div>` : "";
+    last = m.journey;
+    const key = `move:${moves.of}:${m.seq}`;
+    const why = m.thinking ? `<details data-key="${esc(key)}"${openGroups && openGroups.has(key) ? " open" : ""}>` +
+      `<summary>why</summary><div class="why">${esc(m.thinking)}</div></details>` : "";
+    return head + `<div class="ev move">${time(m.at)}<span class="k">#${esc(m.seq)}</span>` +
+      (m.replayed ? `<span class="tag">replayed</span>` : "") +
+      `<span class="what">${esc(m.action)}${m.outcome ? ` → ${esc(m.outcome)}` : ""}</span>` +
+      (m.screen ? `<span class="where">on ${esc(m.screen)}</span>` : "") + why + `</div>`;
+  });
+  return `<p class="note">${esc(plural(moves.count, "move"))} in ${esc(moves.of)}; the latest ${moves.items.length}, newest first.</p>` + rows.join("");
+}
+
 export function coverageSheet(c) {
   const list = (title, items, empty) => `<div><h2>${esc(title)} (${items.length})</h2>` +
     (items.length ? `<ul>${items.map(i => `<li>${esc(i)}</li>`).join("")}</ul>`

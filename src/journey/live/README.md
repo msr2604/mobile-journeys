@@ -22,7 +22,7 @@ journey report wikipedia        # report.html: the dashboard frozen, no server n
 ## What it shows
 
 - the journeys and how each ended, with a screenshot strip per journey
-- coverage, moves, time and model cost, and a feed of what changed
+- coverage, moves, time and model cost, and a log: what changed, the agent's moves live, or every event
 - a page per journey with what every module found
 - a page to pick modules, which writes the `journey build` command for you to copy
 - while `journey build` walks, which walk it is on, the journey and how many are done

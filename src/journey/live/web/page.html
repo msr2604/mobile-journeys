@@ -33,11 +33,15 @@
     <div id="journeys"></div>
   </section>
   <section class="page" id="page" hidden></section>
-  <aside class="feed" id="feedpanel" aria-label="What changed">
-    <h2>What changed
-      <button id="mode" type="button">show every event</button>
+  <aside class="feed" id="feedpanel" aria-label="Log">
+    <h2>Log
       <button id="hidefeed" type="button" aria-expanded="true">hide</button>
     </h2>
+    <div class="logviews" id="logviews" role="group" aria-label="Show in the log">
+      <button type="button" data-log="changes" aria-pressed="true">Changes</button>
+      <button type="button" data-log="moves" aria-pressed="false">Moves</button>
+      <button type="button" data-log="events" aria-pressed="false">Every event</button>
+    </div>
     <div id="events"></div>
   </aside>
 </main>

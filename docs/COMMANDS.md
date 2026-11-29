@@ -90,4 +90,4 @@ workspace/sources/     source checkouts, one folder per repository
 
 On the dashboard you see, live: how many journeys are walked and how each ended, coverage
 (click "see which" for the screens), moves, time and model cost, the journey being walked
-with its screenshot strip, and a feed of what changed. A picker shows earlier runs.
+with its screenshot strip, and a log: what changed, or the agent's moves live. A picker shows earlier runs.

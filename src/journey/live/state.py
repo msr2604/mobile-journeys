@@ -38,6 +38,7 @@ STORES = ("play.google.com", "apps.apple.com")      # a store listing is the mak
 # A walk whose list has not changed for this long is not running any more (its process was
 # killed before it could say it was done).
 WALK_STALE_S = 900
+MOVES_SHOWN = 60          # the agent's latest moves, for the log
 
 
 def list_apps(ws: Workspace) -> list[dict[str, Any]]:
@@ -61,6 +62,7 @@ def app_state(ws: Workspace, app: App, platform: Platform, run_id: str = "",
     if book is not None and run_space is not None and not is_latest:
         _show_run(book, steps, run_space.root.name)
     source = _source_summary(space)
+    walk = module_walk(space)
     events = read_events(space, FEED_WINDOW)
     if book is not None:
         corrected = {e["journey_id"] for e in events
@@ -83,8 +85,33 @@ def app_state(ws: Workspace, app: App, platform: Platform, run_id: str = "",
         "run": _run(run_space, steps, is_latest),
         "runs": list_runs(space),
         "coverage": _coverage(space, run_space) if source and steps else None,
-        "module_walk": module_walk(space),
+        "module_walk": walk,
+        "moves": _moves(space, walk, run_space, steps, book),
     }
+
+
+def _moves(space: AppSpace, walk: dict[str, Any] | None, run_space: RunSpace | None,
+           steps: list[dict[str, Any]], book: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The agent's latest moves, newest last: those of the walk made for modules that is
+    going on, else those of the run being shown."""
+    if walk is not None:
+        scratch = AppSpace(space.root / "walks" / walk["walk"])
+        latest = scratch.latest_run()
+        if latest is None:
+            return None
+        steps, book, where = read_steps(latest), read_book(scratch), f"the {walk['walk']} walk"
+    elif run_space is not None:
+        where = "this run"
+    else:
+        return None
+    names = {j["id"]: j.get("name", j["id"]) for j in (book or {}).get("journeys", [])}
+    return {"of": where, "count": len(steps), "items": [
+        {"seq": s.get("seq"), "at": s.get("at", ""), "journey": names.get(
+            str(s.get("journey_id") or ""), "looking around" if not s.get("journey_id") else ""),
+         "screen": str(s.get("screen", ""))[:120], "action": str(s.get("action", ""))[:120],
+         "outcome": str(s.get("outcome", ""))[:200], "thinking": str(s.get("thinking", ""))[:300],
+         "replayed": bool(s.get("replayed")), "seconds": s.get("total_s") or s.get("seconds")}
+        for s in steps[-MOVES_SHOWN:]]}
 
 
 def module_walk(space: AppSpace, now: datetime | None = None) -> dict[str, Any] | None:
@@ -125,6 +152,10 @@ def state_token(ws: Workspace, app: App, platform: Platform, run_id: str = "") -
     run_space = _pick_run(space, run_id)
     files = [space.book, space.events, space.source, ws.lessons, space.results,
              *_walk_books(space)]
+    walk = module_walk(space)                # its moves are in the log
+    if walk is not None:
+        latest = AppSpace(space.root / "walks" / walk["walk"]).latest_run()
+        files += [latest.steps] if latest is not None else []
     if run_space is not None:
         files += [run_space.meta, run_space.steps]
     runs = len(list(space.runs.iterdir())) if space.runs.is_dir() else 0

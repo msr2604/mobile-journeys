@@ -2,7 +2,7 @@
 // All the thinking is in model.js and render.js; this file only touches the DOM.
 import { span } from "./format.js";
 import { isRunning, journeysOf, shotUrl, freshness } from "./model.js";
-import { headline, metrics, filterBar, journeyList, feed, coverageSheet, runOptions, freshnessText, freshnessAnnouncement, phaseWords } from "./render.js";
+import { headline, metrics, filterBar, journeyList, feed, moveLog, coverageSheet, runOptions, freshnessText, freshnessAnnouncement, phaseWords } from "./render.js";
 import { buildCommand, buildPage, journeyPage, scorecardPage } from "./pages.js";
 
 // While a stage is running the page checks every 2 s. With nothing running it only needs
@@ -13,7 +13,9 @@ const $ = id => document.getElementById(id);
 
 let state = null;            // the picture being shown
 let etag = "";               // its fingerprint, sent back so unchanged answers are empty
-let checkedAt = 0, reachable = true, everyEvent = false, timer = 0;
+let checkedAt = 0, reachable = true, timer = 0;
+const LOG_VIEWS = ["changes", "moves", "events"];
+let logView = LOG_VIEWS.includes(remember("journey.log", "changes")) ? remember("journey.log", "changes") : "changes";
 const ui = {filter: "all", query: "", open: new Set(), closed: new Set(["stopped", "locked"])};
 const openGroups = new Set();
 const build = {picks: new Set(), value: "", open: openGroups};   // the builder's ticks, and which folds are open
@@ -135,8 +137,8 @@ function render() {
     : "") + (run && !run.is_latest ? "Showing an earlier run: journeys it did not walk are greyed out." : "");
   renderPage();
   renderList();
-  put("events", feed(state, everyEvent, openGroups));
-  $("mode").textContent = everyEvent ? "show what changed" : "show every event";
+  put("events", logView === "moves" ? moveLog(state, openGroups) : feed(state, logView === "events", openGroups));
+  for (const b of document.querySelectorAll("[data-log]")) b.setAttribute("aria-pressed", String(b.dataset.log === logView));
   tick();
   if ($("viewer").classList.contains("open")) showShot();
 }
@@ -187,7 +189,7 @@ function keepFocusIn(box, e) {
 function showFeed(shown) {
   $("feedpanel").classList.toggle("hidden", !shown);
   document.querySelector("main").classList.toggle("nofeed", !shown);
-  $("hidefeed").textContent = shown ? "hide" : "show what changed";
+  $("hidefeed").textContent = shown ? "hide" : "show the log";
   $("hidefeed").setAttribute("aria-expanded", String(shown));
   keep("journey.feed", shown ? "shown" : "hidden");
 }
@@ -202,7 +204,7 @@ document.addEventListener("click", e => {
   const hit = selector => e.target.closest(selector);
   const flip = (set, key) => (set.has(key) ? set.delete(key) : set.add(key));
   let el;
-  if (e.target.id === "mode") { everyEvent = !everyEvent; if (state) render(); }
+  if ((el = hit("[data-log]"))) { logView = el.dataset.log; keep("journey.log", logView); if (state) render(); }
   else if (e.target.id === "hidefeed") showFeed($("feedpanel").classList.contains("hidden"));
   else if (e.target.id === "prev") { view.index -= 1; showShot(); }
   else if (e.target.id === "next") { view.index += 1; showShot(); }
