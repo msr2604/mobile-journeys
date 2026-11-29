@@ -46,6 +46,8 @@ First public version, created by Mayuresh Raut.
 - A module judges the pictures a second pass kept, never a walk under a setting left over
   from before second passes existed; and each journey's material is looked up once every
   walk of the build is made.
+- After the look in Settings and menus, a run that started from a snapshot loads it
+  again, so a setting switched in that look cannot carry into the walks.
 - The README works as the package's page on PyPI too: its links are full addresses and
   its diagram is a picture. Research's blocked sites are blocked with their subdomains.
 - The guard never taps the on-screen keyboard, reads labels in one form (full-width

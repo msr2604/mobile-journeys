@@ -101,6 +101,10 @@ stops at the step that would publish, pay or reach another person.
   `screencap`; with the optional fast reader, one helper file is pushed to the device's
   temp folder for the run and removed when it ends.
 - At least one second between inputs.
+- Before the walks, the agent looks in Settings and the overflow menus for journeys the
+  list lacks, and is told to change nothing there. Display settings are allowed on
+  purpose, so in a run that started from a snapshot the snapshot is loaded again right
+  after that look (and light mode set again); if it cannot be, no journey is walked.
 - Every walk starts from the emulator snapshot that is set (`--snapshot NAME`, the app's
   own in `apps.toml`, or `JOURNEY_SNAPSHOT`). `journey snapshot save NAME` saves the
   emulator as it is; journey never saves or deletes one on its own.

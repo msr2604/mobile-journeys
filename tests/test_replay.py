@@ -4,6 +4,7 @@ recipe the builder hands over."""
 import json
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -485,3 +486,27 @@ def test_a_pass_that_follows_the_light_walk_does_not_find_out_its_theme_again(
     pipeline.build(ctx, modules.picks("colours:dark"), llm=walker(seen), device=device)
     assert not [r for r in seen if "theme" in r.prompt.lower() and "Getting ready" in r.prompt]
     assert not [r for r in seen if "The journey you are walking" in r.prompt]   # all replayed
+
+
+def test_a_walk_of_the_list_loads_its_snapshot_again_after_the_look_in_settings(
+        tmp_path: Path) -> None:
+    """The look in Settings and menus may flick a switch; the snapshot is loaded once more
+    before the first journey is walked, and the phone is set to light mode again."""
+    ctx = workspace_with_a_walked_journey(tmp_path)
+    device = phone()
+    nights: list[str] = []
+    switch = device.set_night_mode
+
+    def night(value: str) -> None:
+        nights.append(value)
+        switch(value)
+
+    device.set_night_mode = night                            # type: ignore[method-assign]
+    device.reader = SimpleNamespace(name="fake reader")      # type: ignore[attr-defined]
+    pipeline.explore(ctx, rewalk=True, llm=walker([]), device=device, snapshot="clean")
+    loads = [i for i, what in enumerate(device.inputs) if what == "load clean"]
+    assert len(loads) == 2                                   # at the start, after the look
+    assert nights.count("no") >= 2                           # light mode set again after it
+    run = ctx.space.latest_run()
+    assert run is not None
+    assert json.loads(run.meta.read_text())["extra"]["inventory"]["phone_put_back"] is True

@@ -39,7 +39,7 @@ from journey.book import Book, Journey, Status, Stopped
 from journey.book.book import Clock, utc_now
 from journey.catalog import App, Platform
 from journey.device.port import Device
-from journey.errors import NotRestoredError, PlanLimitError
+from journey.errors import DeviceError, NotRestoredError, PlanLimitError
 from journey.explore import prompts
 from journey.explore.mover import ACTOR, SETTLE_SECONDS, Mover
 from journey.explore.recorder import Recorder, RunRecord
@@ -79,6 +79,7 @@ class Explorer:
                  background_checks: bool = True, view: ScreenView | None = None,
                  probes: tuple[Probe, ...] = (), fixed_list: bool = False,
                  inventory_moves: int = INVENTORY_MOVES,
+                 fresh_phone: Callable[[], None] | None = None,
                  replayer: Replayer | None = None, theme: str = "",
                  theme_seen: Callable[[bytes], str] = theme_of,
                  variants: tuple[Variant, ...] = (), theme_measured: bool = False) -> None:
@@ -100,6 +101,7 @@ class Explorer:
         self._free_left = max_free_moves     # moves left for looking around (see there)
         self._setup_moves = setup_moves
         self._inventory_moves = 0 if fixed_list else inventory_moves
+        self._fresh_phone = fresh_phone      # puts the phone back as the run started
         self._should_stop = should_stop
         self._clock = clock
         self._theme = theme
@@ -165,7 +167,13 @@ class Explorer:
     def _take_inventory(self) -> str:
         """Look in Settings and the overflow menus for journeys the list does not have, and
         add them, before any journey is walked: they are walked in this run like the rest.
-        It changes nothing in the app. Returns why the whole run must stop, or "". """
+
+        The agent is told to change nothing there, but the guard allows display settings on
+        purpose, and a setting switched in this look would carry into every walk after it.
+        So when the run can put the phone back as it started (`fresh_phone`: it started
+        from an emulator snapshot), it does, right after the look. A phone that cannot be
+        put back stops the run: no journey is walked on a phone that may have been changed.
+        Returns why the whole run must stop, or "". """
         if not self._inventory_moves:
             return ""
         self._book.set_phase("explore", "looking in Settings and menus for journeys", ACTOR)
@@ -181,8 +189,16 @@ class Explorer:
                                       setup=True, goal=prompts.INVENTORY_GOAL)
             if result.state is not JourneyState.WORKING:
                 break
-        self._record.extra["inventory"] = {"moves": move + 1 if self._inventory_moves else 0,
-                                           "added": len(self._book.journeys) - listed}
+        note = {"moves": move + 1, "added": len(self._book.journeys) - listed,
+                "phone_put_back": False}
+        self._record.extra["inventory"] = note
+        if self._fresh_phone is not None:
+            try:
+                self._fresh_phone()
+            except DeviceError as err:
+                return (f"failed: the phone could not be put back after the look in Settings "
+                        f"and menus, so no journey was walked on it ({err})")
+            note["phone_put_back"] = True
         return ""
 
     def _keep_theme(self, last: bool = False) -> str:

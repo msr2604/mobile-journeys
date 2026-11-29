@@ -175,7 +175,9 @@ def explore(ctx: Context, serial: str = "", snapshot: str = "", rewalk: bool = F
                     max_moves_per_journey=ctx.settings.max_moves_per_journey,
                     max_free_moves=ctx.settings.max_free_moves, should_stop=ctx.stop_requested,
                     settle_seconds=ctx.settings.settle_seconds, theme=LIGHT,
-                    variants=variants, probes=probes)
+                    variants=variants, probes=probes,
+                    # after the look in Settings and menus: the snapshot again, in light mode
+                    fresh_phone=_fresh(phone, snapshot) if snapshot else None)
                 with applied(phone, LIGHT_MODE):     # the walk of the list is a light walk
                     result = explorer.run()
                 activity.note(result.stopped)
@@ -544,6 +546,15 @@ def _walk(ctx: Context, kind: str, chosen: list[dict[str, Any]], main: dict[str,
                 Recorder(scratch.run(run_id)).save_run(record)
             builder.save_walk(scratch.run(run_id), read_book(scratch) or {"journeys": []})
         return ended.stopped
+
+
+def _fresh(phone: AndroidDevice, snapshot: str) -> Callable[[], None]:
+    """Put the phone back as the run started: the snapshot loaded again, and the light mode
+    the walk is made in set again (a snapshot carries the mode it was saved in)."""
+    def put_back() -> None:
+        phone.load_snapshot(snapshot)
+        phone.set_night_mode(LIGHT_MODE.night)
+    return put_back
 
 
 def save_snapshot(name: str, serial: str = "", device: AndroidDevice | None = None) -> None:

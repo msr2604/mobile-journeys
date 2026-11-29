@@ -10,7 +10,7 @@ import pytest
 from fakes import FakeClock, FakeLLM, FakePhone, FakeScreen, el, failing
 from journey.book import Book, BookStore, Journey, JourneyOp, Origin, Status
 from journey.catalog import Platform, find_app
-from journey.errors import PlanLimitError
+from journey.errors import DeviceError, PlanLimitError
 from journey.explore import (
     Explorer,
     Recorder,
@@ -906,6 +906,46 @@ def test_settings_and_menus_are_looked_in_for_journeys_before_the_walks(tmp_path
     meta = json.loads(space.run("run-1").meta.read_text())
     assert meta["extra"]["inventory"]["added"] == 1
     assert "change nothing" in " ".join(prompts.INVENTORY_GOAL.split())
+
+
+def test_the_phone_is_put_back_after_the_look_in_settings_and_menus(tmp_path: Path) -> None:
+    """The guard allows display settings, so a switch flicked in that look would carry into
+    every walk. A run that started from a snapshot loads it again before the first walk;
+    one whose phone cannot be put back walks nothing."""
+    clock, device = FakeClock(), phone()
+    order: list[str] = []
+
+    def answer(request: Request) -> dict[str, Any]:
+        if "take stock of what the app offers" in request.prompt:
+            order.append("look")
+            return turn(state="completed", screen="Home")
+        order.append("walk")
+        return turn(state="completed")
+
+    def put_back() -> None:
+        order.append("put back")
+        device.load_snapshot("clean")
+
+    llm = FakeLLM(answer, clock, seconds=10)
+    explorer, book, space = setup(tmp_path, llm, clock, device, ["Search and read"],
+                                  inventory_moves=4, max_free_moves=0, fresh_phone=put_back)
+    explorer.run()
+    assert order[:3] == ["look", "put back", "walk"]
+    meta = json.loads(space.run("run-1").meta.read_text())
+    assert meta["extra"]["inventory"]["phone_put_back"] is True
+
+    def broken() -> None:
+        raise DeviceError("snapshot 'clean' could not be loaded")
+
+    clock, device = FakeClock(), phone()
+    llm = FakeLLM(answer, clock, seconds=10)
+    order.clear()
+    explorer, book, _ = setup(tmp_path / "b", llm, clock, device, ["Search and read"],
+                              inventory_moves=4, max_free_moves=0, fresh_phone=broken)
+    result = explorer.run()
+    assert result.stopped.startswith("failed: the phone could not be put back")
+    assert "walk" not in order
+    assert book.journeys[0].status is Status.PROPOSED
 
 
 def test_a_walk_made_for_modules_does_not_look_for_new_journeys(tmp_path: Path) -> None:
