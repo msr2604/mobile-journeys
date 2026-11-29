@@ -50,7 +50,9 @@ sequenceDiagram
 - **Capture.** A walk can be asked to keep each new screen other ways too (dark mode,
   largest text, another language): the phone is switched for a moment, nothing is
   pressed, and it is put back. The builder asks this of a second pass, never of the
-  light walk, so a screen that does not survive a switch cannot disturb the walk.
+  light walk, so a screen that does not survive a switch cannot disturb the walk. A
+  screen gone after one switch is not switched for again, and what a named control
+  opened that closed (a menu, a panel) is not photographed again in that walk.
 - **Replay.** The second pass follows the saved walk's moves and asks the model only
   where the screen differs. Every replayed move still passes the guard. After the model
   stepped in, the replay finds its place in the recipe again from the screen in front,

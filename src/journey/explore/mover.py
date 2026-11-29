@@ -39,7 +39,7 @@ from journey.explore.verifier import Verifier
 from journey.explore.view import Probe, ScreenView, Sighted, Variant
 from journey.llm import LLM, Request, ask_with_retry
 from journey.safety import Guard
-from journey.screen import Observation, frame_of, same_frame
+from journey.screen import SAME_FRAME, Element, Observation, frame_of, own_ids, same_frame
 from journey.stopping import QuietWindow
 
 log = logging.getLogger(__name__)
@@ -76,6 +76,11 @@ NOT_SHOWN = ("the check of your \"completed\" says the result is not shown on th
              "{why}. You have {moves} more moves to show it: close what covers it, wait for "
              "it, or scroll to it, then answer \"completed\" on the screen that shows it. "
              "If the journey is not done after all, keep going.")
+# Putting the phone back makes the app draw its screen again (an article reloads), and
+# with a slow screen reader the usual wait ran out before it was done: the next move was
+# then made on a screen still being drawn. The look after the pictures may wait longer;
+# it waits only while the screen is still changing.
+RESTORED_SETTLE_S = 10.0
 CLOSED = ("the screen changed while it was being photographed in other settings: a menu "
           "or sheet may have closed, or a short message may have gone away by itself. "
           "Look at the screenshot. Open it again only if the journey still needs it, and "
@@ -88,6 +93,13 @@ class LastMove:
 
     kind: str                    # the kind of screen it was made on
     said: str                    # the move in words: 'tap "Contents"'
+    named: bool = False          # the control had a name: 'tap "More options"', not 'tap element 4'
+    made_on: tuple[Element, ...] = ()    # the screen it was made on
+
+    def keys(self) -> tuple[str, ...]:
+        """How the move is known among the moves that open what a switch closes: on this
+        kind of screen, and, for a named control, the words alone (see `Mover._capture`)."""
+        return (f"{self.kind}\n{self.said}", *((self.said,) if self.named else ()))
 
 
 @dataclass(frozen=True, slots=True)
@@ -139,8 +151,11 @@ class Mover:
         self._capture_failed: Counter[str] = Counter()   # per variant: could not be shown
         self._watched: set[str] = set()             # kinds of screen the probes have seen
         self._last_move: LastMove | None = None     # the move that led to this screen
-        self._fragile: set[tuple[str, str]] = set() # moves that open what does not survive
-                                                    # a switch of setting
+        self._fragile: set[str] = set()             # moves that open what does not survive
+                                                    # a switch of setting (`LastMove.keys`)
+        # what a switch took off the top of a screen, leaving the screen beneath (a find
+        # bar on an article): its ids, and the ids of the screen it lay on
+        self._overlays: list[tuple[frozenset[str], frozenset[str]]] = []
         # the screen just captured: its frame, and under each variant what was seen and
         # whether that was the same screen
         self._variant_shots: tuple[str, dict[str, tuple[Observation, bool]]] = ("", {})
@@ -293,12 +308,12 @@ class Mover:
             notices.append(outcome.detail)
         self._after_action(notices)
         said = turn.action.describe(outcome.label)
-        self._last_move = (LastMove(uitree.structure(obs.elements), said)
-                           if outcome.done else None)
+        self._last_move = (LastMove(uitree.structure(obs.elements), said, bool(outcome.label),
+                                    obs.elements) if outcome.done else None)
         return outcome, said
 
-    def _observe(self, notices: list[str]) -> Observation:
-        obs = self._look()
+    def _observe(self, notices: list[str], limit: float = 0.0) -> Observation:
+        obs = self._look(limit)
         if self._guard.left_app(obs.foreground):
             notices.append(self._executor.return_to_app())
             obs = self._look()
@@ -309,9 +324,12 @@ class Mover:
             notices.append("your last action changed nothing on the screen; do something else")
         return obs
 
-    def _look(self) -> Observation:
-        """A look at a screen that has come to rest (see `settle`)."""
-        look = settled_look(self._device, self._sleep, self._settle_seconds)
+    def _look(self, limit: float = 0.0) -> Observation:
+        """A look at a screen that has come to rest (see `settle`), waiting for that at
+        most the walk's own setting, or `limit` seconds when that is longer. A walk that
+        does not wait (0) does not wait here either."""
+        wait = max(limit, self._settle_seconds) if self._settle_seconds > 0 else 0
+        look = settled_look(self._device, self._sleep, wait)
         self._relooks, self._settled = look.relooks, look.settled
         return look.obs
 
@@ -366,22 +384,38 @@ class Mover:
         When the screen is gone afterwards, nothing is pressed to bring it back. Code
         cannot tell a menu that the switch closed from a short message that went away by
         itself, and pressing "Save" a second time would undo it. The agent is told, and
-        decides its next move as ever, looking at the screen. What the same move opens is
-        not captured again, in this walk.
+        decides its next move as ever, looking at the screen.
+
+        What does not survive one switch is not photographed under the others: once a
+        picture shows another screen, the screen is gone, and the pictures after it would
+        be of something else. What the same move opens is not captured again, in this
+        walk, on this kind of screen. When the switch closed what a named control opened on
+        top of the screen the move was made on (a menu, a panel, a find bar: the app is
+        back on that screen), the same control is taken to open the same kind of thing on
+        any screen ("More options" opens a menu wherever it is), and what it opens is not
+        captured anywhere in this walk.
+        What such a move opened is also known by its own ids, over the screen beneath:
+        it is not captured again whichever move came last (a find bar stays open over
+        several moves, each making a new frame).
+
+        Putting the phone back makes the app draw the screen again; the look afterwards
+        waits up to `RESTORED_SETTLE_S` for it to come to rest, so the next move is not
+        made on a screen still being drawn.
 
         A variant the phone could not show is tried again the next time this screen is
         seen. A setting that could not be put back ends the walk (`NotRestoredError`):
         nothing is pressed on a phone that is still switched."""
         came_by = self._last_move
-        opened_by = (came_by.kind, came_by.said) if came_by else None
         frame = frame_of(obs.elements)
         wanted = self._to_capture(frame)
         have = self._captured.setdefault(frame, set())
-        if opened_by in self._fragile:
+        counts = self._record.extra.setdefault("captures", {})
+        if ((came_by is not None and self._fragile.intersection(came_by.keys()))
+                or self._on_overlay(obs)):
             have.update(v.name for v in wanted)
+            counts["not_tried"] = counts.get("not_tried", 0) + 1
             return obs
         taken: dict[str, tuple[Observation, bool]] = {}
-        counts = self._record.extra.setdefault("captures", {})
         for variant in wanted:
             tally = counts.setdefault(variant.name, {"taken": 0, "lost": 0})
             try:
@@ -398,6 +432,9 @@ class Mover:
             same = same_frame(seen.elements, obs.elements)
             tally["taken" if same else "lost"] += 1
             taken[variant.name] = (seen, same)
+            if not same:                         # the screen is gone: the rest would be of
+                have.update(v.name for v in wanted)      # another screen
+                break
         waiting, _ = self._variant_shots
         if waiting and waiting != frame:
             # pictures of another screen that no step has kept yet are dropped here, so
@@ -406,13 +443,39 @@ class Mover:
         # the pictures are of the screen as it was before the phone was switched: they are
         # saved with its frame, whatever the screen has become since
         self._variant_shots = (frame, taken)
-        back = self._observe(notices)
+        back = self._observe(notices, RESTORED_SETTLE_S)
         if not same_frame(back.elements, obs.elements):
-            if opened_by:
-                self._fragile.add(opened_by)
+            if came_by is not None:
+                keys = came_by.keys()
+                # back on the screen the move was made on: it opened something on top
+                over = same_frame(back.elements, came_by.made_on)
+                self._fragile.update(keys if over else keys[:1])
+                if over:
+                    self._learn_overlay(obs, back)
             counts["closed"] = counts.get("closed", 0) + 1
             notices.append(CLOSED)
         return back
+
+    def _learn_overlay(self, before: Observation, after: Observation) -> None:
+        """The switch closed what a move opened on top of a screen, and the app is back
+        on that screen: remember what was on top by its own ids (those the screen beneath
+        does not have), with the screen beneath. A find bar may hide part of that screen
+        (its toolbar) while it is open."""
+        ids, beneath = own_ids(before.elements), own_ids(after.elements)
+        if over := ids - beneath:
+            self._overlays.append((over, beneath))
+
+    def _on_overlay(self, obs: Observation) -> bool:
+        """Is this screen, by its ids, what a switch closed before: all of what was on
+        top, and otherwise (nearly) only ids of the screen it lay on? A find bar stays open
+        over several moves, each of which makes a new frame; a menu that is a window of its
+        own has no other ids at all."""
+        ids = own_ids(obs.elements)
+        for over, beneath in self._overlays:
+            rest = ids - over
+            if over <= ids and (not rest or len(rest & beneath) / len(rest) >= SAME_FRAME):
+                return True
+        return False
 
     def _replay(self, focus_id: str, obs: Observation, setup: bool) -> Turn | None:
         """The next move of an earlier walk of this journey, when the screen matches it

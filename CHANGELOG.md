@@ -112,3 +112,11 @@ First public version, created by Mayuresh Raut.
   filed as its own lesson, and `journey reflect` says how many lessons are new.
 - On the Anthropic API, a call's cost includes its web searches, and each part is priced
   as the model that answered it.
+- The second pass spends less on screens that a switch of setting closes (a menu, a
+  contents panel, a find bar): once one picture shows another screen, the other settings
+  are not switched for it; and when a named control's menu or panel closed back to the
+  screen it was opened on, what the same control opens is not photographed again
+  anywhere in the walk, so no move is spent opening it a second time; a bar that closed
+  over a screen (find in article) is known by its own ids, and not photographed again
+  after the next move inside it. After the pictures, the next move waits up to ten
+  seconds for the app to finish drawing the screen again.

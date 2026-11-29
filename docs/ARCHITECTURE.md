@@ -320,7 +320,14 @@ is walked for a setting, and none in a language the guard cannot read
 its controls, without what a web page inside it shows. Each picture records whether the
 variant showed the same frame; one that did not is never judged. When a screen is gone
 after it was photographed, code presses nothing: the agent is told and decides (it may
-have been a menu the switch closed, or a message that went away by itself). A way of
+have been a menu the switch closed, or a message that went away by itself). Once one
+picture shows another screen, no further setting is switched for it; and when what a named
+control opened (a menu, a contents panel) closed back to the screen it was opened on, what
+that control opens is not photographed again in the walk, on any screen. What a switch took
+off the top of a screen, leaving the screen beneath, is remembered by its own ids, so a find
+bar is not photographed again after the next move inside it. After the
+pictures, the look before the next move waits longer for the redrawn screen to come to
+rest (`RESTORED_SETTLE_S`). A way of
 seeing with no picture of a journey's screens is "not checked"; the light screens are
 never judged in its place. And code checks that a setting took: the theme of the dark
 pictures is measured, and at the largest text the two saved screens say whether any text
