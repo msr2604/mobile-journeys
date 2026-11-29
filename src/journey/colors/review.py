@@ -11,9 +11,11 @@ Two halves, kept apart on purpose:
 - Seen (model): the model looks at the screenshot next to the same screen as people with
   red-weak, green-weak and blue-weak vision and with no colour vision see it
   (journey.colors.vision), and reports what stops working: meaning carried by colour
-  alone, states that look the same, parts that vanish, text over pictures, contrast in
-  places the measurement cannot reach (a switch's state, text inside images, a selected
-  tab).
+  alone, states that look the same, parts that vanish once their colour is gone, text
+  over pictures, and faint text or faint parts (icons, outlines, the marks that show a
+  state) in places the measurement cannot reach (a switch's state, text inside images, a
+  selected tab). It says whether a faint thing is text or a part; code files each under
+  its rule.
 
 The verdict is set by code from the two: "fails" when a measured contrast fails or the
 model reports something serious, "check" for lesser findings, "passes" otherwise.
@@ -28,10 +30,10 @@ from journey.colors.vision import KINDS, WHO, simulate
 from journey.llm import LLM, Request, ask_with_retry
 from journey.screen import Element
 
-VERSION = "colours-2"
+VERSION = "colours-3"
 PASSES, CHECK, FAILS = "passes", "check", "fails"
-KIND = ("colour_only", "states_look_alike", "low_contrast", "text_over_picture",
-        "vanishes", "other")
+KIND = ("colour_only", "states_look_alike", "low_contrast_text", "low_contrast_part",
+        "text_over_picture", "vanishes", "other")
 MAX_MEASURED_SHOWN = 12
 
 SYSTEM = """\
@@ -48,10 +50,16 @@ marked only in red, a chart or map keyed only by colour, a link told from text o
 its colour, the selected tab shown only by a colour change)
 - states_look_alike: two states or choices that can no longer be told apart in one of \
 the views (on/off, selected/unselected, error/success)
-- vanishes: something that nearly disappears in one of the views
-- low_contrast: faint text, icons or control outlines that the measurements did not cover \
-(text inside pictures, icons without text, placeholder text, disabled-looking controls \
-that are in fact active)
+- vanishes: something clear in picture 1 that nearly disappears in one of the other \
+views, because only its colour set it apart from what is around it (a map's land and \
+sea, a coloured badge on a coloured bar). If it is already faint in picture 1, it is one \
+of the two below instead
+- low_contrast_text: faint text that the measurements did not cover (text inside \
+pictures, placeholder text, the words on a button or a swatch, the text of a \
+disabled-looking control that is in fact active)
+- low_contrast_part: a faint icon, control outline or mark that shows a state, that the \
+measurements did not cover (icons without text, a slider's marker, the edge of a card or \
+button, the dot or line that shows which item is selected)
 - text_over_picture: text placed over a photo or gradient where parts are hard to read
 
 For each finding say where it is on the screen in words a developer can find, who is \
@@ -167,7 +175,7 @@ def review(llm: LLM, png: bytes,
                  + "\n".join(over) if over else "")
               + ("\n\nText the screen says is there but that shows almost no contrast "
                  "where it should be. Usually it is covered by something drawn over it, "
-                 "which is fine. Report it as low_contrast only if you can see it written "
+                 "which is fine. Report it as low_contrast_text only if you can see it written "
                  "there too faintly to read:\n" + "\n".join(unseen) if unseen else "")
               + "\n\nWhat on this screen stops working for some of these people?")
     reply = ask_with_retry(llm, Request(

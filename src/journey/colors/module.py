@@ -119,7 +119,13 @@ COLOURS = Module(
           "with other colour vision see it.",
     who="people with low vision or who see colour differently",
     judge=_judge, judge_shot=_judge_shot, walks=("light", "dark"),
+    # faint text is 1.4.3, a faint icon, outline or state mark 1.4.11. Something that
+    # vanishes once its colour is gone was set apart by colour alone: 1.4.1.
+    # "low_contrast" is the one kind reviews made before colours-3 gave for both faint
+    # text and faint parts; it stays under 1.4.11, where it always was, since which it
+    # was is not saved and filing it under both rules would count it twice.
     rules={"contrast": ("1.4.3",), "text_over_picture": ("1.4.3",),
-           "icon_contrast": ("1.4.11",), "field_contrast": ("1.4.11",),
+           "low_contrast_text": ("1.4.3",), "icon_contrast": ("1.4.11",),
+           "field_contrast": ("1.4.11",), "low_contrast_part": ("1.4.11",),
            "colour_only": ("1.4.1",), "states_look_alike": ("1.4.1",),
-           "low_contrast": ("1.4.11",), "vanishes": ("1.4.11",)})
+           "vanishes": ("1.4.1",), "low_contrast": ("1.4.11",)})

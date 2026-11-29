@@ -45,9 +45,21 @@ Path("red-weak.png").write_bytes(simulate(png, "protan") or b"")
    over it is not measured.
 2. **Code renders** the screen for red-weak, green-weak, blue-weak and no-colour vision.
 3. **The model looks** at the original next to those four and reports meaning carried by
-   colour alone, states that look alike, and faint icons the measurement cannot reach.
+   colour alone, states that look alike, what vanishes once its colour is gone, and faint
+   text or faint parts (icons, outlines) the measurement cannot reach. It says whether a
+   faint thing is text or a part; it does not pick the rule.
 4. **Code sets the verdict** from the measurements and how serious the model said each
    finding is.
+5. **Code files each finding under its WCAG 2.2 rule:**
+
+   | Finding | Rule |
+   |---|---|
+   | measured text contrast, text over a picture, faint text the model saw | 1.4.3 Contrast (Minimum) |
+   | measured icon or text-field edge, a faint icon, outline or state mark the model saw | 1.4.11 Non-text Contrast |
+   | meaning by colour alone, states that look alike, what vanishes once its colour is gone | 1.4.1 Use of Color |
+
+   Reviews saved before the model told faint text from faint parts (`colours-2` and
+   earlier) have one kind, `low_contrast`, for both. It stays under 1.4.11, as it was.
 
 ## Inside
 

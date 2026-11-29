@@ -32,6 +32,11 @@ First public version, created by Mayuresh Raut.
   words; and a scorecard against the WCAG 2.2 rules.
 - Colours measures, besides text, the contrast of every icon and every text field's edge
   against WCAG's 3 to 1 for the parts of a control, from the pixels.
+- Colours files what the model sees under the right WCAG 2.2 rule: the model says whether
+  something faint is text (1.4.3 Contrast (Minimum)) or an icon or outline (1.4.11
+  Non-text Contrast), and something that vanishes once its colour is gone is filed under
+  1.4.1 Use of Color, not 1.4.11. Faint things in reviews saved before this stay under
+  1.4.11.
 - Largest text says, from code alone, when a control the journey used is no longer on
   the screen at 200%. The scorecard says it is evidence on its rules, not a claim of
   conformance.

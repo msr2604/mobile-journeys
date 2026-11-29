@@ -296,6 +296,25 @@ def test_a_finding_is_laid_against_the_rule_it_is_really_about() -> None:
     assert "4.1.3" not in {c.id for c in CRITERIA}
 
 
+def test_faint_text_faint_parts_and_what_vanishes_without_colour_fall_under_their_rules() -> None:
+    rules = modules.rules()["colours"]
+    assert rules["low_contrast_text"] == ("1.4.3",)         # faint text: Contrast (Minimum)
+    assert rules["low_contrast_part"] == ("1.4.11",)        # a faint icon or outline
+    assert rules["vanishes"] == ("1.4.1",)                  # set apart by colour alone
+    found = [Evidence(kind, "colours", "Search", "Home", kind, breaks=False)
+             for kind in ("low_contrast_text", "low_contrast_part", "vanishes")]
+    by_id = {r.id: r for r in build(found, modules.rules(), {"colours"}).rows}
+    assert [by_id[rule].findings for rule in ("1.4.3", "1.4.11", "1.4.1")] == [1, 1, 1]
+
+
+def test_a_faint_thing_saved_before_text_and_parts_were_told_apart_stays_under_1_4_11() -> None:
+    # which it was is not saved: it keeps its old rule rather than counting on two
+    assert modules.rules()["colours"]["low_contrast"] == ("1.4.11",)
+    old = Evidence("low_contrast", "colours", "Search", "Home", "faint", breaks=False)
+    by_id = {r.id: r for r in build([old], modules.rules(), {"colours"}).rows}
+    assert (by_id["1.4.11"].findings, by_id["1.4.3"].findings) == (1, 0)
+
+
 def test_nothing_is_called_met_and_the_table_can_be_pasted() -> None:
     card = build([], modules.rules(), set())
     assert {r.status for r in card.rows} == {"not checked"}

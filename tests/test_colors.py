@@ -179,6 +179,24 @@ def test_the_verdict_is_set_by_code_from_what_was_measured_and_seen() -> None:
     assert (cleaned.verdict, cleaned.seen) == ("passes", [])      # unusable findings are dropped
 
 
+def test_the_model_says_whether_a_faint_thing_is_text_or_a_part() -> None:
+    pytest.importorskip("PIL.Image")
+    png = picture((255, 255, 255), [])
+    said = [{"kind": kind, "where": "top bar", "what": "hard to see", "who": ["low vision"],
+             "severity": "minor"}
+            for kind in ("low_contrast_text", "low_contrast_part", "vanishes", "low_contrast")]
+    seen: list[Request] = []
+    result = review(reviewer(said, seen), png)
+    kinds = seen[0].schema["properties"]["findings"]["items"]["properties"]["kind"]["enum"]
+    assert {"low_contrast_text", "low_contrast_part"} <= set(kinds)
+    assert "low_contrast" not in kinds                      # text or part: the model must say
+    assert [f.kind for f in findings_of(result, "Home")] == [
+        "low_contrast_text", "low_contrast_part", "vanishes"]
+    assert set(COLOURS.rules) >= set(kinds) - {"other"}     # each kind it can say has a rule
+    assert "only its colour set it apart" in seen[0].system  # vanishing: colour alone
+    assert result.version == "colours-3"
+
+
 def test_a_bare_screenshot_is_reviewed_and_says_what_was_not_measured() -> None:
     pytest.importorskip("PIL.Image")
     png = picture((255, 255, 255), [])
