@@ -146,6 +146,19 @@ def test_the_workflows_name_what_the_documents_tell_a_maintainer_to_set_up() -> 
         assert named in guide, named
 
 
+def test_every_action_a_workflow_uses_is_named_by_its_commit() -> None:
+    """A tag can be moved to other code; a commit cannot. The version stays in a comment."""
+    used = []
+    for workflow in sorted((ROOT / ".github/workflows").glob("*.yml")):
+        for line in workflow.read_text(encoding="utf-8").splitlines():
+            found = re.search(r"\buses:\s*([^\s#]+)", line)
+            if found:
+                used.append(found.group(1))
+                action, _, ref = found.group(1).partition("@")
+                assert re.fullmatch(r"[0-9a-f]{40}", ref), f"{workflow.name}: {action}@{ref}"
+    assert len(used) >= 10
+
+
 def test_the_package_check_asks_for_every_file_of_the_dashboard_page() -> None:
     """The page is put together from all of them: one missing from the wheel breaks
     `journey serve`, and the tests (which run on the source tree) would not notice."""

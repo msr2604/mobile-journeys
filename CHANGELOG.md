@@ -151,3 +151,5 @@ First public version, created by Mayuresh Raut.
   list is not counted as an order jump. The recorded screens are test data, and what is
   not modelled (web content, headings, TalkBack's hints) is listed in the screen reader's
   README.
+- Every GitHub action the workflows use is pinned to the commit of its release (the version
+  is kept in a comment), so a moved tag cannot change what runs.
