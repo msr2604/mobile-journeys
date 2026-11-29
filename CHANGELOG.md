@@ -28,6 +28,8 @@ First public version, created by Mayuresh Raut.
   it (the default) or walked by ear (opt-in); keyboard and switch reach; colour and
   contrast, also in dark mode; the largest text; motion and vanishing messages; plain
   words; and a scorecard against the WCAG 2.2 rules.
+- Colours measures, besides text, the contrast of every icon and every text field's edge
+  against WCAG's 3 to 1 for the parts of a control, from the pixels.
 - Every walk names its theme. The ordinary walk is the light walk: the phone is set to
   light mode (dark for the dark walk), code measures what the app really shows, and the
   agent switches an app that keeps a theme of its own before a journey starts.

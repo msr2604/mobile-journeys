@@ -5,13 +5,15 @@ measured and what a model saw, in one `ColourReview`.
 
 Two halves, kept apart on purpose:
 
-- Measured (code): the contrast of each piece of text against what is behind it, against
-  the WCAG numbers (journey.colors.contrast). A number, not an opinion.
+- Measured (code): the contrast of each piece of text against what is behind it
+  (journey.colors.contrast), and of each icon and each text field's edge against what is
+  next to it (journey.colors.parts), against the WCAG numbers. A number, not an opinion.
 - Seen (model): the model looks at the screenshot next to the same screen as people with
   red-weak, green-weak and blue-weak vision and with no colour vision see it
   (journey.colors.vision), and reports what stops working: meaning carried by colour
   alone, states that look the same, parts that vanish, text over pictures, contrast in
-  places the measurement cannot reach (icons, text inside images, borders of controls).
+  places the measurement cannot reach (a switch's state, text inside images, a selected
+  tab).
 
 The verdict is set by code from the two: "fails" when a measured contrast fails or the
 model reports something serious, "check" for lesser findings, "passes" otherwise.
@@ -21,11 +23,12 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from journey.colors.contrast import TextContrast, can_measure, measure
+from journey.colors.parts import PartContrast, measure_parts
 from journey.colors.vision import KINDS, WHO, simulate
 from journey.llm import LLM, Request, ask_with_retry
 from journey.screen import Element
 
-VERSION = "colours-1"
+VERSION = "colours-2"
 PASSES, CHECK, FAILS = "passes", "check", "fails"
 KIND = ("colour_only", "states_look_alike", "low_contrast", "text_over_picture",
         "vanishes", "other")
@@ -100,6 +103,7 @@ class ColourReview:
     verdict: str                 # passes, check, fails
     summary: str
     measured: list[TextContrast] = field(default_factory=list)   # every text that was measured
+    parts: list[PartContrast] = field(default_factory=list)      # every icon and field
     seen: list[Seen] = field(default_factory=list)
     views: tuple[str, ...] = ()  # the colour-vision views the model was shown
     notes: tuple[str, ...] = ()  # what could not be done, and why
@@ -110,12 +114,18 @@ class ColourReview:
     def failed(self) -> list[TextContrast]:
         return [m for m in self.measured if not m.passes]
 
+    @property
+    def failed_parts(self) -> list[PartContrast]:
+        return [p for p in self.parts if not p.passes]
+
     def to_dict(self) -> dict[str, Any]:
         return {"verdict": self.verdict, "summary": self.summary, "version": self.version,
                 "texts_measured": len(self.measured),
                 "contrast_failures": [m.to_dict() for m in self.failed],
                 "over_picture": [m.to_dict() for m in self.measured if m.over_picture],
                 "not_seen": [m.text for m in self.measured if m.hidden],
+                "parts_measured": len(self.parts),
+                "part_failures": [p.to_dict() for p in self.failed_parts],
                 "seen": [s.to_dict() for s in self.seen], "views": list(self.views),
                 "notes": list(self.notes), "cost_usd": round(self.cost_usd, 4)}
 
@@ -126,10 +136,12 @@ def review(llm: LLM, png: bytes,
     contrast of each text is measured, without them only the model's view is given."""
     notes = []
     measured = measure(png, elements) if elements else []
+    parts = measure_parts(png, elements) if elements else []
     if not elements:
-        notes.append("no screen elements were given, so text contrast was not measured")
+        notes.append("no screen elements were given, so contrast was not measured: give "
+                     "them (--tree) to measure text, icons and text fields")
     elif not can_measure():
-        notes.append("Pillow is not installed, so text contrast was not measured")
+        notes.append("Pillow is not installed, so contrast was not measured")
     views = [(kind, picture) for kind in KINDS if (picture := simulate(png, kind))]
     if not views:
         notes.append("the colour-vision views could not be made (Pillow is not installed); "
@@ -137,6 +149,8 @@ def review(llm: LLM, png: bytes,
     failed = [m for m in measured if not m.passes][:MAX_MEASURED_SHOWN]
     lines = [f'- "{m.text}": {m.ratio} to 1 ({m.text_colour} on {m.background}), needs '
              f"{m.needed}" for m in failed]
+    weak = [f"- {p.kind} \"{p.name}\": {p.ratio} to 1 ({p.colour} against {p.background}), "
+            f"needs {p.needed}" for p in parts if not p.passes][:MAX_MEASURED_SHOWN]
     over = [f'- "{m.text}"' for m in measured if m.over_picture][:MAX_MEASURED_SHOWN]
     unseen = [f'- "{m.text}"' for m in measured if m.hidden][:MAX_MEASURED_SHOWN]
     order = ", ".join(f"picture {n}: {WHO[kind]}" for n, (kind, _) in enumerate(views, 2))
@@ -145,6 +159,10 @@ def review(llm: LLM, png: bytes,
               + ("Measured text contrast that fails the rule:\n" + "\n".join(lines)
                  if lines else "Measured text contrast: nothing failed"
                  if measured else "Text contrast was not measured.")
+              + ("\n\nMeasured contrast of icons and text fields that fails the rule "
+                 "(already recorded; do not report these again):\n" + "\n".join(weak)
+                 if weak else "\n\nMeasured contrast of icons and text fields: nothing "
+                 "failed" if parts else "")
               + ("\n\nText that sits over a picture (not measurable; look at it):\n"
                  + "\n".join(over) if over else "")
               + ("\n\nText the screen says is there but that shows almost no contrast "
@@ -157,15 +175,19 @@ def review(llm: LLM, png: bytes,
         images=(png, *(picture for _, picture in views))))
     seen = [s for s in (_seen(raw) for raw in reply.data.get("findings", [])) if s]
     summary = " ".join(str(reply.data.get("summary", "")).split())[:300]
-    return ColourReview(verdict=_verdict(measured, seen), summary=summary, measured=measured,
+    return ColourReview(verdict=_verdict(measured, seen, parts), summary=summary,
+                        measured=measured, parts=parts,
                         seen=seen, views=tuple(kind for kind, _ in views), notes=tuple(notes),
                         cost_usd=reply.cost_usd)
 
 
-def _verdict(measured: list[TextContrast], seen: list[Seen]) -> str:
-    if any(not m.passes for m in measured) or any(s.severity == "serious" for s in seen):
+def _verdict(measured: list[TextContrast], seen: list[Seen],
+             parts: list[PartContrast] | None = None) -> str:
+    weak = [p for p in parts or [] if not p.passes]
+    if (any(not m.passes for m in measured) or any(p.kind == "icon" for p in weak)
+            or any(s.severity == "serious" for s in seen)):
         return FAILS
-    return CHECK if seen else PASSES
+    return CHECK if seen or weak else PASSES
 
 
 def _seen(raw: Any) -> Seen | None:

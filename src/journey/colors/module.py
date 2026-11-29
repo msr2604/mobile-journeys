@@ -36,6 +36,15 @@ def findings_of(found: ColourReview, where: str) -> list[Finding]:
     out = [Finding("contrast", SERIOUS, where, f"“{m.text}”: {m.ratio} to 1 "
                    f"({m.text_colour} on {m.background}), needs {m.needed}")
            for m in found.failed]
+    out += [Finding("icon_contrast", SERIOUS, where, f"icon “{p.name}”: {p.ratio} to 1 "
+                    f"({p.colour} against {p.background}), needs {p.needed}")
+            for p in found.failed_parts if p.kind == "icon"]
+    # a field's edge is needed only where nothing else shows it is a field: worth a look
+    out += [Finding("field_contrast", MINOR, where, f"text field “{p.name}”: its edge is "
+                    f"{p.ratio} to 1 ({p.colour} against {p.background}); people may not see "
+                    f"where to type unless its hint or its place tells them (needs {p.needed} "
+                    "where the edge is what shows it)")
+            for p in found.failed_parts if p.kind == "field"]
     out += [Finding(s.kind, SERIOUS if s.severity == "serious" else MINOR, where,
                     f"{s.where}: {s.what}".strip(": ")
                     + (f" (affects: {', '.join(s.who)})" if s.who else ""))
@@ -56,7 +65,7 @@ def _judge(tools: Tools, walked: Walked) -> Result:
                            "setting of its own that could not be switched. Set it to follow "
                            "the phone, then walk again")
     findings: list[Finding] = []
-    cost, reviewed, skipped, measured = 0.0, 0, 0, 0
+    cost, reviewed, skipped, measured, parts = 0.0, 0, 0, 0, 0
     for key, step in screens(walked):
         memo = ("colours", walked.walk, key)     # a kind of screen is reviewed once a command
         if memo not in tools.memo and step.picture is not None:
@@ -73,6 +82,7 @@ def _judge(tools: Tools, walked: Walked) -> Result:
         found = tools.memo[memo]
         reviewed += 1
         measured += len(found.measured)
+        parts += len(found.parts)
         findings += findings_of(found, step.name)
     halted = stuck(walked, STUCK)
     if halted is not None:
@@ -88,7 +98,8 @@ def _judge(tools: Tools, walked: Walked) -> Result:
     return Result(verdict_of(findings), summary
                   + (f"; {skipped} could not be reviewed" if skipped else "")
                   + cut_short(walked),
-                  tuple(findings), {"screens": reviewed, "texts_measured": measured}, cost)
+                  tuple(findings), {"screens": reviewed, "texts_measured": measured,
+                                    "parts_measured": parts}, cost)
 
 
 def _judge_shot(tools: Tools, shot: Shot) -> Result:
@@ -97,15 +108,18 @@ def _judge_shot(tools: Tools, shot: Shot) -> Result:
     found = review(tools.model(), shot.png, shot.screen.elements if shot.screen else ())
     findings = findings_of(found, shot.name)
     return Result(verdict_of(findings), found.summary, tuple(findings),
-                  {"texts_measured": len(found.measured), "views": list(found.views),
+                  {"texts_measured": len(found.measured),
+                   "parts_measured": len(found.parts), "views": list(found.views),
                    "notes": list(found.notes)}, found.cost_usd)
 
 
 COLOURS = Module(
     key="colours", label="Colour and contrast",
-    about="Measured text contrast, and each screen as people with other colour vision see it.",
+    about="Measured contrast of text, icons and text fields, and each screen as people "
+          "with other colour vision see it.",
     who="people with low vision or who see colour differently",
     judge=_judge, judge_shot=_judge_shot, walks=("light", "dark"),
     rules={"contrast": ("1.4.3",), "text_over_picture": ("1.4.3",),
+           "icon_contrast": ("1.4.11",), "field_contrast": ("1.4.11",),
            "colour_only": ("1.4.1",), "states_look_alike": ("1.4.1",),
            "low_contrast": ("1.4.11",), "vanishes": ("1.4.11",)})

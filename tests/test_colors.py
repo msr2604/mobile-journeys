@@ -6,10 +6,12 @@ from typing import Any
 import pytest
 
 from fakes import FakeLLM, el
-from journey.colors import KINDS, luminance, measure, ratio, review, simulate
+from journey.colors import KINDS, luminance, measure, measure_parts, ratio, review, simulate
+from journey.colors.module import COLOURS, findings_of
 from journey.colors.vision import MATRICES
 from journey.imaging import brightness, theme_of
 from journey.llm import Request
+from journey.screen import Element
 
 
 def test_the_contrast_ratio_is_wcags() -> None:
@@ -246,3 +248,114 @@ def test_a_screen_is_light_or_dark_by_most_of_its_pixels() -> None:
     value = brightness(screenshot(255))
     assert value is not None
     assert value > 0.99
+
+
+# ---- the parts of a screen that are not text --------------------------------------------------
+def drawn(shapes: list[tuple[str, tuple[int, int, int, int], tuple[int, int, int]]],
+          background: tuple[int, int, int] = (255, 255, 255)) -> bytes:
+    """A flat screen with shapes: "plus" draws an icon (a cross of lines), "box" a filled
+    rectangle, "outline" a 3-pixel border, "underline" a 3-pixel line along the bottom."""
+    image = pytest.importorskip("PIL.Image")
+    draw = pytest.importorskip("PIL.ImageDraw")
+    img = image.new("RGB", (400, 800), background)
+    pen = draw.Draw(img)
+    for shape, (x1, y1, x2, y2), colour in shapes:
+        cx, cy = (x1 + x2) // 2, (y1 + y2) // 2
+        if shape == "plus":
+            pen.rectangle((cx - 12, cy - 2, cx + 12, cy + 2), fill=colour)
+            pen.rectangle((cx - 2, cy - 12, cx + 2, cy + 12), fill=colour)
+        elif shape == "box":
+            pen.rectangle((x1, y1, x2 - 1, y2 - 1), fill=colour)
+        elif shape == "outline":
+            pen.rectangle((x1, y1, x2 - 1, y2 - 1), outline=colour, width=3)
+        elif shape == "underline":
+            pen.rectangle((x1, y2 - 3, x2 - 1, y2 - 1), fill=colour)
+    out = io.BytesIO()
+    img.save(out, format="PNG")
+    return out.getvalue()
+
+
+def icon(index: int, name: str, bounds: tuple[int, int, int, int], **more: Any) -> Element:
+    return Element(index=index, cls="android.widget.ImageButton", desc=name, clickable=True,
+                   bounds=bounds, **more)
+
+
+def field(index: int, hint: str, bounds: tuple[int, int, int, int]) -> Element:
+    return Element(index=index, cls="android.widget.EditText", text=hint, clickable=True,
+                   editable=True, bounds=bounds)
+
+
+def test_an_icon_is_measured_against_its_own_background() -> None:
+    pytest.importorskip("PIL.Image")
+    png = drawn([("plus", (20, 20, 80, 80), (40, 40, 40)),          # dark on white: clear
+                 ("plus", (100, 20, 160, 80), (200, 200, 200))])    # pale grey on white
+    found = {p.name: p for p in measure_parts(png, [icon(0, "Add", (20, 20, 80, 80)),
+                                                    icon(1, "Share", (100, 20, 160, 80))])}
+    assert found["Add"].passes
+    assert found["Add"].kind == "icon"
+    assert not found["Share"].passes
+    assert found["Share"].ratio == pytest.approx(ratio((200, 200, 200), (255, 255, 255)), 0.01)
+    assert (found["Share"].colour, found["Share"].background) == ("#c8c8c8", "#ffffff")
+    assert found["Share"].needed == 3.0
+
+
+def test_what_is_not_an_icon_is_left_alone() -> None:
+    pytest.importorskip("PIL.Image")
+    png = drawn([("plus", (20, 20, 80, 80), (220, 220, 220))] * 1)
+    words = el(0, "Save", bounds=(20, 20, 80, 80))                   # a button with words
+    switch = Element(index=1, cls="android.widget.Switch", clickable=True, checkable=True,
+                     bounds=(20, 20, 80, 80))                        # its state: the model's
+    off = icon(2, "Share", (20, 20, 80, 80), enabled=False)          # switched off
+    empty = icon(3, "Nothing", (200, 200, 260, 260))                 # nothing drawn
+    row = icon(4, "Row", (0, 300, 400, 500))                         # too big to be an icon
+    assert measure_parts(png, [words, switch, off, empty, row]) == []
+    assert measure_parts(png, []) == []
+    assert measure_parts(b"", [icon(0, "Add", (20, 20, 80, 80))]) == []
+
+
+def test_a_part_with_something_drawn_over_it_is_not_measured() -> None:
+    pytest.importorskip("PIL.Image")
+    png = drawn([("plus", (20, 20, 80, 80), (220, 220, 220))])
+    share = icon(0, "Share", (20, 20, 80, 80))
+    glyph = Element(index=1, cls="android.widget.ImageView", bounds=(30, 30, 70, 70))
+    panel = Element(index=2, cls="android.widget.FrameLayout", bounds=(0, 0, 300, 800))
+    assert [p.name for p in measure_parts(png, [share, glyph])] == ["Share"]   # its own part
+    assert measure_parts(png, [share, glyph, panel]) == []           # a panel lies on top
+    assert [p.name for p in measure_parts(png, [panel, share])] == ["Share"]   # under it
+
+
+def test_a_text_field_shows_where_to_type_by_its_fill_border_or_underline() -> None:
+    pytest.importorskip("PIL.Image")
+    boxes = {"filled": (20, 100, 380, 160), "outlined": (20, 200, 380, 260),
+             "underlined": (20, 300, 380, 360), "faint": (20, 400, 380, 460),
+             "bare": (20, 500, 380, 560)}
+    png = drawn([("box", boxes["filled"], (230, 230, 240)),
+                 ("underline", boxes["filled"], (60, 60, 60)),
+                 ("outline", boxes["outlined"], (110, 110, 110)),
+                 ("underline", boxes["underlined"], (40, 40, 200)),
+                 ("outline", boxes["faint"], (225, 225, 225))])
+    found = {p.name: p for p in measure_parts(
+        png, [field(i, name, bounds) for i, (name, bounds) in enumerate(boxes.items())])}
+    assert all(p.kind == "field" for p in found.values())
+    assert [found[name].passes for name in ("filled", "outlined", "underlined")] == [True] * 3
+    assert not found["faint"].passes                                 # a border too pale to see
+    assert (found["bare"].passes, found["bare"].ratio) == (False, 1.0)   # no edge at all
+
+
+def test_a_weak_icon_fails_the_screen_and_a_field_with_no_edge_asks_for_a_look() -> None:
+    pytest.importorskip("PIL.Image")
+    weak_icon = drawn([("plus", (20, 20, 80, 80), (200, 200, 200))])
+    seen: list[Request] = []
+    result = review(reviewer([], seen), weak_icon, [icon(0, "Share", (20, 20, 80, 80))])
+    assert result.verdict == "fails"
+    assert '- icon "Share": 1.67 to 1' in seen[0].prompt            # the model is told, not asked
+    assert result.to_dict()["part_failures"][0]["name"] == "Share"
+    findings = findings_of(result, "Home")
+    assert [(f.kind, f.severity) for f in findings] == [("icon_contrast", "serious")]
+    bare = review(reviewer([], []), drawn([]), [field(0, "Search", (20, 100, 380, 160))])
+    assert bare.verdict == "check"
+    note = findings_of(bare, "Search")
+    assert [(f.kind, f.severity) for f in note] == [("field_contrast", "minor")]
+    assert "may not see where to type" in note[0].detail
+    assert set(COLOURS.rules) >= {"icon_contrast", "field_contrast"}
+    assert COLOURS.rules["icon_contrast"] == ("1.4.11",)
