@@ -130,7 +130,8 @@ export function shotUrl(state, journey, shot, small, embedded) {
   if (embedded) return `../${run}/${small && shot.thumb ? shot.thumb : shot.file}`;
   const number = (shot.file.match(/(\d+)\.png$/) || [])[1];
   const kind = small ? "thumbs" : "files";
-  return `/${kind}/${state.app.id}/${state.app.platform}/runs/${run}/shots/${number}${small ? ".jpg" : ".png"}`;
+  const walk = state.following ? `walks/${encodeURIComponent(state.following)}/` : "";
+  return `/${kind}/${state.app.id}/${state.app.platform}/${walk}runs/${run}/shots/${number}${small ? ".jpg" : ".png"}`;
 }
 
 // What the header's freshness note says, and how urgent it is.

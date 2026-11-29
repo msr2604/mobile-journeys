@@ -125,7 +125,7 @@ function render() {
   const strong = document.createElement("b");
   strong.textContent = stage.label;
   $("phase").append(strong, stage.detail ? " " + stage.detail : "");
-  if (put("run", runOptions(state))) $("run").disabled = !!EMBEDDED || (state.runs || []).length < 2;
+  if (put("run", runOptions(state))) $("run").disabled = !!EMBEDDED || (state.runs || []).length + (state.walks || []).length < 2;
   put("headline", headline(state));
   put("metrics", metrics(state, Date.now(), openGroups));
   put("filters", filterBar(journeysOf(state), ui.filter));
@@ -134,7 +134,10 @@ function render() {
     ? `Source: ${src.screens} screens and ${src.paths} paths in the code. Out of scope: ${src.screens_sign_in} need sign-in` +
       (src.screens_safety ? `, ${src.screens_safety} open only past a safety limit (paying, donating, publishing)` : "") +
       (src.screens_unseen ? `, ${src.screens_unseen} are Compose screens that cannot be told apart on the phone` : "") + `. `
-    : "") + (run && !run.is_latest ? "Showing an earlier run: journeys it did not walk are greyed out." : "");
+    : "") + (run && !run.is_latest ? "Showing an earlier run: journeys it did not walk are greyed out." : "") +
+    (state.following ? (state.following_live
+      ? ` Following the ${state.following.replace(/-/g, " ")} walk for modules: this is its own copy of the list, live. The full list comes back when it ends.`
+      : ` Showing the ${state.following.replace(/-/g, " ")} walk for modules: its own copy of the list. Pick "Latest run" for the full list.`) : "");
   renderPage();
   renderList();
   put("events", logView === "moves" ? moveLog(state, openGroups) : feed(state, logView === "events", openGroups));

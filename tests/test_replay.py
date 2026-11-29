@@ -215,8 +215,13 @@ def test_a_walk_in_dark_mode_follows_the_plain_walk_without_asking_the_model(
     dark = ctx.space.walk("dark").latest_run()
     assert dark is not None
     steps = [s for s in read_steps(dark) if s["journey_id"]]
-    assert [(s["action"], s["replayed"], s["cost_usd"]) for s in steps] == [
-        ('tap "Search"', True, 0.0), ("journey completed", True, 0.0)]
+    assert [(s["action"], s["replayed"]) for s in steps] == [
+        ('tap "Search"', True), ("journey completed", True)]
+    assert steps[0]["cost_usd"] == 0.0                       # a replayed move asks no model
+    # the second look runs beside the walk: its cost lands on whichever step is being
+    # recorded when it comes back, or after the last one, so only the total is fixed
+    late = json.loads(dark.meta.read_text())["extra"].get("late_cost_usd", 0)
+    assert sum(s["cost_usd"] for s in steps) + late == pytest.approx(0.01)
     assert "taps: tapped" not in steps[0]["thinking"]
     assert steps[0]["thinking"] == REPLAYED
     assert json.loads(dark.meta.read_text())["extra"]["replayed_moves"] == 1

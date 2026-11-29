@@ -267,12 +267,23 @@ export function coverageSheet(c) {
 
 export function runOptions(state) {
   const runs = state.runs || [], picked = state.run ? state.run.run_id : "";
-  return runs.map((r, i) => {
+  // the walks made for modules: the one going on is "now" (followed unless something else
+  // is picked); the finished ones can be picked by name. The real runs come after them.
+  const walks = (state.walks || []).map(w => {
+    const name = esc(w.walk.replace(/-/g, " "));
+    const when = w.updated_at ? new Date(w.updated_at).toLocaleString([], {month: "short",
+      day: "numeric", hour: "2-digit", minute: "2-digit"}) : "";
+    return w.live
+      ? `<option value=""${state.following === w.walk ? " selected" : ""}>Now: the ${name} walk for modules</option>`
+      : `<option value="walk:${esc(w.walk)}"${state.following === w.walk ? " selected" : ""}>Walk for modules: ${name}${when ? ` · ${esc(when)}` : ""}</option>`;
+  }).join("");
+  const live = (state.walks || []).some(w => w.live);
+  return walks + runs.map((r, i) => {
     const when = r.started_at ? new Date(r.started_at).toLocaleString([], {month: "short",
       day: "numeric", hour: "2-digit", minute: "2-digit"}) : r.run_id;
     // the newest run is picked as "the latest", not by name: the page then moves on to
     // a newer run by itself when one starts
-    return `<option value="${i === 0 ? "" : esc(r.run_id)}"${r.run_id === picked ? " selected" : ""}>` +
+    return `<option value="${i === 0 && !live ? "" : esc(r.run_id)}"${r.run_id === picked && !state.following ? " selected" : ""}>` +
       `${i === 0 ? "Latest run" : "Run"} · ${esc(when)} · ${esc(r.moves)} moves</option>`;
   }).join("") || `<option value="">no runs yet</option>`;
 }

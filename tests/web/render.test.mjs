@@ -279,3 +279,22 @@ test("the log's moves view says what the agent did, newest first, and why on req
   assert.ok(!html.includes("<script>") && !html.includes("<img"));
   assert.match(moveLog(state([], {moves: null}), new Set()), /No moves yet/);
 });
+
+test("while a walk made for modules is followed, the run picker says so first", () => {
+  const runs = [{run_id: "run-2", started_at: "", moves: 3}];
+  const html = runOptions(state([], {runs, following: "large-text", following_live: true,
+    walks: [{walk: "large-text", live: true, updated_at: ""}], run: {run_id: "walk-run", is_latest: true}}));
+  assert.match(html, /^<option value="" selected>Now: the large text walk for modules<\/option>/);
+  assert.match(html, /<option value="run-2">Latest run/);      // the real latest can still be picked
+});
+
+test("every walk made for modules can be picked; the one going on is now", () => {
+  const runs = [{run_id: "run-2", started_at: "", moves: 3}];
+  const walks = [{walk: "dark", live: true, updated_at: ""}, {walk: "plain", live: false, updated_at: ""}];
+  const following = runOptions(state([], {runs, walks, following: "dark", following_live: true, run: {run_id: "w", is_latest: true}}));
+  assert.match(following, /<option value="" selected>Now: the dark walk for modules/);
+  assert.match(following, /<option value="walk:plain">Walk for modules: plain/);
+  const picked = runOptions(state([], {runs, walks, following: "plain", following_live: false, run: {run_id: "w", is_latest: true}}));
+  assert.match(picked, /<option value="walk:plain" selected>/);
+  assert.match(picked, /<option value="">Now: the dark walk/);
+});

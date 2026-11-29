@@ -124,3 +124,10 @@ test("a walk made for modules counts as running, so the page checks often", () =
   assert.equal(isRunning({book: {phase: "explore done"}, run: {is_latest: true},
                           module_walk: {walk: "plain", updated_at: "2026-01-01T00:00:00Z"}}), true);
 });
+
+test("while a walk made for modules is followed, its screenshots come from its own folder", () => {
+  const s = {app: {id: "demo", platform: "android"}, following: "large-text"};
+  const j = {run_id: "run-9"}, shot = {file: "shots/0003.png"};
+  assert.equal(shotUrl(s, j, shot, true, false), "/thumbs/demo/android/walks/large-text/runs/run-9/shots/0003.jpg");
+  assert.equal(shotUrl({...s, following: ""}, j, shot, false, false), "/files/demo/android/runs/run-9/shots/0003.png");
+});

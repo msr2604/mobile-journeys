@@ -464,3 +464,61 @@ def test_the_fingerprint_follows_a_walk_made_for_modules(ws: Workspace) -> None:
     walk.root.mkdir(parents=True)
     write_json(walk.book, {"phase": "explore", "journeys": []})
     assert state_token(ws, APP, Platform.ANDROID) != before
+
+
+def test_the_picture_follows_a_walk_made_for_modules_while_it_goes(
+        ws: Workspace, server: str) -> None:
+    space = ws.app(APP, Platform.ANDROID)
+    walk = space.walk("dark")
+    run = walk.run("run-9")
+    run.shots.mkdir(parents=True)
+    (run.shots / "0001.png").write_bytes(PNG)
+    run.steps.write_text(json.dumps({"seq": 1, "journey_id": "search-and-read",
+                                     "showing": ["Main"], "action": "tap"}) + "\n")
+    write_json(run.meta, {"run_id": "run-9"})
+    stamp = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    write_json(walk.book, {"phase": "explore", "updated_at": stamp, "journeys": [
+        {"id": "search-and-read", "name": "Search and read", "status": "walking",
+         "run_id": "run-9", "importance": 0.9,
+         "shots": [{"seq": 1, "file": "shots/0001.png", "screen": "Home", "action": "tap"}]}]})
+    state = app_state(ws, APP, Platform.ANDROID)
+    assert state["following"] == "dark"
+    assert [j["status"] for j in state["book"]["journeys"]] == ["walking"]
+    assert state["run"]["run_id"] == "run-9"
+    assert state["run"]["is_latest"]
+    # its screenshots are served from the walk's own folder
+    status, body, _ = get(f"{server}/files/wikipedia/android/walks/dark/runs/run-9/shots/1.png")
+    assert (status, body) == (200, PNG)
+    assert get(f"{server}/files/wikipedia/android/walks/../runs/run-1/shots/1.png")[0] == 404
+    # an earlier run of the real list, when asked for, is shown as it was
+    earlier = app_state(ws, APP, Platform.ANDROID, "run-1")
+    assert earlier["following"] == ""
+    assert len(earlier["book"]["journeys"]) == 2
+    # and once the walk is done, the real list is back
+    write_json(walk.book, {"phase": "explore done", "updated_at": stamp, "journeys": []})
+    assert app_state(ws, APP, Platform.ANDROID)["following"] == ""
+
+
+def test_a_finished_walk_made_for_modules_can_be_picked_by_name(ws: Workspace) -> None:
+    space = ws.app(APP, Platform.ANDROID)
+    for name, phase in (("plain", "explore done"), ("dark", "explore")):
+        walk = space.walk(name)
+        run = walk.run(f"run-{name}")
+        run.root.mkdir(parents=True)
+        write_json(run.meta, {"run_id": f"run-{name}"})
+        stamp = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        write_json(walk.book, {"phase": phase, "updated_at": stamp, "journeys": [
+            {"id": "search-and-read", "name": f"Search ({name})", "status": "completed",
+             "importance": 0.9}]})
+    live = app_state(ws, APP, Platform.ANDROID)
+    assert [(w["walk"], w["live"]) for w in live["walks"]] == [("dark", True), ("plain", False)]
+    assert (live["following"], live["following_live"]) == ("dark", True)
+    plain = app_state(ws, APP, Platform.ANDROID, "walk:plain")     # while dark goes on
+    assert (plain["following"], plain["following_live"]) == ("plain", False)
+    assert plain["book"]["journeys"][0]["name"] == "Search (plain)"
+    assert plain["run"]["run_id"] == "run-plain"
+    assert plain["moves"]["of"] == "the plain walk"                # its own moves, too
+    token = state_token(ws, APP, Platform.ANDROID, "walk:plain")
+    assert token != state_token(ws, APP, Platform.ANDROID)
+    # a name that is not a walk shows the real list, never a folder elsewhere
+    assert app_state(ws, APP, Platform.ANDROID, "walk:../..")["following"] == ""
