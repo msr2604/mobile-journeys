@@ -4,10 +4,14 @@ Each call is one headless `claude -p` run that returns a JSON answer matching a 
 call is boxed in on purpose, because part of what the model reads (web pages, app screens)
 is written by strangers:
 
-- no settings, hooks, plugins, MCP servers, CLAUDE.md or memory are loaded
+- none of your settings, hooks, plugins, MCP servers, CLAUDE.md or memory are loaded
 - the only tools are the ones the request needs: none, or web search/fetch. Screenshots
   travel inside the message itself, so a call that looks at the phone has no tools at all
   (and needs no extra turn to open a file)
+- research keeps off blocked sites (source code, app downloads): page fetches are refused
+  by permission rules, and a hook of journey's own (`search_guard.py`, passed with
+  `--settings`) adds those sites to every web search's `blocked_domains`. If the hook
+  fails, the tool call is refused, never run unfiltered
 - the environment is scrubbed of API keys and Claude settings, so the plan is used and
   nothing leaks in from a parent session
 """
@@ -15,8 +19,11 @@ is written by strangers:
 import base64
 import json
 import os
+import re
+import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 from collections.abc import Callable
@@ -34,6 +41,10 @@ EXE_ENV = "JOURNEY_CLAUDE"
 TIMEOUT_S = 600.0           # one answer, start-up included
 WEB_TIMEOUT_S = 1500.0      # a research probe: many searches and page reads
 ISOLATE_ENV = {"CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
+HOOK_TIMEOUT_S = 30
+GUARD = Path(__file__).with_name("search_guard.py")
+# `onFailure: "block"` (a hook that cannot run refuses the call) needs this version or later
+HOOKS_FAIL_SAFE = (2, 1, 295)
 LIMIT_WORDS = ("usage limit", "limit reached", "out of usage", "hit your limit",
                "limit will reset", "reached your limit")
 
@@ -66,6 +77,7 @@ class ClaudeCodeLLM:
         self._exe = exe
         self._run = runner
         self._plan_checked = False
+        self._hooks_checked = False
         self._lock = Lock()
 
     # ---- public --------------------------------------------------------------------
@@ -73,6 +85,8 @@ class ClaudeCodeLLM:
         if request.web and request.images:
             raise LLMError("a call may read the web or look at screenshots, not both")
         self._require_plan()
+        if request.web and request.blocked_domains:
+            self._require_safe_hooks()
         started = time.monotonic()
         with tempfile.TemporaryDirectory(prefix="journey_call_") as tmp:
             box = Path(tmp)
@@ -119,12 +133,12 @@ class ClaudeCodeLLM:
         if request.web:
             cmd += ["--tools", "WebSearch,WebFetch", "--allowed-tools", "WebSearch WebFetch"]
             if request.blocked_domains:
-                # only a page fetch can be refused by site; a search cannot, so a result
-                # may name such a page (the docs say so, and the quote check never opens it)
                 # a rule names one site, not its subdomains (gist.github.com): both
                 cmd += ["--disallowed-tools", " ".join(
                     f"WebFetch(domain:{host})" for d in request.blocked_domains
                     for host in (d, f"*.{d}"))]
+                # a permission rule takes no site for a search: the hook filters it
+                cmd += ["--settings", json.dumps(guard_settings(request.blocked_domains))]
         else:
             cmd += ["--tools", ""]
         if request.images:
@@ -148,6 +162,27 @@ class ClaudeCodeLLM:
         return True, f"Claude plan ({status['subscriptionType']})"
 
     # ---- private -------------------------------------------------------------------
+    def _require_safe_hooks(self) -> None:
+        """Refuse to search with a Claude Code too old to block a call whose hook failed:
+        there, a hook that cannot run lets the search through unfiltered."""
+        with self._lock:
+            if self._hooks_checked:
+                return
+            try:
+                done = self._run([self._claude(), "--version"], capture_output=True,
+                                 text=True, timeout=30, env=clean_env())
+                found = re.search(r"(\d+)\.(\d+)\.(\d+)", done.stdout or "")
+            except (OSError, subprocess.SubprocessError):
+                found = None
+            version = tuple(int(n) for n in found.groups()) if found else None
+            if version is None or version < HOOKS_FAIL_SAFE:
+                need = ".".join(map(str, HOOKS_FAIL_SAFE))
+                raise ConfigError(
+                    f"research needs Claude Code {need} or later, so that a search that "
+                    "cannot be filtered is refused (`claude update`); found "
+                    + (".".join(map(str, version)) if version else "no readable version"))
+            self._hooks_checked = True
+
     def _claude(self) -> str:
         if self._exe is None:
             self._exe = find_claude()
@@ -161,6 +196,18 @@ class ClaudeCodeLLM:
             if not ok:
                 raise ConfigError(why)
             self._plan_checked = True
+
+
+def guard_settings(blocked_domains: tuple[str, ...]) -> dict[str, Any]:
+    """Settings for one research call: `search_guard.py` runs before every web search and
+    page fetch, with the blocked sites as its arguments. `onFailure: "block"` refuses the
+    call if the hook cannot start, crashes, times out or answers nonsense."""
+    command = " ".join(shlex.quote(part) for part in
+                       (sys.executable, "-I", str(GUARD), *blocked_domains))
+    return {"hooks": {"PreToolUse": [{
+        "matcher": "WebSearch|WebFetch",
+        "hooks": [{"type": "command", "command": command, "timeout": HOOK_TIMEOUT_S,
+                   "onFailure": "block"}]}]}}
 
 
 def parse_result(done: "subprocess.CompletedProcess[str]") -> tuple[dict[str, Any], dict[str, Any]]:

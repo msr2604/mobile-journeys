@@ -29,10 +29,11 @@ print(reply.data["colour"], reply.cost_usd)
 | Uses | Claude Code on a Claude plan | the Anthropic API, billed per call |
 | Turn on | nothing | `JOURNEY_BACKEND=api` and `ANTHROPIC_API_KEY` |
 
-Each call is boxed in: no settings or memory are loaded, a move of the agent gets no
-tools at all, and only research may search the web. journey never switches to the API by
-itself.
+Each call is boxed in: none of your settings or memory are loaded, a move of the agent
+gets no tools at all, and only research may search the web, never on a blocked site.
+journey never switches to the API by itself.
 
 ## Inside
 
-`port.py` the interface · `claude_code.py` · `api.py` the two adapters
+`port.py` the interface · `claude_code.py` · `api.py` the two adapters ·
+`search_guard.py` the hook that keeps blocked sites out of a plan call's web search

@@ -40,9 +40,9 @@ flowchart LR
   gives "found N of about M" and not only "we stopped finding more".
 - **Research stays off the app's source**, so it stays independent of the code: pages on
   source-code hosts, app-binary sites and the app's own repository hosts are refused to
-  the model's page fetches, and the quote check never opens one (it is marked "blocked").
-  On the Claude plan a web search cannot be limited by site, so a search result may still
-  name such a page; on the Anthropic API those sites are left out of search too.
+  the model's page fetches and left out of its web search results, and the quote check
+  never opens one (it is marked "blocked"). On the Claude plan a hook of journey's own adds
+  them to every search's blocked sites, and a search whose hook cannot run is refused.
 
 ## Inside
 

@@ -127,16 +127,23 @@ judge a button it cannot read.
 
 ## The model call
 
-Each call to the model is isolated (`journey/llm/claude_code.py`): no settings, hooks,
-plugins, MCP servers, CLAUDE.md or memory; tools limited to what the call needs. A call
+Each call to the model is isolated (`journey/llm/claude_code.py`): none of your settings,
+hooks, plugins, MCP servers, CLAUDE.md or memory; tools limited to what the call needs. A call
 that looks at the phone has no tools at all: the screenshot travels inside the message.
 The environment is scrubbed of API keys. Research calls get web search and fetch and nothing else. Source-code
-hosts, app-binary sites and the app's own repository hosts are blocked for fetching a page
-on both backends; on the Anthropic API they are also left out of search results. On the
-Claude plan a web search cannot be limited by site (Claude Code's own permission rules
-take no site for it), so a result may still name such a page, which the model cannot then
-open (and is told never to read). A blocked site is blocked with its subdomains
-(`gist.github.com` as well as `github.com`).
+hosts, app-binary sites and the app's own repository hosts are refused to page fetches and
+left out of search results, on both backends. On the Anthropic API they go in the search
+and fetch tools' `blocked_domains`. On the Claude plan, Claude Code's permission rules
+refuse a page fetch by site but take no site for a search, so each research call also gets
+one hook of journey's own (`journey/llm/search_guard.py`, passed with `--settings`). It runs
+before every web search and adds the blocked sites to the search's `blocked_domains`, so
+the search leaves their pages out and the model never sees them. A search the model limited
+to some sites keeps only the ones clear of every blocked site, and is refused if none is
+left. The hook also refuses a page fetch on a blocked site, a second lock behind the
+permission rules. It fails closed: it is set to refuse the call if it cannot start,
+crashes, times out or answers something unreadable, and journey will not research with a
+Claude Code older than 2.1.295, which would let such a call through. A blocked site is
+blocked with its subdomains (`gist.github.com` as well as `github.com`).
 
 ## The source check
 

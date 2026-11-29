@@ -3,7 +3,9 @@
 import base64
 import io
 import json
+import shlex
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -11,8 +13,8 @@ import pytest
 
 from fakes import PNG
 from journey.errors import ConfigError, LLMError, PlanLimitError
-from journey.llm import ClaudeCodeLLM, Request, ask_with_retry
-from journey.llm.claude_code import clean_env
+from journey.llm import ClaudeCodeLLM, Request, ask_with_retry, search_guard
+from journey.llm.claude_code import GUARD, clean_env
 from journey.llm.images import for_model
 
 SCHEMA = {"type": "object", "properties": {"answer": {"type": "string"}}}
@@ -20,11 +22,14 @@ SIGNED_IN = json.dumps({"loggedIn": True, "authMethod": "claude.ai", "subscripti
 
 
 class Runner:
-    """Stands in for subprocess.run: answers `auth status`, then the scripted results."""
+    """Stands in for subprocess.run: answers `auth status` and `--version`, then the
+    scripted results."""
 
-    def __init__(self, *results: Any, auth: str = SIGNED_IN) -> None:
+    def __init__(self, *results: Any, auth: str = SIGNED_IN,
+                 version: str = "2.1.300 (Claude Code)") -> None:
         self.results = list(results)
         self.auth = auth
+        self.version = version
         self.calls: list[tuple[list[str], dict[str, Any]]] = []
         self.files_seen: list[bool] = []
 
@@ -32,6 +37,8 @@ class Runner:
         self.calls.append((cmd, kwargs))
         if cmd[1:3] == ["auth", "status"]:
             return subprocess.CompletedProcess(cmd, 0, self.auth, "")
+        if cmd[1:] == ["--version"]:
+            return subprocess.CompletedProcess(cmd, 0, self.version, "")
         box = Path(kwargs["cwd"])
         self.files_seen.append((box / "system.txt").is_file()
                                and not list(box.glob("screen_*")))
@@ -109,13 +116,157 @@ def test_a_stream_without_a_result_line_is_an_error() -> None:
 def test_research_gets_web_tools_and_the_blocked_sites() -> None:
     runner = Runner(result({"answer": "ok"}))
     llm(runner).ask(Request("s", "p", SCHEMA, web=True, blocked_domains=("github.com",)))
-    cmd, kwargs = runner.calls[1]
+    cmd, kwargs = runner.calls[-1]
     assert cmd[cmd.index("--tools") + 1] == "WebSearch,WebFetch"
     # the site and every subdomain of it (gist.github.com): a rule names one site only
     assert cmd[cmd.index("--disallowed-tools") + 1] == (
         "WebFetch(domain:github.com) WebFetch(domain:*.github.com)")
     assert "Read" not in cmd                          # the web and files never mix
     assert kwargs["timeout"] > 1000
+
+
+def test_research_searches_go_through_the_guard_hook() -> None:
+    runner = Runner(result({"answer": "ok"}))
+    llm(runner).ask(Request("s", "p", SCHEMA, web=True,
+                            blocked_domains=("github.com", "apkpure.com")))
+    cmd, _ = runner.calls[-1]
+    # the user's own settings stay out; only these flag settings load
+    assert cmd[cmd.index("--setting-sources") + 1] == ""
+    settings = json.loads(cmd[cmd.index("--settings") + 1])
+    assert list(settings) == ["hooks"]
+    (group,) = settings["hooks"]["PreToolUse"]
+    assert group["matcher"] == "WebSearch|WebFetch"
+    (hook,) = group["hooks"]
+    assert hook["type"] == "command"
+    assert hook["onFailure"] == "block"               # a broken hook refuses the search
+    assert 0 < hook["timeout"] <= 60
+    argv = shlex.split(hook["command"])
+    assert argv[:3] == [sys.executable, "-I", str(GUARD)]
+    assert GUARD.is_file()
+    assert argv[3:] == ["github.com", "apkpure.com"]
+
+
+def test_the_written_hook_command_runs_and_filters_a_search() -> None:
+    runner = Runner(result({"answer": "ok"}))
+    llm(runner).ask(Request("s", "p", SCHEMA, web=True, blocked_domains=("github.com",)))
+    cmd, _ = runner.calls[-1]
+    hook = json.loads(cmd[cmd.index("--settings") + 1])["hooks"]["PreToolUse"][0]["hooks"][0]
+    out = run_shell(hook["command"], {"tool_name": "WebSearch",
+                                      "tool_input": {"query": "app tour"}})
+    assert out.returncode == 0, out.stderr
+    updated = json.loads(out.stdout)["hookSpecificOutput"]["updatedInput"]
+    assert updated == {"query": "app tour", "blocked_domains": ["github.com"]}
+
+
+def test_a_web_call_without_blocked_sites_gets_no_hook() -> None:
+    runner = Runner(result({"answer": "ok"}))
+    llm(runner).ask(Request("s", "p", SCHEMA, web=True))
+    cmd, _ = runner.calls[-1]
+    assert "--settings" not in cmd
+    assert not any(c[1:] == ["--version"] for c, _ in runner.calls)
+
+
+@pytest.mark.parametrize("version", ["2.1.294 (Claude Code)", "", "claude"])
+def test_research_refuses_a_claude_code_that_would_run_a_failed_hook(version: str) -> None:
+    runner = Runner(result({"answer": "ok"}), version=version)
+    with pytest.raises(ConfigError, match=r"2\.1\.295"):
+        llm(runner).ask(Request("s", "p", SCHEMA, web=True, blocked_domains=("github.com",)))
+    assert all(c[1:] in (["auth", "status"], ["--version"]) for c, _ in runner.calls)
+
+
+def test_the_version_is_checked_once() -> None:
+    runner = Runner(result({"answer": "a"}), result({"answer": "b"}))
+    model = llm(runner)
+    for _ in range(2):
+        model.ask(Request("s", "p", SCHEMA, web=True, blocked_domains=("github.com",)))
+    assert sum(c[1:] == ["--version"] for c, _ in runner.calls) == 1
+
+
+# ---- the hook script itself: hook JSON in on stdin, a decision out ---------------------
+def run_shell(command: str, event: Any) -> subprocess.CompletedProcess[str]:
+    stdin = event if isinstance(event, str) else json.dumps(event)
+    # through a shell, as Claude Code runs a hook's command
+    return subprocess.run(["/bin/sh", "-c", command], input=stdin, capture_output=True,
+                          text=True, timeout=30, check=False)
+
+
+def guard(event: Any, *blocked: str) -> subprocess.CompletedProcess[str]:
+    command = " ".join(shlex.quote(p) for p in (sys.executable, "-I", str(GUARD), *blocked))
+    return run_shell(command, event)
+
+
+def answer(done: subprocess.CompletedProcess[str]) -> dict[str, Any]:
+    assert done.returncode == 0, done.stderr
+    out: dict[str, Any] = json.loads(done.stdout)["hookSpecificOutput"]
+    assert out["hookEventName"] == "PreToolUse"
+    return out
+
+
+def search_event(**tool_input: Any) -> dict[str, Any]:
+    return {"session_id": "x", "hook_event_name": "PreToolUse", "tool_name": "WebSearch",
+            "tool_input": {"query": "podcast app", **tool_input}, "tool_use_id": "toolu_1"}
+
+
+def test_the_hook_adds_the_blocked_sites_to_a_search() -> None:
+    out = answer(guard(search_event(), "github.com", "apkpure.com"))
+    assert out["permissionDecision"] == "allow"
+    assert out["updatedInput"] == {"query": "podcast app",
+                                   "blocked_domains": ["github.com", "apkpure.com"]}
+
+
+def test_the_hook_keeps_the_models_own_blocked_sites_and_other_fields() -> None:
+    out = answer(guard(search_event(blocked_domains=["reddit.com", "github.com"],
+                                    mode="standard"), "github.com"))
+    assert out["updatedInput"] == {"query": "podcast app", "mode": "standard",
+                                   "blocked_domains": ["github.com", "reddit.com"]}
+
+
+def test_a_search_limited_to_some_sites_drops_the_blocked_ones() -> None:
+    # the two lists cannot go together; allowed sites clear of every blocked one already
+    # keep the blocked ones out, and a parent site would let a blocked subdomain in
+    event = search_event(allowed_domains=["play.google.com", "gist.github.com",
+                                          "githubusercontent.com", "https://GitHub.com/x"])
+    out = answer(guard(event, "github.com", "raw.githubusercontent.com"))
+    assert out["permissionDecision"] == "allow"
+    assert out["updatedInput"] == {"query": "podcast app",
+                                   "allowed_domains": ["play.google.com"]}
+
+
+def test_a_search_limited_to_blocked_sites_only_is_refused() -> None:
+    out = answer(guard(search_event(allowed_domains=["github.com"]), "github.com"))
+    assert out["permissionDecision"] == "deny"
+    assert "blocked" in out["permissionDecisionReason"]
+
+
+@pytest.mark.parametrize(("url", "refused"), [
+    ("https://github.com/acme/app", True), ("https://gist.github.com/x", True),
+    ("http://GITHUB.COM./", True), ("", True),
+    ("https://notgithub.com/", False), ("https://example.com/github.com", False)])
+def test_the_hook_refuses_a_page_fetch_on_a_blocked_site(url: str, refused: bool) -> None:
+    done = guard({"tool_name": "WebFetch", "tool_input": {"url": url, "prompt": "?"}},
+                 "github.com")
+    if refused:
+        assert answer(done)["permissionDecision"] == "deny"
+    else:
+        assert (done.returncode, done.stdout) == (0, "")   # left to the usual rules
+
+
+def test_the_hook_lets_other_tools_be() -> None:
+    done = guard({"tool_name": "Read", "tool_input": {"file_path": "/x"}}, "github.com")
+    assert (done.returncode, done.stdout) == (0, "")
+
+
+@pytest.mark.parametrize("stdin", ["", "not json", "[]",
+                                   json.dumps({"tool_name": "WebSearch"})])
+def test_a_hook_input_it_cannot_read_refuses_the_call(stdin: str) -> None:
+    done = guard(stdin, "github.com")
+    assert done.returncode == search_guard.BLOCK == 2   # exit 2: Claude Code refuses it
+    assert done.stdout == ""
+    assert "search guard" in done.stderr
+
+
+def test_a_hook_without_blocked_sites_refuses_the_call() -> None:
+    assert guard(search_event()).returncode == 2
 
 
 def test_web_and_screenshots_cannot_be_combined() -> None:
