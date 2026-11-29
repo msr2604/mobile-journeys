@@ -368,3 +368,15 @@ def test_a_screen_read_again_while_the_walk_waits_for_it_is_not_a_problem() -> N
     assert "Home feed" in still.examples[0]
     quiet = {s.id for s in collect({"journeys": []}, waited, [])}
     assert "screen_still_changing" not in quiet
+
+
+def test_a_phone_slow_to_read_its_screen_is_a_signal_with_its_numbers() -> None:
+    slow = [step(reads=[5.0, 6.0]), step(reads=[7.0]), step(reads=[0.9])]
+    found = {s.id: s for s in collect({"journeys": []}, slow, [])}["slow_screen_reads"]
+    assert (found.count, found.total) == (3, 4)
+    assert "5.5 s a read (median of 4 reads; slowest 1 in 10: 7.0 s)" in found.fact
+    assert "computer busy" in found.fact
+    quick = [step(reads=[0.8, 0.9]), step(reads=[1.2])]
+    old = [step(look_s=9.0, relooks=0, settled=True)]          # from before reads were timed
+    for steps in (quick, old):
+        assert "slow_screen_reads" not in {s.id for s in collect({"journeys": []}, steps, [])}

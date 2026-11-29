@@ -10,6 +10,9 @@ import { STATUS, STOPPED, counts, visible, grouped, evidence, timing, shotUrl, j
 
 const FEED_SHOWN = 8;        // changes shown at once; the earlier ones are one click away
 const PHONE_MOVES = 4;       // the agent's last moves shown beside the phone's screen
+// a read of the phone's screen slower than this (median, seconds) is worth a word: on a
+// quiet computer it takes about 1 s (journey.lessons.signals says the same)
+const SLOW_READ_S = 3;
 const CHECK_MARK = {found: "quote found", not_found: "quote not on the page",
                     unreachable: "page could not be read",
                     blocked: "not opened: a source-code host"};
@@ -114,6 +117,11 @@ export function moreNumbers(state, now) {
       out.push(`Each move: ${Math.round(t.perMoveMs / 1000)} s` +
         (t.split ? ` (look ${t.split.look_s} s · model ${t.split.model_s} s · act ${t.split.act_s} s)` : "") +
         (sp && sp.cost_usd && sp.costed_moves ? ` · $${(sp.cost_usd / sp.costed_moves).toFixed(3)}` : ""));
+    }
+    const r = run.screen_reads;
+    if (r && r.reads) {
+      out.push(`Reading the screen: ${r.median_s.toFixed(1)} s a read (slowest 1 in 10: ${r.p90_s.toFixed(1)} s, ${plural(r.reads, "read")})` +
+        (r.median_s > SLOW_READ_S ? " · slow: something else may be keeping this computer busy" : ""));
     }
     if (sp) {
       out.push(`Model: ${millions(sp.tokens_in)} tokens in · ${millions(sp.tokens_out)} out` +

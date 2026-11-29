@@ -32,7 +32,7 @@ from journey.activity import NOW, RUNNING
 from journey.book import read_book, read_events
 from journey.catalog import App, Platform, all_apps
 from journey.coverage import measure, seen_from_steps
-from journey.explore.recorder import read_steps
+from journey.explore.recorder import read_steps, screen_reads, step_reads
 from journey.lessons.lesson import Decision, LessonBook
 from journey.live.feed import digest
 from journey.live.progress import (
@@ -416,14 +416,18 @@ def _run(run_space: RunSpace | None, steps: list[dict[str, Any]],
     timed = [s for s in steps if s.get("total_s")]
     n = len(timed) or 1
     walked = {s["journey_id"] for s in steps if s.get("action") in ENDED and s.get("journey_id")}
+    meta = _read_json(run_space.meta)
     return {
-        **_read_json(run_space.meta), "run_id": run_space.root.name, "is_latest": is_latest,
+        **meta, "run_id": run_space.root.name, "is_latest": is_latest,
         "moves": len(steps), "journeys_ended": len(walked),
         "model_seconds": round(sum(float(s.get("seconds") or 0) for s in steps), 1),
         "refused": sum(1 for s in steps if "refused by the guard" in s.get("outcome", "")),
         "missed": sum(1 for s in steps if s.get("prev_worked") == "no"),
-        "spent": _spent(steps, float((_read_json(run_space.meta).get("extra") or {})
-                                     .get("late_cost_usd") or 0)),
+        "spent": _spent(steps, float((meta.get("extra") or {}).get("late_cost_usd") or 0)),
+        # how long one read of the screen took: saved when the run ended, counted from the
+        # step log while it goes on; None for runs from before reads were timed
+        "screen_reads": (meta.get("extra") or {}).get("screen_reads")
+        or screen_reads(step_reads(steps)),
         # where a move's time goes, for runs that recorded it
         "timing": {"look_s": round(sum(s.get("look_s", 0) for s in timed) / n, 1),
                    "model_s": round(sum(s.get("seconds", 0) for s in timed) / n, 1),

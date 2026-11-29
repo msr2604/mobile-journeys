@@ -166,6 +166,8 @@ class Mover:
         self._seq = 0
         self._failures = 0
         self._relooks = 0                # times the last look had to be taken again
+        self._reads: list[float] = []    # seconds each full read of the screen took, this run
+        self._step_reads: list[float] = []   # ...since the last step was logged
         self._last_signature = ""
         self._last_png = b""
         self._last_acted = False
@@ -177,6 +179,11 @@ class Mover:
     def moves(self) -> int:
         """Moves made so far in this run."""
         return self._seq
+
+    @property
+    def reads(self) -> tuple[float, ...]:
+        """Seconds each full read of the screen (elements + screenshot) took in this run."""
+        return tuple(self._reads)
 
     @property
     def failures(self) -> int:
@@ -331,6 +338,8 @@ class Mover:
         wait = max(limit, self._settle_seconds) if self._settle_seconds > 0 else 0
         look = settled_look(self._device, self._sleep, wait)
         self._relooks, self._settled = look.relooks, look.settled
+        self._reads += look.reads
+        self._step_reads += look.reads
         return look.obs
 
     def _probe(self, obs: Observation, notices: list[str]) -> Observation:
@@ -565,7 +574,8 @@ class Mover:
             outcome=outcome.detail, done=outcome.done, shot=shot_file, signature=signature,
             thumb=thumb, prev_worked=turn.worked.value, prev_note=turn.result_note,
             fresh_start=fresh_start, look_s=timing[0], act_s=timing[1], total_s=timing[2],
-            relooks=self._relooks, settled=self._settled, probe=probe_file, tree=tree_file,
+            relooks=self._relooks, settled=self._settled, reads=tuple(self._step_reads),
+            probe=probe_file, tree=tree_file,
             kind="" if ending else turn.action.type.value, target=outcome.target,
             text="" if ending else turn.action.text,
             submit=not ending and turn.action.submit,
@@ -574,6 +584,7 @@ class Mover:
             seconds=spent.seconds, tokens_in=spent.tokens_in, tokens_out=spent.tokens_out,
             cost_usd=round(spent.cost_usd + self.late_cost(), 4), variants=variants,
             screen_kind=frame_of(obs.elements)))
+        self._step_reads = []
         self._last_signature = signature
         self._last_png = obs.png
         self._last_refused = "refused by the guard" in outcome.detail

@@ -19,6 +19,9 @@ def local_time(at: str) -> str:
     return when.astimezone().strftime("%H:%M:%S")
 
 
+SLOW_READ_S = 3.0        # a read of the phone's screen this slow (median) is worth a word
+
+
 STEP_MARK = {"done": "✓", "now": "▶", "todo": "○"}
 ENDED = {"done": "finished", "paused": "paused at the plan's limit", "failed": "failed",
          "stopped": "stopped by a person", "died": "stopped unexpectedly"}
@@ -71,6 +74,12 @@ def render(state: dict[str, Any], width: int = 100) -> str:
                      f"screens ({coverage['screen_share']:.0%}), "
                      f"{coverage['paths_covered']}/{coverage['paths_in_scope']} paths "
                      f"({coverage['path_share']:.0%})")
+    reads = (state.get("run") or {}).get("screen_reads")
+    if reads and reads.get("reads"):
+        lines.append(f"  reading the screen: {reads['median_s']:.1f} s a read (slowest 1 in "
+                     f"10: {reads['p90_s']:.1f} s)" + (
+                         "; slow: something else may be keeping this computer busy"
+                         if reads["median_s"] > SLOW_READ_S else ""))
     lines.append("")
     for j in book.get("journeys", []):
         if j["status"] == "removed":

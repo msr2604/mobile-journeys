@@ -125,3 +125,10 @@ First public version, created by Mayuresh Raut.
   over a screen (find in article) is known by its own ids, and not photographed again
   after the next move inside it. After the pictures, the next move waits up to ten
   seconds for the app to finish drawing the screen again.
+- Each run records how long the phone took to read its screen: every read (elements and
+  screenshot) is timed in the step log, and the run's record keeps the median, the slowest
+  1 in 10 and the count (`screen_reads`), for the full run, walks made for modules and the
+  second pass. The dashboard's "More numbers" and `journey status` show it in one line and
+  say when it is slow; a median over 3 s is a lesson signal (`slow_screen_reads`), so
+  `journey reflect` can suggest checking what else is running on the machine. Runs saved
+  before this show nothing.

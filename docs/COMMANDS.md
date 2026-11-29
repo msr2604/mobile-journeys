@@ -83,9 +83,12 @@ workspace/apps/wikipedia/android/
     shots/  thumbs/    every screenshot, full size and small; shots/0001.json is the same
                        screen as a screen reader gets it; shots/0001.dark.png (and .json)
                        the same screen in dark mode, and so on for what was kept
-    steps.jsonl        every move: what the agent saw, thought and did, timing, cost
+    steps.jsonl        every move: what the agent saw, thought and did, timing (with
+                       how long each read of the screen took), cost
     coverage.json      which in-scope screens were reached and which paths were taken
-    run.json           the run's settings and how it ended
+    run.json           the run's settings and how it ended; `screen_reads` in `extra`:
+                       the median time one read of the screen took (its elements and a
+                       screenshot), the slowest 1 in 10, and how many reads there were
 workspace/lessons.json suggested changes to journey itself
 workspace/apps.toml    your own apps (optional)
 workspace/sources/     source checkouts, one folder per repository
@@ -98,7 +101,11 @@ The dashboard has three views:
   walked, the phone's latest screen and the agent's last moves are next to it. Under that,
   the run being made (or the latest one): journeys walked and how each ended, a few
   numbers (coverage, time, cost), and the journeys with their screenshots. "More numbers"
-  and the log (the agent's moves, what changed, every event) are one click away.
+  and the log (the agent's moves, what changed, every event) are one click away. Among
+  the numbers: "Reading the screen: 0.8 s a read (slowest 1 in 10: 1.4 s)". About 1 s is
+  usual; several seconds means the computer the phone runs on is busy, and the line says
+  so (`journey status` shows the same line). Runs saved before reads were timed show
+  nothing there rather than a guess.
 - **Runs**: every run so far, newest first: the runs of the whole list and every walk made
   for modules (the light walk, the second pass, a walk by ear). Open one to see its
   journeys and screenshots as they were in that run.

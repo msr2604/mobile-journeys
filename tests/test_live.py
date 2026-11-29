@@ -319,6 +319,24 @@ def test_a_runs_time_split_is_reported_when_steps_were_timed(ws: Workspace) -> N
     info = app_state(ws, APP, Platform.ANDROID)["run"]
     assert info["timing"] == {"look_s": 0.4, "model_s": 7.0, "act_s": 2.2, "total_s": 10.0}
     assert info["journeys_ended"] == 1
+    assert info["screen_reads"] is None       # a run from before reads were timed: nothing
+
+
+def test_how_long_a_read_of_the_screen_took_comes_from_the_run_or_its_steps(
+        ws: Workspace) -> None:
+    run = ws.app(APP, Platform.ANDROID).run("run-1")
+    run.steps.write_text("\n".join(json.dumps(s) for s in [
+        {"seq": 1, "showing": [], "reads": [0.7, 0.9]},
+        {"seq": 2, "showing": [], "reads": [0.8]}]) + "\n")
+    going = app_state(ws, APP, Platform.ANDROID)["run"]["screen_reads"]
+    assert going == {"median_s": 0.8, "p90_s": 0.9, "reads": 3}
+    meta = json.loads(run.meta.read_text())
+    meta["extra"] = {"screen_reads": {"median_s": 5.5, "p90_s": 7.0, "reads": 40}}
+    run.meta.write_text(json.dumps(meta))
+    state = app_state(ws, APP, Platform.ANDROID)
+    assert state["run"]["screen_reads"]["median_s"] == 5.5      # the run's own, once saved
+    text = render(state)
+    assert "reading the screen: 5.5 s a read (slowest 1 in 10: 7.0 s); slow:" in text
 
 
 def test_the_feed_tells_a_claim_from_a_confirmation_and_says_what_stopped_a_walk() -> None:

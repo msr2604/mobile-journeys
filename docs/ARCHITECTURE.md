@@ -159,7 +159,7 @@ never abandons journeys it has not tried. Two safety valves exist and are named 
 1. `signals.collect` reads the step log, the journey list and the change log and counts
    plain facts: guard refusals, moves held back because the screen changed, moves that
    missed, unconfirmed "done" claims, walks that ran out of moves, research the app
-   contradicted, quotes not found on their page.
+   contradicted, quotes not found on their page, a phone slow to read its screen.
 2. `reflect` gives those facts to a model and asks what journey should do differently. A
    suggestion is kept only if it cites a signal that exists and names a known area. Code
    sets the confidence from the counts, not from the model's tone.

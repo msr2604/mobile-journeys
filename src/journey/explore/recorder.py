@@ -1,7 +1,10 @@
 """What a run leaves behind: screenshots, a step log, and a small record of the run itself."""
 
 import json
+import math
 import re
+import statistics
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
@@ -36,6 +39,8 @@ class Step:
     total_s: float = 0.0             # the whole turn
     relooks: int = 0                 # times the screen was still changing and was read again
     settled: bool = True             # False: it was still changing when the wait ran out
+    reads: tuple[float, ...] = ()    # seconds each full read of the screen (elements +
+                                     # screenshot) took since the step before; part of look_s
     probe: str = ""                  # what the walk's probes found on this screen (a file)
     tokens_in: int = 0
     tokens_out: int = 0
@@ -129,6 +134,22 @@ class Recorder:
 
     def save_run(self, record: RunRecord) -> None:
         write_json(self._space.meta, asdict(record))
+
+
+def screen_reads(seconds: Iterable[float]) -> dict[str, Any] | None:
+    """How long the phone took to read its screen (elements + screenshot), over a run's
+    reads: the median, the slowest 1 in 10 (90th percentile) and how many there were. None
+    when none were timed: runs saved before reads were timed have no such figure."""
+    times = sorted(float(t) for t in seconds)
+    if not times:
+        return None
+    return {"median_s": round(statistics.median(times), 2),
+            "p90_s": times[math.ceil(0.9 * len(times)) - 1], "reads": len(times)}
+
+
+def step_reads(steps: Sequence[Mapping[str, Any]]) -> list[float]:
+    """Every timed read of the screen in a step log (none in runs from before they were)."""
+    return [float(t) for s in steps for t in s.get("reads") or ()]
 
 
 def read_tree(space: RunSpace, file: str) -> Observation | None:

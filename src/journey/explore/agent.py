@@ -42,7 +42,7 @@ from journey.device.port import Device
 from journey.errors import DeviceError, NotRestoredError, PlanLimitError
 from journey.explore import prompts
 from journey.explore.mover import ACTOR, SETTLE_SECONDS, Mover
-from journey.explore.recorder import Recorder, RunRecord
+from journey.explore.recorder import Recorder, RunRecord, screen_reads
 from journey.explore.replay import Replayer
 from journey.explore.turn import JourneyState
 from journey.explore.verifier import Verifier
@@ -141,6 +141,9 @@ class Explorer:
         late = self._mover.late_cost()
         if late:
             self._record.extra["late_cost_usd"] = round(late, 4)
+        reads = screen_reads(self._mover.reads)
+        if reads:                            # how long the phone took to read its screen
+            self._record.extra["screen_reads"] = reads
         self._record.finished_at, self._record.stopped = self._stamp(), stopped
         self._record.moves = self._mover.moves
         self._recorder.save_run(self._record)

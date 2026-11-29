@@ -135,3 +135,19 @@ def test_a_screen_with_the_keyboard_up_still_settles() -> None:
     waits = Waits()
     look = settled_look(phone, waits.sleep, limit=3.0, now=waits.clock)
     assert (look.settled, look.relooks, phone.looks) == (True, 0, 1)
+
+
+def test_each_full_look_is_timed_and_the_glances_are_not() -> None:
+    """A slow phone shows in how long one read of its screen takes, so each one is timed;
+    the clock of the wait is not used for it, and nothing else changes."""
+    loading = [(el(0, f"loading {n}"),) for n in range(2)]
+    phone = ChangingPhone(*loading, (el(0, "Moon"),))
+    waits = Waits()
+    ticks = iter(range(100))
+
+    look = settled_look(phone, waits.sleep, limit=3.0, now=waits.clock,
+                        timer=lambda: 0.5 * next(ticks))
+
+    assert look.reads == (0.5,) * phone.looks        # one time per picture, none per glance
+    assert phone.looks == 1
+    assert settled_look(phone, waits.sleep, limit=0, timer=lambda: 0.0).reads == (0.0,)

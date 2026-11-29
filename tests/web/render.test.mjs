@@ -385,3 +385,13 @@ test("a run that did not finish does not say it has been running ever since", ()
   assert.match(html, /<small>Time<\/small><b>not known<\/b><span>it did not finish/);
   assert.doesNotMatch(html, /Running for/);
 });
+
+test("how long a read of the phone's screen takes is one line, with a word when it is slow", () => {
+  const base = state([]);
+  const line = run => moreNumbers({...base, run: {...base.run, moves: 3, refused: 0, missed: 0, ...run}}, 0)
+    .find(l => l.startsWith("Reading the screen")) || "";
+  assert.equal(line({screen_reads: {median_s: 0.8, p90_s: 1.4, reads: 120}}),
+    "Reading the screen: 0.8 s a read (slowest 1 in 10: 1.4 s, 120 reads)");
+  assert.match(line({screen_reads: {median_s: 5.6, p90_s: 7.1, reads: 300}}), /5\.6 s a read .* · slow: something else may be keeping this computer busy/);
+  assert.equal(line({screen_reads: null}), "");                 // a run from before reads were timed
+});

@@ -8,6 +8,8 @@ so on. These are the *signals*. A lesson must cite at least one of them, and the
 it come from here, never from the model.
 """
 
+import math
+import statistics
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
@@ -15,6 +17,8 @@ from typing import Any
 from urllib.parse import urlsplit
 
 LONG_WALK = 15               # a walk with this many screens was a long way round
+SLOW_READ_S = 3.0            # a read of the screen this slow (median): about 1 s on a quiet
+                             # computer, several when something else keeps it busy
 MAX_EXAMPLES = 5
 
 
@@ -92,7 +96,28 @@ def _from_steps(steps: Sequence[Mapping[str, Any]]) -> list[Signal]:
                 "slow_moves", f"A move took {total:.0f} s on average; most of it was "
                 f"{slowest} ({parts[slowest]:.0f} s).", round(total), 0,
                 tuple(f"{name}: {seconds:.1f} s" for name, seconds in parts.items())))
+    signals += _slow_reads(steps)
     return signals
+
+
+def _slow_reads(steps: Sequence[Mapping[str, Any]]) -> list[Signal]:
+    """The phone slow to read its screen (its elements and a screenshot, timed one by one
+    since that was recorded; older runs have no such times and give no signal). The cause
+    is mostly the computer the phone runs on, not the app or the agent."""
+    times = sorted(float(t) for s in steps for t in s.get("reads") or ())
+    if not times:
+        return []
+    median = statistics.median(times)
+    if median <= SLOW_READ_S:
+        return []
+    slowest = times[math.ceil(0.9 * len(times)) - 1]
+    slow = sum(1 for t in times if t > SLOW_READ_S)
+    return [Signal(
+        "slow_screen_reads", f"Reading the phone's screen took {median:.1f} s a read "
+        f"(median of {len(times)} reads; slowest 1 in 10: {slowest:.1f} s), where about "
+        f"1 s is usual; {slow} reads took over {SLOW_READ_S:.0f} s, and the reads alone "
+        f"took {sum(times) / 60:.0f} min of the run. Something else may be keeping the "
+        "computer busy.", slow, len(times))]
 
 
 def _from_journeys(journeys: Sequence[Mapping[str, Any]],

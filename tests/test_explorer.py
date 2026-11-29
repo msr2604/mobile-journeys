@@ -355,6 +355,22 @@ def test_the_re_check_before_a_tap_is_a_glance_and_each_step_is_timed(tmp_path: 
     assert {"look_s", "act_s", "total_s"} <= set(steps[0])
 
 
+def test_each_read_of_the_screen_is_timed_and_the_run_keeps_a_summary(tmp_path: Path) -> None:
+    """How long the phone took to read its screen: per step, each read; for the run, the
+    median, the slowest 1 in 10 and the number of reads, saved when it ends."""
+    clock, device = FakeClock(), phone()
+    script = iter([turn(tap(1), screen="Home"), turn(state="completed")])
+    llm = FakeLLM(lambda request: next(script, turn()), clock, seconds=130)
+    explorer, _, space = setup(tmp_path, llm, clock, device, ["Search and read"])
+    explorer.run()
+    steps = read_steps(space.run("run-1"))
+    assert all(len(s["reads"]) >= 1 for s in steps)
+    summary = json.loads(space.run("run-1").meta.read_text())["extra"]["screen_reads"]
+    assert summary["reads"] == device.looks_with_picture
+    assert summary["reads"] >= sum(len(s["reads"]) for s in steps)
+    assert 0 <= summary["median_s"] <= summary["p90_s"]
+
+
 def test_a_small_copy_of_each_screenshot_is_saved_for_the_dashboard(tmp_path: Path) -> None:
     image = pytest.importorskip("PIL.Image")
     out = io.BytesIO()
