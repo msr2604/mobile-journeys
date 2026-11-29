@@ -89,17 +89,25 @@ def read_code(path: Path) -> str:
 def split_top(text: str) -> list[str]:
     """Split on commas that are not inside brackets."""
     parts, depth, cur = [], 0, ""
-    for ch in text:
-        if ch in "(<[":
-            depth += 1
-        elif ch in ")>]":
-            depth -= 1
+    for i, ch in enumerate(text):
+        depth += _nesting(text, i, "(<[", ")>]")
         if ch == "," and depth == 0:
             parts.append(cur)
             cur = ""
         else:
             cur += ch
     return [*parts, cur] if cur.strip() else parts
+
+
+def _nesting(text: str, i: int, openers: str = "(<", closers: str = ")>") -> int:
+    """+1 when text[i] opens a bracket, -1 when it closes one, else 0. The `>` of a
+    function type's arrow (`(Int) -> Unit`) closes nothing."""
+    ch = text[i]
+    if ch in openers:
+        return 1
+    if ch in closers and not (ch == ">" and i > 0 and text[i - 1] == "-"):
+        return -1
+    return 0
 
 
 def _type_name(text: str) -> str:
@@ -112,10 +120,9 @@ def _kotlin_supers(text: str, start: int) -> tuple[str, ...]:
     i, depth = start, 0
     while i < len(text):
         ch = text[i]
-        if ch in "(<":
-            depth += 1
-        elif ch in ")>":
-            depth -= 1
+        step = _nesting(text, i)
+        if step:
+            depth += step
         elif depth == 0 and ch in "{\n" and not text[start:i].strip().endswith((",", ":")):
             if ch == "\n" and text[i + 1:].lstrip().startswith(":"):
                 i += 1
@@ -125,12 +132,12 @@ def _kotlin_supers(text: str, start: int) -> tuple[str, ...]:
             j, inner = i + 1, 0
             while j < len(text):
                 c = text[j]
-                if c in "(<":
-                    inner += 1
-                elif c in ")>":
-                    inner -= 1
-                elif inner == 0 and (c == "{" or (
-                        c == "\n" and not text[i + 1:j].rstrip().endswith(","))):
+                step = _nesting(text, j)
+                if step:
+                    inner += step
+                elif inner == 0 and (c == "{" or (     # `:` may end a line: read on
+                        c == "\n" and text[i + 1:j].strip()
+                        and not text[i + 1:j].rstrip().endswith(","))):
                     break
                 j += 1
             return tuple(_type_name(x) for x in split_top(text[i + 1:j]) if x.strip())
@@ -138,7 +145,13 @@ def _kotlin_supers(text: str, start: int) -> tuple[str, ...]:
     return ()
 
 
-_KT_CLASS = re.compile(r"^[ \t]*((?:\w+[ \t]+)*)(?:class|object)[ \t]+(\w+)", re.M)
+# modifiers and annotations in any order, then `class Name` (`@AndroidEntryPoint class X`,
+# `@OptIn(Foo::class) internal class Y`); an annotation's arguments may hold one level of
+# brackets
+_KT_CLASS = re.compile(
+    r"^[ \t]*((?:@[\w.:]+(?:\([^()\n]*(?:\([^()\n]*\)[^()\n]*)*\))?[ \t]+|\w+[ \t]+)*)"
+    r"(?:class|object)[ \t]+(\w+)", re.M)
+_ABSTRACT = re.compile(r"(?:^|[ \t])(?:abstract|sealed)[ \t]")
 _JAVA_EXTENDS = re.compile(r"\s*(?:<[^>]*>)?\s*extends\s+([\w.<>, ]+?)(?:\s+implements|\s*\{)")
 _SWIFT_CLASS = re.compile(
     r"^[ \t]*((?:@\w+(?:\([^)]*\))?[ \t]+|\w+[ \t]+)*)(class|struct)[ \t]+(\w+)"
@@ -163,7 +176,7 @@ def parse_classes(path: Path, root: Path) -> list[ClassDef]:
             else:
                 supers = _kotlin_supers(text, m.end())
             found.append(ClassDef(name, supers, rel, line_of(m.start(2)),
-                                  abstract="abstract" in mods or "sealed" in mods))
+                                  abstract=_ABSTRACT.search(mods) is not None))
     elif path.suffix == ".swift":
         for m in _SWIFT_CLASS.finditer(text):
             supers = tuple(_type_name(x) for x in split_top(m.group(4).split(" where ")[0]))

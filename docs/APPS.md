@@ -53,6 +53,7 @@ left waiting at a password prompt, and a token written inside a URL is masked in
 message and folder name.
 
 **Your source stays on your machine.** It is read locally to count screens and paths, and
-nothing of it is sent to a model: research reads only public web pages (and is blocked
-from the hosts your repositories are on), and the agent walking the app never sees the
+nothing of it is sent to a model: research reads only public web pages (it may not fetch
+a page from the hosts your repositories are on, and the quote check never opens one), and
+the agent walking the app never sees the
 screen map. The model sees the app's screens as the agent walks them, as a user would.

@@ -402,3 +402,117 @@ def test_a_version_no_tag_matches_is_said_not_passed_over(
         checkout.ensure_checkout("x/y", fresh, "9.9.9")
     assert "default branch" in caplog.text
     assert ("clone", "-q", "--depth", "1", "--", "https://github.com/x/y.git", str(fresh)) in calls
+
+
+def small_app(tmp_path: Path, manifest: str, code: dict[str, str]) -> Path:
+    main = tmp_path / "src/main"
+    main.mkdir(parents=True)
+    (main / "AndroidManifest.xml").write_text(manifest)
+    for name, text in code.items():
+        (main / name).write_text(text)
+    return tmp_path
+
+
+def test_the_start_screen_stays_in_scope_when_only_sign_in_screens_open_it(
+        tmp_path: Path) -> None:
+    """Launching the app reaches its start screen, whatever else in the code leads to it."""
+    root = small_app(tmp_path, """<manifest><application>
+      <activity android:name=".MainActivity"><intent-filter>
+        <category android:name="android.intent.category.LAUNCHER" /></intent-filter></activity>
+      <activity android:name=".LoginActivity" />
+      <activity android:name=".ArticleActivity" />
+    </application></manifest>""", {
+        "MainActivity.kt": """
+        class MainActivity : AppCompatActivity() {
+            fun read() { startActivity(ArticleActivity.newIntent(this)) }
+            fun login() { startActivity(LoginActivity.newIntent(this)) }
+        }""",
+        "LoginActivity.kt": """
+        class LoginActivity : AppCompatActivity() {
+            fun done() { startActivity(MainActivity.newIntent(this)) }
+        }""",
+        "ArticleActivity.kt": "class ArticleActivity : AppCompatActivity()"})
+    scopes = {s.name: s.scope for s in analyze(demo_app(), Platform.ANDROID, root).screens}
+    assert scopes == {"MainActivity": Scope.IN, "ArticleActivity": Scope.IN,
+                      "LoginActivity": Scope.SIGN_IN}
+
+
+def test_a_lambda_type_in_a_kotlin_constructor_does_not_hide_the_superclass(
+        tmp_path: Path) -> None:
+    root = small_app(tmp_path, "<manifest><application /></manifest>", {"Screens.kt": """
+        class PickerFragment(private val onPick: (Int) -> Unit) : Fragment()
+        class ItemsFragment<T : Any>(val items: List<T>, val map: Map<String, List<Int>>) :
+            Fragment()
+        class TwoFragment(val a: () -> Unit, val b: (String) -> Boolean) : DialogFragment(), Cb
+        """})
+    kinds = {s.name: s.kind for s in analyze(demo_app(), Platform.ANDROID, root).screens}
+    assert kinds == {"PickerFragment": "fragment", "ItemsFragment": "fragment",
+                     "TwoFragment": "dialog"}
+
+
+def test_a_manifest_activity_with_a_library_superclass_is_still_a_screen(
+        tmp_path: Path) -> None:
+    root = small_app(tmp_path, """<manifest><application>
+      <activity android:name=".MainActivity" />
+      <activity android:name=".SettingsActivity" />
+    </application></manifest>""", {
+        "MainActivity.kt": "class MainActivity : DaggerAppCompatActivity()",
+        "SettingsActivity.kt": "class SettingsActivity : AppCompatActivity()"})
+    source = analyze(demo_app(), Platform.ANDROID, root)
+    assert {s.name: s.kind for s in source.screens} == {
+        "MainActivity": "activity", "SettingsActivity": "activity"}
+    assert any("MainActivity" in note and "DaggerAppCompatActivity" in note
+               for note in source.notes)
+
+
+def test_an_activity_alias_is_not_read_as_an_activity(tmp_path: Path) -> None:
+    root = small_app(tmp_path, """<manifest><application>
+      <activity-alias android:name=".ShareShortcut" android:targetActivity=".ShareActivity">
+        <intent-filter><action android:name="android.intent.action.SEND" /></intent-filter>
+      </activity-alias>
+      <activity android:name=".MainActivity"><intent-filter>
+        <category android:name="android.intent.category.LAUNCHER" /></intent-filter></activity>
+    </application></manifest>""", {})
+    assert android.launcher(root) == "MainActivity"
+    assert android.manifest_activities(root) == {"MainActivity"}
+
+
+def test_an_alias_that_is_the_launcher_names_its_target(tmp_path: Path) -> None:
+    root = small_app(tmp_path, """<manifest><application>
+      <activity android:name=".MainActivity" />
+      <activity-alias android:name=".Launcher" android:targetActivity=".MainActivity">
+        <intent-filter><category android:name="android.intent.category.LAUNCHER" />
+        </intent-filter></activity-alias>
+      <activity android:name=".OtherActivity"></activity>
+    </application></manifest>""", {})
+    assert android.launcher(root) == "MainActivity"
+
+
+def test_an_annotated_class_on_one_line_is_read(tmp_path: Path) -> None:
+    root = small_app(tmp_path, "<manifest><application /></manifest>", {"Screens.kt": """
+        @AndroidEntryPoint class FeedFragment : Fragment()
+        @AndroidEntryPoint @Suppress("unused") internal class TabFragment : Fragment()
+        @OptIn(ExperimentalFoo::class) abstract class BaseScreenFragment : Fragment()
+        """})
+    names = {s.name for s in analyze(demo_app(), Platform.ANDROID, root).screens}
+    assert names == {"FeedFragment", "TabFragment"}       # the abstract one is a base class
+
+
+def test_compose_destinations_named_by_a_route_property_are_counted(tmp_path: Path) -> None:
+    root = small_app(tmp_path, MANIFEST, {
+        "MainActivity.kt": "class MainActivity : ComponentActivity()",
+        "Nav.kt": """
+        fun Graph(nav: NavController) {
+            NavHost(nav, startDestination = Screen.Home.route) {
+                composable(Screen.Home.route) {
+                    Home(onOpen = { nav.navigate(Screen.Detail.route) })
+                }
+                composable(route = Screen.Detail.route) { Detail() }
+            }
+        }"""})
+    source = analyze(demo_app(framework="compose-multiplatform"), Platform.ANDROID, root)
+    kinds = {s.name: s.kind for s in source.screens}
+    assert (kinds.get("Home"), kinds.get("Detail")) == ("compose", "compose")
+    paths = {(p.src, p.dst) for p in source.paths}
+    assert ("Home", "Detail") in paths
+    assert ("MainActivity", "Home") in paths

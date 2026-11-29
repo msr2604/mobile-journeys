@@ -191,3 +191,70 @@ def test_what_a_walk_saw_in_the_app_is_given_to_research_as_fact(tmp_path: Path)
     assert "outranks any web page" in prompts.SYSTEM
     assert "needs_first" in prompts.SYSTEM
     assert "signed-out" in prompts.SYSTEM
+
+
+def remove(journey_id: str, reason: str) -> dict[str, Any]:
+    return {"op": "remove", "id": journey_id, "name": "", "goal": "", "steps": [],
+            "importance": 0, "needs_account": False, "reason": reason, "sources": []}
+
+
+def tidy_up(tmp_path: Path, tidy: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """One research run in which the first probe adds two journeys and the tidy-up answers
+    `tidy`; the saved journeys by id."""
+    clock = FakeClock()
+
+    def answer(request: Request) -> dict[str, Any]:
+        if request.web:
+            if lens_of(request) != "purpose":
+                return {"summary": "", "ops": []}
+            return {"summary": "", "ops": [
+                add("Find an article", sources=["https://a.example/find"]),
+                add("Search for an article", sources=["https://b.example/search"])]}
+        return {"summary": "", "ops": tidy}
+
+    researcher(tmp_path, FakeLLM(answer, clock, seconds=150), clock).run(APP, Platform.ANDROID)
+    saved = json.loads((tmp_path / "book.json").read_text())
+    return {j["id"]: j for j in saved["journeys"]}
+
+
+def test_a_duplicate_named_in_any_usual_way_hands_over_its_sources(tmp_path: Path) -> None:
+    for i, reason in enumerate(["Duplicate of `search-for-an-article`",
+                                "duplicate of <search-for-an-article>",
+                                'Duplicate Of "search-for-an-article".']):
+        journeys = tidy_up(tmp_path / str(i), [remove("find-an-article", reason)])
+        assert journeys["find-an-article"]["status"] == "removed"
+        kept = journeys["search-for-an-article"]
+        assert {e["source"] for e in kept["evidence"]} == {
+            "https://a.example/find", "https://b.example/search"}, reason
+
+
+def test_two_journeys_named_as_each_others_duplicate_are_not_both_removed(
+        tmp_path: Path) -> None:
+    journeys = tidy_up(tmp_path, [
+        remove("find-an-article", "duplicate of search-for-an-article"),
+        remove("search-for-an-article", "duplicate of find-an-article")])
+    live = [j for j in journeys.values() if j["status"] != "removed"]
+    assert [j["id"] for j in live] == ["search-for-an-article"]
+
+
+def test_a_later_research_run_does_not_reuse_sighting_or_file_names(tmp_path: Path) -> None:
+    clock = FakeClock()
+    calls = {"n": 0}
+
+    def answer(request: Request) -> dict[str, Any]:
+        if not request.web:
+            return {"summary": "", "ops": []}
+        calls["n"] += 1
+        return {"summary": "", "ops": [add("Search and read")] if lens_of(request) == "purpose"
+                else []}
+
+    for _ in range(2):
+        researcher(tmp_path, FakeLLM(answer, clock, seconds=150), clock).run(
+            APP, Platform.ANDROID)
+    saved = json.loads((tmp_path / "book.json").read_text())
+    seen = saved["journeys"][0]["seen_by"]
+    assert len(seen) == len(set(seen)) == 2               # each run's find is its own sighting
+    assert seen[0].startswith("r1:")
+    assert not seen[1].startswith("r1:")
+    raw = sorted(p.name for p in (tmp_path / "research").glob("round-*.json"))
+    assert len(raw) == calls["n"]                         # no reply was written over

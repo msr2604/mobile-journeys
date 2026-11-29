@@ -11,3 +11,6 @@ dist/
 
 # everything journey produces: research, source checkouts, runs, screenshots
 workspace/
+
+# git worktrees made by coding agents
+.claude/worktrees/

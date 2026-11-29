@@ -298,7 +298,7 @@ def test_reflecting_passes_the_apps_package_and_reports_what_was_left_out(
     monkeypatch.setattr(pipeline, "make_llm", lambda settings, effort="": llm)
     assert cli.main(["reflect", "wikipedia"]) == 0
     out = capsys.readouterr().out
-    assert "1 lessons filed" in out
+    assert "0 new lessons filed, 1 already on file" in out     # the same run, reflected again
     assert "seen in 1 app only so far (wikipedia)" in out
     assert "1 suggestions were left out: a lesson must help on any app" in out
     assert "A rule for one app" in out
@@ -306,3 +306,52 @@ def test_reflecting_passes_the_apps_package_and_reports_what_was_left_out(
     listed = capsys.readouterr().out
     assert "beyond this app: any app has a result screen" in listed
     assert "seen in 1 app only so far (wikipedia)" in listed
+
+
+def test_reflecting_twice_on_one_run_counts_it_once(tmp_path: Path) -> None:
+    book = LessonBook(tmp_path / "lessons.json")
+    first = lesson(run="run-1")
+    book.file(first)
+    again = replace(first, seen_in=({**SIGHTING, "run_id": "run-1", "at": "later"},))
+    filed = book.file(again)
+    assert len(filed.seen_in) == 1
+    assert not filed.recurring                             # one run is not a recurrence
+
+
+def test_a_new_proposal_after_a_decision_is_filed_as_its_own_lesson(tmp_path: Path) -> None:
+    book = LessonBook(tmp_path / "lessons.json")
+    book.file(lesson(run="run-1"))
+    book.decide("explorer-unverified-claims", Decision.REJECTED, "not worth it", "now")
+    other = replace(lesson(run="run-2", title="Another idea"), proposal="do something else")
+    filed = book.file(other)
+    assert filed.id != "explorer-unverified-claims"
+    assert filed.decision is Decision.PROPOSED
+    assert filed.title == "Another idea"
+    assert [x.decision for x in book.all()] == [Decision.REJECTED, Decision.PROPOSED]
+    # the same new proposal from a later run adds to the new lesson, not a third one
+    later = book.file(replace(other, seen_in=({**SIGHTING, "run_id": "run-3"},)))
+    assert later.id == filed.id
+    assert len(book.all()) == 2
+    assert len(later.seen_in) == 2
+
+
+def test_the_count_of_lessons_filed_says_which_are_new(tmp_path: Path) -> None:
+    ctx = pipeline.Context(Settings(home=tmp_path), Workspace(tmp_path), APP, Platform.ANDROID)
+    with BookStore(ctx.space) as store:
+        book = store.open(APP.id, "android")
+        op = JourneyOp.parse({"op": "add", "name": "Save an article"})
+        assert op is not None
+        book.apply(op, "research", Origin.RESEARCH)
+        book.set_status("save-an-article", Status.COMPLETED, "saved", "explorer")
+        book.set_verdict("save-an-article", False, "a dialog is still open", "verifier")
+    for run_id in ("run-1", "run-2"):
+        run = ctx.space.run(run_id)
+        run.root.mkdir(parents=True)
+        run.steps.write_text("")
+    llm = FakeLLM(lambda request: {"lessons": [suggestion(["unverified_claims"])]})
+    first = pipeline.lessons(ctx, run_id="run-1", llm=llm)
+    assert [x.id for x in first.lessons] == ["explorer-unverified-claims"]
+    assert first.again == []
+    second = pipeline.lessons(ctx, run_id="run-2", llm=llm)
+    assert second.again == ["explorer-unverified-claims"]
+    assert len(LessonBook(ctx.workspace.lessons).all()) == 1

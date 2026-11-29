@@ -581,7 +581,9 @@ def lessons(ctx: Context, run_id: str = "", llm: LLM | None = None) -> Reflectio
     found = reflect(llm or ctx.llm(), ctx.app.name, signals, sighting,
                     own=(ctx.app.android_package, ctx.app.ios_bundle))
     book = LessonBook(ctx.workspace.lessons)
-    return Reflection([book.file(lesson) for lesson in found.lessons], found.left_out)
+    on_file = {x.id for x in book.all()}
+    filed = [book.file(lesson) for lesson in found.lessons]
+    return Reflection(filed, found.left_out, again=[x.id for x in filed if x.id in on_file])
 
 
 def finish_run(ctx: Context, run_id: str) -> Coverage | None:

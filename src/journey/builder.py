@@ -164,13 +164,17 @@ def material(space: AppSpace, walk: str, journey: dict[str, Any]) -> Material | 
 
     The light walk is the ordinary run that walked the journey, or a newer light walk made
     for the modules. Every other way of seeing a journey is either a walk of its own under
-    `walks/<walk>/` (by ear), or what the light walk captured of each screen that way (dark
-    mode, larger text, another language, what moved): whichever is newer."""
+    `walks/<walk>/` (by ear), or what was captured of each screen that way along the light
+    walk's route (dark mode, larger text, another language, what moved).
+
+    A capture, when there is one, always wins over a walk under `walks/<walk>/`: dark mode,
+    larger text and the rest are no longer walked, so such a walk is left over from before
+    and was not made along the route the modules compare with. It is used only where no
+    capture of that way of seeing exists at all."""
     found = _from_scratch(space.walk(walk), walk, journey)
     if walk != LIGHT:
         captured = _from_capture(space, walk, journey)
-        newer = captured is not None and (found is None or captured.run > found.run)
-        return captured if newer else found
+        return captured if captured is not None else found
     ordinary = _from_run(space, walk, journey)
     if ordinary is None:
         return found
@@ -461,6 +465,7 @@ def _build(space: AppSpace, journeys: list[dict[str, Any]], picked: Sequence[Pic
     # several of them at once (the light walk captures dark mode, larger text...)
     earlier = {(walk, j["id"]): found.run for walk in walks for j in journeys
                if (found := material(space, walk, j)) is not None}
+    asked: dict[str, tuple[list[dict[str, Any]], dict[str, str]]] = {}
     for walk in walks:                           # the light walk first: others build on it
         missing = [j for j in journeys
                    if rewalk or not _usable(material(space, walk, j))]
@@ -483,15 +488,20 @@ def _build(space: AppSpace, journeys: list[dict[str, Any]], picked: Sequence[Pic
             say(f"walking {len(missing)} journeys: {walk}")
             for jid, why in walker(walk, [j["id"] for j in missing], plain).items():
                 why_not[walk, jid] = why
+        asked[walk] = (missing if walker is not None else [], before)
+    # Only now, with every walk made, is each journey's material looked up: one second pass
+    # keeps every way of seeing at once, and the pass made for a later kind (French) may
+    # also be the newest picture of an earlier one (dark mode).
+    for walk in walks:
         for j in journeys:
             have[walk, j["id"]] = material(space, walk, j)
-        if missing and walker is not None:       # a walk that was asked for must be the one
-            for j in missing:                    # that is judged: never an older one in its place
-                found = have[walk, j["id"]]
-                if found is not None and found.run == before.get(j["id"]):
-                    have[walk, j["id"]] = None
-                    why_not.setdefault((walk, j["id"]), "the walk was made again but did not "
-                                                        "reach this journey")
+        missing, before = asked[walk]
+        for j in missing:                        # a walk that was asked for must be the one
+            found = have[walk, j["id"]]          # that is judged: never an older one in its place
+            if found is not None and found.run == before.get(j["id"]):
+                have[walk, j["id"]] = None
+                why_not.setdefault((walk, j["id"]), "the walk was made again but did not "
+                                                    "reach this journey")
     for j in journeys:                           # the light walk, for whoever compares with it
         have.setdefault((LIGHT, j["id"]), material(space, LIGHT, j))
     results = read_results(space)

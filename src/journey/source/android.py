@@ -17,11 +17,14 @@ ACTIVITY_ROOTS = {"Activity", "AppCompatActivity", "ComponentActivity", "Fragmen
 FRAGMENT_ROOTS = {"Fragment", "DialogFragment", "BottomSheetDialogFragment",
                   "AppCompatDialogFragment", "PreferenceFragmentCompat", "ListFragment",
                   "PreferenceFragment"}
-_ACTIVITY_TAG = re.compile(r"<activity\b[^>]*?android:name\s*=\s*\"([^\"]+)\"", re.S)
+# The tag name is checked up to its end: `\b` alone would take `<activity-alias` for
+# `<activity`, since `-` ends a word.
+_ACTIVITY_TAG = re.compile(r"<activity(?=[\s/>])[^>]*?android:name\s*=\s*\"([^\"]+)\"", re.S)
 # One <activity> or <activity-alias>: its attributes, then either "/>" (no body) or its
 # body up to the closing tag. An activity written on one line must not swallow the next.
 _LAUNCHER_BLOCK = re.compile(
-    r"<(activity|activity-alias)\b((?:[^>\"]|\"[^\"]*\")*?)(?:/>|>(.*?)</\1>)", re.S)
+    r"<(activity-alias|activity)(?=[\s/>])((?:[^>\"]|\"[^\"]*\")*?)(?:/>|>(.*?)</\1\s*>)",
+    re.S)
 
 
 def _manifests(root: Path) -> list[Path]:
@@ -54,7 +57,9 @@ def launcher(root: Path) -> str:
     return ""
 
 
-def screens(root: Path) -> list[SourceScreen]:
+def screens(root: Path, notes: list[str] | None = None) -> list[SourceScreen]:
+    """The app's screens. `notes` collects what a person should know about the count: the
+    manifest activities kept though their base class could not be followed."""
     classes = scan.index_classes(root, EXTS)
     subs = scan.subclasses(classes)
     declared = manifest_activities(root)
@@ -72,6 +77,17 @@ def screens(root: Path) -> list[SourceScreen]:
         elif not scan.is_base_class(c, subs, candidates, used):
             kind = "dialog" if "Dialog" in "".join(c.supers) + name else "fragment"
             found[name] = SourceScreen(name, kind, c.file, c.line)
+    # A manifest-declared activity is a screen even when its base class comes from a
+    # library (DaggerAppCompatActivity, FlutterActivity), so its chain leaves the repository
+    unknown = sorted(n for n in declared - found.keys()
+                     if n in classes and not classes[n].abstract)
+    for name in unknown:
+        c = classes[name]
+        found[name] = SourceScreen(name, "activity", c.file, c.line)
+    if unknown and notes is not None:
+        bases = ", ".join(f"{n} ({'/'.join(classes[n].supers) or 'no base'})" for n in unknown)
+        notes.append(f"{len(unknown)} manifest activities kept as screens though their "
+                     f"superclass chain leaves the repository (a library base): {bases}")
     return sorted(found.values(), key=lambda s: s.name)
 
 
@@ -95,6 +111,15 @@ def _key(name: str) -> str:
     return re.sub(r"[^a-z0-9]", "", name.lower())
 
 
+def _named(dotted: str) -> str:
+    """The destination a dotted name stands for: its last part, except that
+    `Screen.Detail.route` names `Detail`, not `route`."""
+    parts = [p for p in dotted.split(".") if p]
+    if len(parts) > 1 and parts[-1] == "route":
+        parts.pop()
+    return parts[-1] if parts else ""
+
+
 def _close(text: str, start: int, opener: str, closer: str) -> int:
     depth = 0
     for i in range(start, len(text)):
@@ -116,7 +141,7 @@ def _route_name(type_arg: str | None, args: str) -> str:
         literal = re.match(r"\s*\"([^\"/?{]+)", first)
         return literal.group(1) if literal else ""
     ids = re.findall(r"[A-Za-z_]\w*", first.split("(")[0])
-    return ids[-1] if ids else ""
+    return _named(".".join(ids))
 
 
 def compose(root: Path) -> tuple[list[SourceScreen], list[SourcePath], str]:
@@ -151,11 +176,11 @@ def compose(root: Path) -> tuple[list[SourceScreen], list[SourcePath], str]:
                 blocks.setdefault(rel, []).append((opened, _close(text, opened, "{", "}"), key))
         first = _START.search(text)
         if first and not start:
-            start = _key(first.group(1).split(".")[-1])
+            start = _key(_named(first.group(1)))
     edges: dict[tuple[str, str], SourcePath] = {}
     for rel, text in texts.items():
         for m in _NAVIGATE.finditer(text):
-            dst = _key(m.group(1).split(".")[-1])
+            dst = _key(_named(m.group(1)))
             if dst not in dests:
                 continue
             inside = [b for b in blocks.get(rel, []) if b[0] <= m.start() <= b[1]]

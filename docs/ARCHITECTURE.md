@@ -96,9 +96,11 @@ far and returns only its changes, which land in the book the moment it finishes.
 round one tidy-up call merges duplicates; it may update and remove, never add. Two things
 make the list checkable: every source carries the exact words that support the journey,
 and code fetches the page and looks for them; and every probe reports which listed
-journeys it found, which gives "found N of an estimated M" (Chao1). Research is blocked
-from source-code hosts: how people use a product is a different question from how it is
-built.
+journeys it found, which gives "found N of an estimated M" (Chao1). Research is kept off
+source-code hosts: the model may not fetch a page there, the quote check never opens one,
+and on the Anthropic API they are left out of search results too (on the Claude plan a
+search cannot be limited by site). How people use a product is a different question from
+how it is built.
 
 **Source** ([README](../src/journey/source/README.md)). Code is read without building it:
 regex-level, no toolchain, seconds on a large repository. The source comes from a folder
@@ -164,7 +166,9 @@ never abandons journeys it has not tried. Two safety valves exist and are named 
    name, package or bundle id), or that gives no such reason, is left out and reported,
    never filed. The app may appear in the "problem", as the example.
 4. `LessonBook` files it in `lessons.json`. The same lesson raised by a later run adds a
-   sighting to the one on file rather than a second entry, and the record counts the
+   sighting to the one on file rather than a second entry (one run counts once, however
+   often it is reflected on; a different proposal after a person decided is a lesson of
+   its own), and the record counts the
    different apps that raised it: one app is where a lesson starts, a second app is the
    evidence that it is general. A lesson seen in one app is shown as such, not hidden.
 5. A person accepts or rejects it. Accepted lessons are implemented by hand.

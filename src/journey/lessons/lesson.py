@@ -99,8 +99,26 @@ class Lesson:
 
 def lesson_id(area: Area, signal_id: str) -> str:
     """One lesson per (area, main signal): a later run that raises the same thing adds to
-    the same lesson instead of filing it again under new words."""
+    the same lesson instead of filing it again under new words. (A different proposal
+    after a person decided gets its own id; see `LessonBook.file`.)"""
     return re.sub(r"[^a-z0-9]+", "-", f"{area.value}-{signal_id}".lower()).strip("-")
+
+
+def _family(ident: str) -> str:
+    """The id a lesson's family started from: "explorer-unverified-claims--2" ->
+    "explorer-unverified-claims". `lesson_id` never makes "--", so the suffix is unambiguous."""
+    return ident.split("--", 1)[0]
+
+
+def _words(text: str) -> str:
+    return " ".join(re.findall(r"[a-z0-9]+", text.lower()))
+
+
+def _run(sighting: dict[str, str]) -> tuple[str, ...]:
+    """Which run a sighting is: reflecting on one run twice is one sighting, not two."""
+    if sighting.get("run_id"):
+        return (sighting.get("app", ""), sighting.get("platform", ""), sighting["run_id"])
+    return tuple(f"{k}={v}" for k, v in sorted(sighting.items()))
 
 
 class LessonBook:
@@ -119,21 +137,35 @@ class LessonBook:
         return next((x for x in self.all() if x.id == lesson_id_), None)
 
     def file(self, lesson: Lesson) -> Lesson:
-        """Add a lesson, or add this run to one already on file. A lesson a person has
-        decided on keeps its decision and its wording; only the sighting is added."""
+        """Add a lesson, or add this run to one already on file. Returns the lesson on file.
+
+        The lessons with the same (area, main signal) are one family: `lesson.id`, then
+        `--2`, `--3`... A lesson goes to the one in its family that proposes the same change,
+        else to the family's open one (which takes the newer wording). A lesson a person has
+        decided on keeps its decision and its wording, and takes only the sighting; a
+        different proposal after a decision is a new lesson of its own, never swallowed."""
         lessons = self.all()
-        for i, old in enumerate(lessons):
-            if old.id != lesson.id:
-                continue
-            sightings = old.seen_in + tuple(s for s in lesson.seen_in if s not in old.seen_in)
-            base = lesson if old.decision is Decision.PROPOSED else old
-            lessons[i] = replace(base, seen_in=sightings, decision=old.decision,
-                                 note=old.note, decided_at=old.decided_at)
+        family = [i for i, old in enumerate(lessons) if _family(old.id) == lesson.id]
+        same = [i for i in family if _words(lessons[i].proposal) == _words(lesson.proposal)]
+        open_ = [i for i in family if lessons[i].decision is Decision.PROPOSED]
+        if not same and not open_:
+            taken = {lessons[i].id for i in family}
+            ident, n = lesson.id, 2
+            while ident in taken:
+                ident, n = f"{lesson.id}--{n}", n + 1
+            filed = replace(lesson, id=ident)
+            lessons.append(filed)
             self._save(lessons)
-            return lessons[i]
-        lessons.append(lesson)
+            return filed
+        target = (same or open_)[0]
+        old = lessons[target]
+        runs = {_run(s) for s in old.seen_in}
+        sightings = old.seen_in + tuple(s for s in lesson.seen_in if _run(s) not in runs)
+        base = replace(lesson, id=old.id) if old.decision is Decision.PROPOSED else old
+        lessons[target] = replace(base, seen_in=sightings, decision=old.decision,
+                                  note=old.note, decided_at=old.decided_at)
         self._save(lessons)
-        return lesson
+        return lessons[target]
 
     def decide(self, lesson_id_: str, decision: Decision, note: str, at: str) -> Lesson | None:
         lessons = self.all()

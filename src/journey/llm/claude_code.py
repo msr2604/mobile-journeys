@@ -119,8 +119,12 @@ class ClaudeCodeLLM:
         if request.web:
             cmd += ["--tools", "WebSearch,WebFetch", "--allowed-tools", "WebSearch WebFetch"]
             if request.blocked_domains:
-                cmd += ["--disallowed-tools",
-                        " ".join(f"WebFetch(domain:{d})" for d in request.blocked_domains)]
+                # only a page fetch can be refused by site; a search cannot, so a result
+                # may name such a page (the docs say so, and the quote check never opens it)
+                # a rule names one site, not its subdomains (gist.github.com): both
+                cmd += ["--disallowed-tools", " ".join(
+                    f"WebFetch(domain:{host})" for d in request.blocked_domains
+                    for host in (d, f"*.{d}"))]
         else:
             cmd += ["--tools", ""]
         if request.images:

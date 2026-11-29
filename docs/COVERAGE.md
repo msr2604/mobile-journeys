@@ -14,7 +14,7 @@ Read from source, without building the app (`journey/source`):
 
 | Platform | Screens | Paths |
 |---|---|---|
-| Android | activities declared in a manifest; concrete `Fragment` / `DialogFragment` subclasses; Jetpack Compose navigation destinations | a line in screen A's code that uses screen B as code (`B(`, `B.`, `B::`); `navigate(X)` inside a Compose destination |
+| Android | activities declared in a manifest (also one whose base class comes from a library, said in a note); concrete `Fragment` / `DialogFragment` subclasses; Jetpack Compose navigation destinations (`composable<Route>`, `composable("route")`, `composable(Screen.Home.route)`) | a line in screen A's code that uses screen B as code (`B(`, `B.`, `B::`); `navigate(X)` or `navigate(X.route)` inside a Compose destination |
 | iOS | concrete `UIViewController` subclasses; SwiftUI views used as a screen (hosting root, `NavigationLink`, sheet, cover, destination) | a line in screen A's code that uses screen B as code |
 
 Base classes, test code, build output and third-party folders are skipped. Every path keeps
@@ -37,7 +37,8 @@ user cannot reach, or can reach only by a step the guard never takes. Four rules
    condition (or in the `else` of a "not signed in" check) is a sign-in path. A screen
    whose every way in is a sign-in path is a sign-in screen, and one whose every way in is
    past a safety limit (or needs sign-in) is behind a safety limit. Out-of-scope spreads: a path
-   from or to an out-of-scope screen is out too.
+   from or to an out-of-scope screen is out too. The app's start screen is never ruled out
+   this way: launching the app gets there.
 3. **Links.** A screen with no in-scope way in from the app's start is *unlinked* and left
    out ("when in doubt, leave it out"). A way in is a path, or a chain through helper
    classes that are not screens (adapters, routers). The rule is skipped, and the report

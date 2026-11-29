@@ -2,6 +2,7 @@
 results file and the commands around it."""
 
 import json
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -974,3 +975,30 @@ def test_a_walk_stopped_halfway_does_not_hide_the_finished_one_before_it(
     found = builder.material(ctx.space, LIGHT, {"id": "search"})
     assert found is not None
     assert (found.run, found.walked.ended) == (whole.root.name, "completed")
+
+
+def test_a_walk_left_over_from_before_second_passes_is_never_judged_in_place_of_one(
+        tmp_path: Path) -> None:
+    """Dark mode used to be walked: such walks may still be under walks/dark. They were not
+    made along the route the modules compare with, so they are used only where no second
+    pass ever kept pictures of that journey, and never in place of one, however new."""
+    ctx = workspace_with_a_walked_journey(tmp_path)
+    device = phone()
+    pipeline.build(ctx, modules.picks("keys"), llm=walker([]), device=device)   # a light walk
+    light = ctx.space.walk("light").latest_run()
+    assert light is not None
+    old = ctx.space.walk("dark").run("99991231T000000Z")     # left over, and newer by its name
+    shutil.copytree(light.root, old.root)
+    builder.save_walk(old, {"journeys": [{"id": "search", "status": "completed"}]})
+    found = builder.material(ctx.space, "dark", {"id": "search"})
+    assert found is not None
+    assert found.run == old.root.name                        # nothing else to go by: it is used
+    results = pipeline.build(ctx, modules.picks("colours:dark,localization:fr"),
+                             llm=walker([]), device=device)
+    second = ctx.space.captures.latest_run()
+    assert second is not None
+    for pick in ("colours:dark", "localization:fr"):         # one pass, judged by both
+        assert of(results, "search", pick)["run"] == second.root.name, pick
+    again = builder.material(ctx.space, "dark", {"id": "search"})
+    assert again is not None
+    assert again.run == second.root.name

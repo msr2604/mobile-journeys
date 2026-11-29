@@ -35,6 +35,11 @@ First public version, created by Mayuresh Raut.
 - Largest text says, from code alone, when a control the journey used is no longer on
   the screen at 200%. The scorecard says it is evidence on its rules, not a claim of
   conformance.
+- A module judges the pictures a second pass kept, never a walk under a setting left over
+  from before second passes existed; and each journey's material is looked up once every
+  walk of the build is made.
+- The README works as the package's page on PyPI too: its links are full addresses and
+  its diagram is a picture. Research's blocked sites are blocked with their subdomains.
 - The guard never taps the on-screen keyboard, reads labels in one form (full-width
   letters, hidden characters, accents), reads a button drawn in pieces and an id that
   says money or accounts, knows prices with the currency on either side, refuses long
@@ -81,3 +86,19 @@ First public version, created by Mayuresh Raut.
   (`localization:fr`): untranslated words, translations that do not fit, placeholders
   shown raw, formats, mirroring for right-to-left languages.
 - Your own apps (`apps.toml`) with source from any git repository or folder.
+- The source count keeps the app's start screen in scope when only sign-in screens lead
+  back to it, reads a superclass after a lambda type (`(Int) -> Unit`) or a `:` at the
+  end of a line, an annotated class on one line, and a Compose destination named
+  `Screen.Home.route`; a manifest activity with a library base class is a screen (said in
+  a note), and an `<activity-alias>` is no longer read as an activity.
+- Research: two quotes from one page each get their own verdict; a cited page on a
+  source-code host is never opened by the quote check ("blocked"); "duplicate of" is read
+  however it is written, and two journeys named as each other's duplicate are never both
+  removed; sightings and kept replies are numbered on from the last research.
+- An update that fills required fields with blanks (`needs_account: false`,
+  `importance: 0`) no longer brings an account-only journey into scope or resets its
+  importance.
+- Lessons: reflecting twice on one run counts it once, a new proposal after a decision is
+  filed as its own lesson, and `journey reflect` says how many lessons are new.
+- On the Anthropic API, a call's cost includes its web searches, and each part is priced
+  as the model that answered it.

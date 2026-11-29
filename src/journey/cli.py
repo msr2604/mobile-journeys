@@ -486,7 +486,9 @@ def _fill(ctx: pipeline.Context, path: Path, book: dict[str, Any],
 
 def _reflect(ctx: pipeline.Context, args: argparse.Namespace) -> None:
     found = pipeline.lessons(ctx)
-    print(f"{len(found.lessons)} lessons filed; `journey lessons` lists them")
+    new = len(found.lessons) - len(found.again)
+    print(f"{new} new lessons filed, {len(found.again)} already on file; "
+          "`journey lessons` lists them")
     for lesson in found.lessons:
         print(f"  {lesson.id}: {lesson.title} ({lesson.reach})")
     if found.left_out:

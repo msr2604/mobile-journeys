@@ -98,6 +98,7 @@ class Reflection:
 
     lessons: list[Lesson] = field(default_factory=list)
     left_out: list[str] = field(default_factory=list)    # "title: why it is not a lesson"
+    again: list[str] = field(default_factory=list)       # ids of lessons already on file
 
 
 def reflect(llm: LLM, app_name: str, signals: list[Signal], sighting: dict[str, str],

@@ -266,3 +266,32 @@ def test_page_text_drops_tags_and_scripts_in_one_pass() -> None:
     page_text("<" * 300_000)                 # was quadratic: minutes, not milliseconds
     page_text("<script " * 50_000)
     assert time.perf_counter() - started < 2
+
+
+def test_two_quotes_from_one_page_each_get_their_own_verdict() -> None:
+    book = book_with(add("Save an article", [
+        source("https://help.example/lists", "Tap the bookmark icon to save an article"),
+        source("https://help.example/lists", "Tap the star to share it with friends")]))
+    SourceChecker(fetch=lambda url: page_text(PAGE)).check(book)
+    saved = book.get("save-an-article")
+    assert saved is not None
+    assert [e.checked for e in saved.evidence] == [Checked.FOUND, Checked.NOT_FOUND]
+
+
+def test_a_page_on_a_source_host_is_never_opened_by_the_checker() -> None:
+    opened: list[str] = []
+
+    def fetch(url: str) -> str | None:
+        opened.append(url)
+        return page_text(PAGE)
+
+    book = book_with(add("Save an article", [
+        source("https://github.com/acme/app/blob/main/Save.kt", "save an article"),
+        source("https://raw.githubusercontent.com/acme/app/main/README", "save an article"),
+        source("https://code.acme.org/app/README", "save an article"),
+        source("https://help.example/lists", "Tap the bookmark icon to save an article")]))
+    SourceChecker(fetch=fetch).check(book, blocked=("code.acme.org",))
+    saved = book.get("save-an-article")
+    assert saved is not None
+    assert [e.checked for e in saved.evidence] == [Checked.BLOCKED] * 3 + [Checked.FOUND]
+    assert opened == ["https://help.example/lists"]

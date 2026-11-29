@@ -311,7 +311,9 @@ def test_a_tap_goes_through_when_only_other_parts_of_the_screen_changed() -> Non
 def test_a_journey_reopened_while_looking_around_is_walked(tmp_path: Path) -> None:
     """The agent learns that a journey marked "needs sign-in" works signed out after all."""
     clock, device = FakeClock(), phone()
-    reopen = {**add_op(""), "op": "update", "id": "save-an-article", "needs_account": False}
+    # a reopening says why: an update that only carries the default `false` changes nothing
+    reopen = {**add_op(""), "op": "update", "id": "save-an-article", "needs_account": False,
+              "reason": "it works signed out: no account is needed to save"}
     walked: list[str] = []
 
     def answer(request: Request) -> dict[str, Any]:

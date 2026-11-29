@@ -58,12 +58,30 @@ def test_a_journey_that_needs_an_account_is_listed_but_never_walked(book: Book) 
 
 def test_learning_that_no_account_is_needed_puts_it_back_in_scope(book: Book) -> None:
     book.apply(add("Save an article", needs_account=True), "research", Origin.RESEARCH)
-    op = JourneyOp.parse({"op": "update", "id": "save-an-article", "needs_account": False})
+    op = JourneyOp.parse({"op": "update", "id": "save-an-article", "needs_account": False,
+                          "reason": "the app saves it without signing in"})
     assert op is not None
     book.apply(op, "explorer", Origin.EXPLORER)
     saved = book.get("save-an-article")
     assert saved is not None
     assert saved.status is Status.PROPOSED
+
+
+def test_an_update_filled_in_with_defaults_leaves_scope_and_ranking_alone(book: Book) -> None:
+    """The reply schema makes every field required, so an update about something else still
+    carries `needs_account: false` and `importance: 0`. Those are blanks, not news."""
+    book.apply(add("Sync reading lists", needs_account=True, importance=0.6),
+               "research", Origin.RESEARCH)
+    book.apply(update("sync-reading-lists", name="", goal="", steps=[], needs_first="",
+                      done_when="", importance=0, needs_account=False,
+                      reason="a help page lists the sync options",
+                      sources=["https://help.demo.org/sync"]),
+               "research", Origin.RESEARCH, sighting="r2:help")
+    synced = book.get("sync-reading-lists")
+    assert synced is not None
+    assert (synced.needs_account, synced.status) == (True, Status.OUT_OF_SCOPE)
+    assert synced.importance == 0.6
+    assert [e.source for e in synced.evidence] == ["https://help.demo.org/sync"]
 
 
 def test_removal_keeps_the_journey_and_the_reason(book: Book) -> None:

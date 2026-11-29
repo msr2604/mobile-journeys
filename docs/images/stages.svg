@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 340" width="900" height="340" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" role="img" aria-labelledby="t d">
+  <title id="t">How journey works</title>
+  <desc id="d">Research reads public information and fills the journey list. The source stage counts screens and paths from the app's code, which gives coverage. Explore has an AI agent walk each journey on the app on an Android emulator, using and updating the journey list; it tells coverage which screens were showing, and modules judge each walked journey. The journey list, coverage and modules feed the dashboard and report.</desc>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#4a5361"/>
+    </marker>
+    <style>
+      .box{fill:#fff;stroke:#9aa3b0;stroke-width:1.2}
+      .stage{fill:#eef3fc;stroke:#4f7bd1;stroke-width:1.4}
+      .out{fill:#eef8f0;stroke:#3f9256;stroke-width:1.4}
+      .line{stroke:#4a5361;stroke-width:1.4;fill:none}
+      .dash{stroke-dasharray:5 4}
+      text{fill:#14181f}
+      .b{font-weight:600}
+      .s{fill:#515a69;font-size:12px}
+    </style>
+  </defs>
+  <rect width="900" height="340" fill="#ffffff"/>
+
+  <!-- inputs -->
+  <rect class="box" x="20" y="30" width="160" height="60" rx="8"/>
+  <text x="100" y="65" text-anchor="middle">Public information</text>
+  <rect class="box" x="20" y="140" width="160" height="60" rx="8"/>
+  <text x="100" y="166" text-anchor="middle">The app on an</text>
+  <text x="100" y="184" text-anchor="middle">Android emulator</text>
+  <rect class="box" x="20" y="250" width="160" height="60" rx="8"/>
+  <text x="100" y="285" text-anchor="middle">The app's source code</text>
+
+  <!-- stages -->
+  <rect class="stage" x="235" y="25" width="190" height="70" rx="8"/>
+  <text x="330" y="52" text-anchor="middle" class="b">1 · Research</text>
+  <text x="330" y="72" text-anchor="middle" class="s">what do people use the app for?</text>
+  <rect class="stage" x="235" y="135" width="190" height="70" rx="8"/>
+  <text x="330" y="162" text-anchor="middle" class="b">3 · Explore</text>
+  <text x="330" y="182" text-anchor="middle" class="s">an AI agent walks each journey</text>
+  <rect class="stage" x="235" y="245" width="190" height="70" rx="8"/>
+  <text x="330" y="272" text-anchor="middle" class="b">2 · Source</text>
+  <text x="330" y="292" text-anchor="middle" class="s">count screens and paths</text>
+
+  <!-- what they make -->
+  <rect class="box" x="490" y="30" width="160" height="60" rx="30"/>
+  <text x="570" y="65" text-anchor="middle" class="b">The journey list</text>
+  <rect class="stage" x="490" y="135" width="160" height="70" rx="8"/>
+  <text x="570" y="162" text-anchor="middle" class="b">Modules</text>
+  <text x="570" y="182" text-anchor="middle" class="s">questions about each walk</text>
+  <rect class="box" x="490" y="250" width="160" height="60" rx="8"/>
+  <text x="570" y="285" text-anchor="middle" class="b">Coverage</text>
+  <rect class="out" x="715" y="135" width="165" height="70" rx="8"/>
+  <text x="797" y="175" text-anchor="middle" class="b">Dashboard · report</text>
+
+  <!-- arrows -->
+  <path class="line" d="M180 60H233" marker-end="url(#a)"/>
+  <path class="line" d="M425 60H488" marker-end="url(#a)"/>
+  <path class="line" d="M182 170H233" marker-start="url(#a)" marker-end="url(#a)"/>
+  <path class="line" d="M400 133L520 92" marker-start="url(#a)" marker-end="url(#a)"/>
+  <path class="line" d="M425 170H488" marker-end="url(#a)"/>
+  <path class="line" d="M180 280H233" marker-end="url(#a)"/>
+  <path class="line" d="M425 280H488" marker-end="url(#a)"/>
+  <path class="line dash" d="M400 207L520 248" marker-end="url(#a)"/>
+  <text x="530" y="226" class="s" text-anchor="start">which screens</text>
+  <text x="530" y="240" class="s" text-anchor="start">were showing</text>
+  <path class="line" d="M650 60C690 60 690 150 713 155" marker-end="url(#a)"/>
+  <path class="line" d="M650 170H713" marker-end="url(#a)"/>
+  <path class="line" d="M650 280C690 280 690 190 713 185" marker-end="url(#a)"/>
+</svg>

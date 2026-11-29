@@ -52,6 +52,7 @@ class Checked(StrEnum):
     FOUND = "found"                # the page loads and the quote is on it
     NOT_FOUND = "not_found"        # the page loads; the quote is not on it
     UNREACHABLE = "unreachable"    # the page could not be read
+    BLOCKED = "blocked"            # on a host research never reads (source code): not opened
 
 
 @dataclass(frozen=True, slots=True)

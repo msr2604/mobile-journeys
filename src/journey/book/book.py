@@ -6,7 +6,8 @@ keep the list trustworthy live here, not in prompts:
 
 - adding a journey that is already listed (same name) updates it instead; adding one
   that was removed changes nothing (it is not "new", and the removal's reason stands)
-- a journey that needs an account is out of scope: listed, never walked
+- a journey that needs an account is out of scope: listed, never walked; an update brings
+  it back only when its reason is about accounts or signing in (`_described`)
 - nothing is deleted: a removal marks the journey and keeps the reason
 - a journey that was walked to its result cannot be removed
 - "completed" is a claim until a second look confirms it; unconfirmed, it is "unverified"
@@ -14,6 +15,7 @@ keep the list trustworthy live here, not in prompts:
   found this" is a count, not an opinion
 """
 
+import re
 from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
 from threading import RLock
@@ -34,6 +36,9 @@ from journey.book.ops import MAX_EVIDENCE, JourneyOp
 
 # the fields that say what a journey is and whether it is in scope
 DESCRIBES = frozenset({"name", "goal", "steps", "done_when", "needs_first", "needs_account"})
+# a reason that is about accounts or signing in ("can be done without an account")
+ABOUT_ACCOUNTS = re.compile(
+    r"(?i)\baccount|\b(?:sign|log)(?:ed|ing|ged|ging)?[ -]?(?:in|on|out|up)\b")
 
 Clock = Callable[[], datetime]
 Sink = Callable[["Book", Event], None]
@@ -130,14 +135,16 @@ class Book:
                                  evidence=_merge_evidence(keep.evidence, gone.evidence)))
             return True
 
-    def set_checks(self, journey_id: str, results: dict[str, Checked], actor: str) -> Event | None:
-        """Record what the code found when it opened each cited page (by page address)."""
+    def set_checks(self, journey_id: str, results: dict[tuple[str, str], Checked],
+                   actor: str) -> Event | None:
+        """Record what the code found when it opened each cited page and looked for the
+        quote, by (page address, quote): one page cited for two quotes has two verdicts."""
         with self._lock:
             j = self._journeys.get(journey_id)
             if j is None:
                 return None
-            evidence = tuple(e.with_checked(results[e.source]) if e.source in results else e
-                             for e in j.evidence)
+            evidence = tuple(e.with_checked(results[e.source, e.quote])
+                             if (e.source, e.quote) in results else e for e in j.evidence)
             if evidence == j.evidence:
                 return None
             self._put(j.with_(evidence=evidence))
@@ -243,7 +250,8 @@ class Book:
             changes |= self._described(j, op)
             if from_app and changes.keys() & DESCRIBES and op.reason:
                 changes["app_note"] = op.reason
-        if op.importance is not None and abs(op.importance - j.importance) >= 0.01:
+        # 0 is the blank a required field gets filled with, not a ranking (see `_described`)
+        if op.importance and abs(op.importance - j.importance) >= 0.01:
             changes["importance"] = op.importance
         merged = _merge_evidence(j.evidence, op.evidence)
         if merged != j.evidence:
@@ -256,7 +264,14 @@ class Book:
                           {"fields": fields, "reason": op.reason})
 
     def _described(self, j: Journey, op: JourneyOp) -> dict[str, Any]:
-        """The changes `op` asks for in how the journey is described and scoped."""
+        """The changes `op` asks for in how the journey is described and scoped.
+
+        The reply schema makes every field required, so a model updating one thing still
+        sends `needs_account: false` and `importance: 0`. Read safely:
+        - needs_account true always moves a journey out of scope (the cautious direction)
+        - needs_account false brings an account-only journey back only when the op's reason
+          speaks of accounts or signing in: that is a change meant, not a blank filled in
+        - importance 0 in an update changes nothing (`_update`)"""
         changes: dict[str, Any] = {}
         if op.op == "update" and op.name and name_key(op.name) != name_key(j.name) \
                 and self._by_name(op.name) is None:
@@ -265,11 +280,13 @@ class Book:
             asked = getattr(op, name)
             if asked and asked != getattr(j, name):
                 changes[name] = asked
-        if op.needs_account is not None and op.needs_account != j.needs_account:
-            changes["needs_account"] = op.needs_account
-            if op.needs_account and j.status in (Status.PROPOSED, Status.WALKING):
+        if op.needs_account is True and not j.needs_account:
+            changes["needs_account"] = True
+            if j.status in (Status.PROPOSED, Status.WALKING):
                 changes |= {"status": Status.OUT_OF_SCOPE, "outcome": "needs a signed-in account"}
-            elif not op.needs_account and j.status is Status.OUT_OF_SCOPE:
+        elif op.needs_account is False and j.needs_account and ABOUT_ACCOUNTS.search(op.reason):
+            changes["needs_account"] = False
+            if j.status is Status.OUT_OF_SCOPE:
                 changes |= {"status": Status.PROPOSED, "outcome": ""}
         return changes
 

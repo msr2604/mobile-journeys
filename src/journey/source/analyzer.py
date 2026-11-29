@@ -29,7 +29,7 @@ def analyze(app: App, platform: Platform, root: Path, commit: str = "") -> Sourc
     screens: list[SourceScreen]
     paths: list[SourcePath]
     if platform is Platform.ANDROID:
-        screens = android.screens(code_root)
+        screens = android.screens(code_root, notes)
         paths = android.paths(code_root, screens)
         start = android.launcher(code_root)
         dests, nav, nav_start = android.compose(code_root)

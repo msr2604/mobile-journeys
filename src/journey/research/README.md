@@ -32,7 +32,11 @@ flowchart LR
   fetches each page and looks for those words.
 - **Completeness is estimated.** Every search that finds a journey is recorded, which
   gives "found N of about M" and not only "we stopped finding more".
-- **The app's source hosts are never read**, so research stays independent of the code.
+- **Research stays off the app's source**, so it stays independent of the code: pages on
+  source-code hosts, app-binary sites and the app's own repository hosts are refused to
+  the model's page fetches, and the quote check never opens one (it is marked "blocked").
+  On the Claude plan a web search cannot be limited by site, so a search result may still
+  name such a page; on the Anthropic API those sites are left out of search too.
 
 ## Inside
 

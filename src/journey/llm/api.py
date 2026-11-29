@@ -12,7 +12,8 @@ Each call is one Messages request, boxed in the same way as a plan call:
 - screenshots go inside the message, shrunk as for the plan
 - the system prompt is cached, so the hundreds of explorer moves pay for it once
 
-The cost of each call is worked out from its token counts and the published list prices,
+The cost of each call is worked out from its token counts and web searches at the published
+list prices, each part priced as the model that answered it (a fallback model may answer),
 so the dashboard's "Model cost" row means the same thing on both backends.
 """
 
@@ -36,6 +37,7 @@ PRICES: dict[str, tuple[float, float, float]] = {
     "claude-sonnet-5-5": (2.0, 10.0, 0.10),
     "claude-haiku-5-5": (0.10, 0.50, 0.01),
 }
+WEB_SEARCH_PER_REQUEST = 10.0 / 1000     # dollars: web search is $10 per 1,000 searches
 
 
 def load_sdk() -> ModuleType:
@@ -62,10 +64,11 @@ class AnthropicAPILLM:
         started = time.monotonic()
         params = self.params(request)
         messages: list[dict[str, Any]] = params.pop("messages")
-        spent: list[Any] = []
+        spent: list[tuple[str, Any]] = []        # (the model that answered, its usage)
         for _ in range(MAX_CONTINUATIONS + 1):
             message = self._send(params, messages)
-            spent.append(message.usage)
+            # with fallbacks on, a part may be answered by another model: priced as that one
+            spent.append((str(getattr(message, "model", "") or self.model), message.usage))
             if message.stop_reason != "pause_turn":
                 break
             # a paused web search loop: send the turn back and the server carries on
@@ -79,11 +82,11 @@ class AnthropicAPILLM:
         texts = [b.text for b in message.content if getattr(b, "type", "") == "text"]
         data = answer_json(texts[-1] if texts else "")
         tokens_in = sum(_n(u, "input_tokens") + _n(u, "cache_read_input_tokens")
-                        + _n(u, "cache_creation_input_tokens") for u in spent)
-        return Reply(data=data, model=str(getattr(message, "model", self.model)),
-                     tokens_in=tokens_in, tokens_out=sum(_n(u, "output_tokens") for u in spent),
+                        + _n(u, "cache_creation_input_tokens") for _, u in spent)
+        return Reply(data=data, model=spent[-1][0], tokens_in=tokens_in,
+                     tokens_out=sum(_n(u, "output_tokens") for _, u in spent),
                      seconds=round(time.monotonic() - started, 1),
-                     cost_usd=round(sum(cost_of(self.model, u) for u in spent), 6))
+                     cost_usd=round(sum(cost_of(m, u) for m, u in spent), 6))
 
     def params(self, request: Request) -> dict[str, Any]:
         """The Messages request for `request` (without the client call)."""
@@ -178,15 +181,18 @@ def answer_json(text: str) -> dict[str, Any]:
 
 
 def cost_of(model: str, usage: Any) -> float:
-    """Dollars for one response at list prices; 0 for a model without a known price."""
+    """Dollars for one response at list prices: its tokens (0 for a model without a known
+    price) plus the web searches it ran. Web fetches have no fee of their own."""
+    searches = _n(getattr(usage, "server_tool_use", None), "web_search_requests")
+    fees = searches * WEB_SEARCH_PER_REQUEST
     price = PRICES.get(model)
     if price is None:
-        return 0.0
+        return fees
     per_in, per_out, per_read = price
-    return (_n(usage, "input_tokens") * per_in
-            + _n(usage, "cache_creation_input_tokens") * per_in * 1.25
-            + _n(usage, "cache_read_input_tokens") * per_read
-            + _n(usage, "output_tokens") * per_out) / 1_000_000
+    return fees + (_n(usage, "input_tokens") * per_in
+                   + _n(usage, "cache_creation_input_tokens") * per_in * 1.25
+                   + _n(usage, "cache_read_input_tokens") * per_read
+                   + _n(usage, "output_tokens") * per_out) / 1_000_000
 
 
 def _n(usage: Any, name: str) -> int:

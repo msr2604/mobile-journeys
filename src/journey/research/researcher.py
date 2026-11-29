@@ -39,7 +39,10 @@ log = logging.getLogger(__name__)
 MAX_ROUNDS = 12
 MAX_FAILED_ROUNDS = 2            # rounds in a row with no answer at all before giving up
 ACTOR = "research"
-_DUPLICATE_OF = re.compile(r"duplicate of \[?([\w-]+)\]?")
+# "duplicate of <id>" as models write it: any case, the id bare or in brackets or quotes
+_DUPLICATE_OF = re.compile(r"(?i)duplicate\s+of\s*[\[<(`'\"]*\s*([\w-]+)")
+_ROUND = re.compile(r"^r(\d+):")
+_RAW = re.compile(r"^round-(\d+)-")
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,13 +71,16 @@ class Researcher:
         probes = 0
         stopped = f"safety valve: {MAX_ROUNDS} rounds"
         number = batch = failed = 0
+        # round numbers go on from earlier research of this app, so a sighting ("r3:help")
+        # and a kept reply file name always stand for one search
+        before = self._rounds_so_far()
         for number in range(1, MAX_ROUNDS + 1):
             lenses = plan[batch] if batch < len(plan) else (GAP,)
-            self._book.set_phase("research", f"round {number}: " +
+            self._book.set_phase("research", f"round {before + number}: " +
                                  ", ".join(lens.key for lens in lenses), ACTOR)
             self._quiet.attempt_started()
             try:
-                added, answered = self._round(app, platform, number, lenses)
+                added, answered = self._round(app, platform, before + number, lenses)
             except PlanLimitError as err:
                 stopped = f"paused: {err}"
                 break
@@ -91,12 +97,13 @@ class Researcher:
             probes += len(lenses)
             self._quiet.attempt_finished(added)
             log.info("research round %d: %d new journeys (%d in the list)",
-                     number, added, len(self._book.journeys))
+                     before + number, added, len(self._book.journeys))
             if self._checker is not None:
-                self._book.set_phase("research", f"round {number}: checking sources", ACTOR)
-                self._checker.check(self._book)
+                self._book.set_phase("research", f"round {before + number}: checking sources",
+                                     ACTOR)
+                self._checker.check(self._book, blocked=app.source_hosts())
             if added:
-                self._consolidate(app, platform, number)
+                self._consolidate(app, platform, before + number)
             if self._should_stop():
                 stopped = "stopped by a person"
                 break
@@ -110,6 +117,16 @@ class Researcher:
                         f"{estimate.estimated:.0f} journeys")
         self._book.set_phase("research done", stopped, ACTOR)
         return ResearchResult(number, probes, len(self._book.journeys), stopped, estimate)
+
+    def _rounds_so_far(self) -> int:
+        """The highest round number earlier research used: in the book's sightings, or in
+        the reply files it kept."""
+        seen = [int(m.group(1)) for j in (*self._book.journeys, *self._book.removed)
+                for s in j.seen_by if (m := _ROUND.match(s))]
+        folder = self._space.research
+        kept = [int(m.group(1)) for p in (folder.iterdir() if folder.is_dir() else ())
+                if (m := _RAW.match(p.name))]
+        return max([0, *seen, *kept])
 
     def estimate(self) -> Estimate | None:
         return chao1(len(j.seen_by) for j in self._book.journeys
@@ -182,8 +199,13 @@ class Researcher:
             if op.op == "add":
                 continue
             same = _DUPLICATE_OF.search(op.reason) if op.op == "remove" else None
-            if same is not None:         # the kept journey takes over the evidence
-                self._book.absorb(same.group(1), op.id)
+            if same is not None:
+                keep = self._book.get(same.group(1).lower())
+                if keep is None or not keep.status.live or keep.id == op.id:
+                    # the one to keep is gone (A and B each named as the other's
+                    # duplicate) or unknown: removing this one too would lose the task
+                    continue
+                self._book.absorb(keep.id, op.id)    # the kept one takes over the evidence
             self._book.apply(op, "consolidate", Origin.RESEARCH)
 
     def _keep_raw(self, number: int, lens: Lens, reply: Reply) -> None:

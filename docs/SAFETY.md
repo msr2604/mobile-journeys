@@ -126,8 +126,13 @@ judge a button it cannot read.
 Each call to the model is isolated (`journey/llm/claude_code.py`): no settings, hooks,
 plugins, MCP servers, CLAUDE.md or memory; tools limited to what the call needs. A call
 that looks at the phone has no tools at all: the screenshot travels inside the message.
-The environment is scrubbed of API keys. Research calls get web search and fetch and nothing else, and are
-blocked from source-code hosts and app-binary sites.
+The environment is scrubbed of API keys. Research calls get web search and fetch and nothing else. Source-code
+hosts, app-binary sites and the app's own repository hosts are blocked for fetching a page
+on both backends; on the Anthropic API they are also left out of search results. On the
+Claude plan a web search cannot be limited by site (Claude Code's own permission rules
+take no site for it), so a result may still name such a page, which the model cannot then
+open (and is told never to read). A blocked site is blocked with its subdomains
+(`gist.github.com` as well as `github.com`).
 
 ## The source check
 
@@ -136,8 +141,10 @@ words. That client (`research/sources.py`) only reads: http(s) addresses on publ
 (local, private and carrier-shared addresses are refused), robots.txt respected, a size
 cap and a timeout, a plain user agent that names the tool and nothing about you. A
 redirect is not followed blindly: each hop is held to the same rules before anything is
-sent to it, and at most five are followed. The page text is kept in the workspace for
-audit.
+sent to it, and at most five are followed. A cited page on a source-code or app-binary
+host, or on the app's own repository host, is never opened (its source is marked
+"blocked"), and no redirect to a source-code or app-binary host is followed. The page text is kept in the
+workspace for audit.
 
 ## The app's source
 

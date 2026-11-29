@@ -133,6 +133,36 @@ def test_the_cost_is_worked_out_from_list_prices() -> None:
     assert cost_of("some-unknown-model", Usage()) == 0
 
 
+@dataclass
+class ServerTools:
+    web_search_requests: int = 0
+
+
+@dataclass
+class SearchUsage(Usage):
+    server_tool_use: ServerTools | None = None
+
+
+def test_web_searches_are_charged_and_a_missing_count_is_no_charge() -> None:
+    tokens = (10 * 4 + 1000 * 0.2 + 50 * 20) / 1e6
+    searched = answer({"answer": "x"}, usage=SearchUsage(server_tool_use=ServerTools(3)))
+    reply = model(FakeClient(searched)).ask(Request("s", "p", SCHEMA, web=True))
+    assert reply.cost_usd == pytest.approx(tokens + 3 * 10 / 1000)     # $10 per 1,000
+    no_field = answer({"answer": "x"}, usage=SearchUsage(server_tool_use=None))
+    assert model(FakeClient(no_field)).ask(Request("s", "p", SCHEMA)).cost_usd == \
+        pytest.approx(tokens)
+
+
+def test_each_call_is_priced_by_the_model_that_answered_it() -> None:
+    paused = Message([Block("server_tool_use")], stop_reason="pause_turn")
+    fell_back = answer({"answer": "x"}, model="claude-sonnet-5-5")
+    reply = model(FakeClient(paused, fell_back)).ask(Request("s", "p", SCHEMA, web=True))
+    opus = (10 * 4 + 1000 * 0.2 + 50 * 20) / 1e6
+    sonnet = (10 * 2 + 1000 * 0.1 + 50 * 10) / 1e6
+    assert reply.cost_usd == pytest.approx(opus + sonnet)
+    assert reply.model == "claude-sonnet-5-5"
+
+
 def test_every_object_in_the_schema_is_closed_to_extra_fields() -> None:
     closed = strict_schema(SCHEMA)
     assert closed["additionalProperties"] is False

@@ -7,6 +7,8 @@ The check answers one narrow question per cited page: does it load, and is the q
 - found:       the page loads and the quote is there
 - not_found:   the page loads; the quote is not there (or no quote was given)
 - unreachable: the page could not be read (down, blocked, not a web page, robots.txt)
+- blocked:     the page is on a host research never reads (code hosts, app download
+               sites, the app's own source hosts), so it was not opened
 
 It is deliberately conservative about where it goes: http(s) only, public hosts only (no
 local, private or carrier-shared addresses), robots.txt respected, a size cap and a
@@ -35,6 +37,7 @@ from urllib.robotparser import RobotFileParser
 
 from journey import __version__
 from journey.book import Book, Checked
+from journey.research.prompts import BLOCKED_DOMAINS
 
 log = logging.getLogger(__name__)
 
@@ -111,17 +114,23 @@ class SourceChecker:
         self._workers = workers
         self._pages: dict[str, str | None] = {}
 
-    def check(self, book: Book) -> int:
-        """Check every cited page not checked yet. Returns how many were checked."""
+    def check(self, book: Book, blocked: tuple[str, ...] = ()) -> int:
+        """Check every cited page not checked yet. Returns how many were checked.
+
+        A page on a host research never reads (BLOCKED_DOMAINS, and `blocked`: the app's own
+        source hosts) is not opened at all; its evidence is marked blocked."""
+        hosts = (*BLOCKED_DOMAINS, *blocked)
         todo = {e.source for j in book.journeys for e in j.evidence
                 if e.source and e.checked is Checked.NOT_CHECKED}
-        fresh = [url for url in todo if url not in self._pages]
+        fresh = [url for url in todo if url not in self._pages and not on_host(url, hosts)]
         if fresh:
             with ThreadPoolExecutor(max_workers=self._workers) as pool:
                 for url, text in zip(fresh, pool.map(self._load, fresh), strict=True):
                     self._pages[url] = text
         for journey in book.journeys:
-            results = {e.source: self._verdict(e.quote, self._pages.get(e.source))
+            # by page and quote: two quotes from one page can have different verdicts
+            results = {(e.source, e.quote): self._verdict(e.quote, self._pages.get(e.source),
+                                                          on_host(e.source, hosts))
                        for e in journey.evidence
                        if e.source in todo and e.checked is Checked.NOT_CHECKED}
             if results:
@@ -129,7 +138,9 @@ class SourceChecker:
         return len(todo)
 
     @staticmethod
-    def _verdict(quote: str, text: str | None) -> Checked:
+    def _verdict(quote: str, text: str | None, blocked: bool = False) -> Checked:
+        if blocked:
+            return Checked.BLOCKED
         if text is None:
             return Checked.UNREACHABLE
         return Checked.FOUND if quote_on_page(quote, text) else Checked.NOT_FOUND
@@ -156,6 +167,13 @@ class SourceChecker:
 
 
 # ---- fetching -------------------------------------------------------------------------
+
+def on_host(url: str, hosts: tuple[str, ...]) -> bool:
+    """`url` is on one of `hosts` or a subdomain of one (`raw.githubusercontent.com` is on
+    `githubusercontent.com`)."""
+    host = (urlsplit(url).hostname or "").lower().rstrip(".")
+    return any(host == h or host.endswith("." + h) for h in (x.lower() for x in hosts) if h)
+
 
 def is_public_host(host: str) -> bool:
     """True when every address `host` resolves to is on the public internet."""
@@ -206,8 +224,9 @@ def _opener() -> urllib.request.OpenerDirector:
 
 def _may_read(url: str) -> bool:
     parts = urlsplit(url)
+    # a redirect to a code host is not followed either
     return (parts.scheme in ("http", "https") and bool(parts.hostname)
-            and is_public_host(parts.hostname or ""))
+            and not on_host(url, BLOCKED_DOMAINS) and is_public_host(parts.hostname or ""))
 
 
 def _open(url: str, send: Callable[[urllib.request.Request], "urllib.request._UrlopenRet"]

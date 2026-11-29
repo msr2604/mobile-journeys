@@ -57,6 +57,27 @@ def test_every_link_leads_somewhere(page: Path) -> None:
                 f"{page.name}: no heading for #{anchor} in {there.name}"
 
 
+REPO = "https://github.com/msr2604/mobile-journeys"
+OWN = re.compile(re.escape(REPO) + r"/blob/main/([^)#\s]+)"
+                 r"|https://raw\.githubusercontent\.com/msr2604/mobile-journeys/main/([^)\s]+)")
+
+
+def test_the_readme_works_where_it_is_shown_off_github_too() -> None:
+    """The README is the package's page on PyPI, which cannot follow a link like
+    docs/COMMANDS.md, show a picture by its path in the repository, or draw a diagram from
+    text. So every link in it is a full address, every picture is fetched by one, and each
+    of those leads to a file that is here."""
+    readme = text_of(ROOT / "README.md")
+    prose = re.sub(r"```.*?```", "", readme, flags=re.S)
+    relative = [t for t in LINK.findall(prose) if not re.match(r"[a-z]+:|#", t)]
+    assert relative == [], f"the README links by path: {relative}"
+    assert "```mermaid" not in readme, "PyPI shows a mermaid diagram as code: use a picture"
+    own = [a or b for a, b in OWN.findall(readme)]
+    assert own, "the README links nothing of its own"
+    for path in own:
+        assert (ROOT / path).exists(), f"the README links {path}, which is not here"
+
+
 def test_every_command_the_documents_name_exists() -> None:
     parser = build_parser()
     known = set(next(a for a in parser._actions if a.dest == "command").choices)

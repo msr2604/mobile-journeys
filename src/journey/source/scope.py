@@ -13,7 +13,8 @@ Four rules, applied in this order. Each one writes down *why*, so a person can c
 2. Signed-in checks in the code. A path whose call site sits under a "signed in?" condition
    (`if (isLoggedIn) { ... }`, or the `else` of a "not signed in" check) is a sign-in path.
    A screen whose every way in is a sign-in path is a sign-in screen; one whose every way in
-   is out of scope, some of it behind a safety limit, is behind a safety limit.
+   is out of scope, some of it behind a safety limit, is behind a safety limit. The app's
+   start screen is the exception: launching the app gets there.
 3. Links. A screen with no in-scope way in from the app's start is unlinked ("when in
    doubt, leave it out"). A way in is a path, or a chain through helper classes that are
    not screens (adapters, routers). Skipped, and said so, when the code graph is too thin
@@ -149,7 +150,11 @@ def _enclosing(lines: list[str], index: int) -> list[tuple[str, bool]]:
 
 def _spread(source: SourceMap, screens: dict[str, SourceScreen]) -> None:
     """Out-of-scope spreads: paths from or to an out-of-scope screen are out, and a screen
-    whose every way in is out of scope is out too. Repeated until nothing changes."""
+    whose every way in is out of scope is out too. Repeated until nothing changes.
+
+    The app's start screen is never ruled out this way: launching the app is a way in that
+    no path stands for, so "every way in is out of scope" is never true of it."""
+    starts = set(source.start.split(",")) - {""}
     for _ in range(len(source.screens) + 1):
         changed = False
         for p in source.paths:
@@ -166,7 +171,7 @@ def _spread(source: SourceMap, screens: dict[str, SourceScreen]) -> None:
             ways_in.setdefault(p.dst, []).append(p)
         for s in source.screens:
             ways = ways_in.get(s.name, [])
-            if s.scope is not Scope.IN or not ways:
+            if s.scope is not Scope.IN or not ways or s.name in starts:
                 continue
             if all(w.scope is Scope.SIGN_IN for w in ways):
                 _out(s, Scope.SIGN_IN, "every way in needs a signed-in account")

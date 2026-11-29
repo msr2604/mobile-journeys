@@ -111,7 +111,9 @@ def test_research_gets_web_tools_and_the_blocked_sites() -> None:
     llm(runner).ask(Request("s", "p", SCHEMA, web=True, blocked_domains=("github.com",)))
     cmd, kwargs = runner.calls[1]
     assert cmd[cmd.index("--tools") + 1] == "WebSearch,WebFetch"
-    assert cmd[cmd.index("--disallowed-tools") + 1] == "WebFetch(domain:github.com)"
+    # the site and every subdomain of it (gist.github.com): a rule names one site only
+    assert cmd[cmd.index("--disallowed-tools") + 1] == (
+        "WebFetch(domain:github.com) WebFetch(domain:*.github.com)")
     assert "Read" not in cmd                          # the web and files never mix
     assert kwargs["timeout"] > 1000
 

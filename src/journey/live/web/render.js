@@ -11,7 +11,8 @@ import { STATUS, STOPPED, counts, visible, grouped, evidence, timing, shotUrl, j
 const FEED_SHOWN = 8;        // changes shown at once; the earlier ones are one click away
 const PHONE_MOVES = 4;       // the agent's last moves shown beside the phone's screen
 const CHECK_MARK = {found: "quote found", not_found: "quote not on the page",
-                    unreachable: "page could not be read"};
+                    unreachable: "page could not be read",
+                    blocked: "not opened: a source-code host"};
 
 export function statusPill(status) {
   const s = STATUS[status] || {icon: "·", label: status, tone: "idle"};

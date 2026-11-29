@@ -5,10 +5,10 @@
 **Give it a mobile app. It works out what people use the app for, walks each of those
 user journeys in the real app with an AI agent, and shows you what it found.**
 
-*Created by Mayuresh Raut · [Apache-2.0](LICENSE) · [how to cite](#citing) · the command
+*Created by Mayuresh Raut · [Apache-2.0](https://github.com/msr2604/mobile-journeys/blob/main/LICENSE) · [how to cite](#citing) · the command
 you type is `journey`*
 
-![The journey dashboard after a walk of the Wikipedia app. Three tabs: Now, Runs, Issues. Now shows what ran last, then the latest full run: journeys walked and how each ended, screens covered, time, model cost, rules with issues, and the list of journeys](docs/images/dashboard.png)
+![The journey dashboard after a walk of the Wikipedia app. Three tabs: Now, Runs, Issues. Now shows what ran last, then the latest full run: journeys walked and how each ended, screens covered, time, model cost, rules with issues, and the list of journeys](https://raw.githubusercontent.com/msr2604/mobile-journeys/main/docs/images/dashboard.png)
 
 ## What you get
 
@@ -23,7 +23,7 @@ you type is `journey`*
   [module](#modules) that stands alone; most also work on a single screenshot.
 - **Safety written in code.** Every action passes a guard before it reaches the phone. It
   is built to refuse paying, signing in, publishing and contacting anyone, and to fail
-  closed where it cannot read the screen. [What it covers, and its limits](docs/SAFETY.md).
+  closed where it cannot read the screen. [What it covers, and its limits](https://github.com/msr2604/mobile-journeys/blob/main/docs/SAFETY.md).
 - **Results that check themselves.** Cited quotes are looked up, every "done" gets a
   second look from the screenshots alone, and you can score a run against your own
   answer key.
@@ -43,22 +43,11 @@ journey build wikipedia     # then ask the default questions about each journey
 ```
 
 The full walk-through, including the emulator and its snapshot, is in
-[Getting started](docs/GETTING_STARTED.md).
+[Getting started](https://github.com/msr2604/mobile-journeys/blob/main/docs/GETTING_STARTED.md).
 
 ## How it works
 
-```mermaid
-flowchart LR
-    web["Public information"] --> R["1 · Research<br/>what do people use<br/>the app for?"]
-    R --> B[("The journey list")]
-    phone["The app on an<br/>Android emulator"] <--> E["3 · Explore<br/>an AI agent walks<br/>each journey"]
-    B <--> E
-    code["The app's<br/>source code"] --> S["2 · Source<br/>count screens<br/>and paths"]
-    S --> C["Coverage"]
-    E -. which screens were showing .-> C
-    E --> M["Modules<br/>questions about<br/>each walked journey"]
-    B & C & M --> V["Dashboard · report"]
-```
+![How journey works: research fills the journey list from public information; the source stage counts screens and paths from the app's code; an AI agent walks each journey on an Android emulator, which gives coverage and the walks the modules judge; all of it feeds the dashboard and the report](https://raw.githubusercontent.com/msr2604/mobile-journeys/main/docs/images/stages.svg)
 
 1. **Research** reads public information and lists what people do in the app.
 2. **Source** counts the app's screens and paths from its code. It is a measuring stick
@@ -67,7 +56,7 @@ flowchart LR
    of each screen. What the app shows outranks what a web page said.
 4. **Modules** then judge the saved walks, with no need to walk again.
 
-More, with a diagram of one move of the agent: [How it works](docs/HOW_IT_WORKS.md).
+More, with a diagram of one move of the agent: [How it works](https://github.com/msr2604/mobile-journeys/blob/main/docs/HOW_IT_WORKS.md).
 
 ## Modules
 
@@ -90,8 +79,8 @@ journey use colours --png shot.png                   # one module, one screensho
 journey scorecard wikipedia                          # the findings against WCAG 2.2
 ```
 
-How they run, what they cost and how to read a result: [Modules](docs/MODULES.md).
-Writing your own takes one file: [Writing a module](docs/WRITING_A_MODULE.md).
+How they run, what they cost and how to read a result: [Modules](https://github.com/msr2604/mobile-journeys/blob/main/docs/MODULES.md).
+Writing your own takes one file: [Writing a module](https://github.com/msr2604/mobile-journeys/blob/main/docs/WRITING_A_MODULE.md).
 
 ## How it is structured
 
@@ -100,18 +89,18 @@ holds the list of what each part may depend on. Every part has its own short REA
 
 | Part | What it does |
 |---|---|
-| [research](src/journey/research/README.md) | journeys from public information, with checked quotes |
-| [source](src/journey/source/README.md) · [coverage](src/journey/coverage/README.md) | screens and paths from Android and iOS code; what a walk reached |
-| [explore](src/journey/explore/README.md) | the agent's walk: one move, replay, the second look |
-| [safety](src/journey/safety/README.md) | the guard every action passes |
-| [device](src/journey/device/README.md) · [llm](src/journey/llm/README.md) | the phone and the model, each behind a small interface |
-| [book](src/journey/book/README.md) | the journey list that every stage shares |
-| modules: [screenreader](src/journey/screenreader/README.md) · [keys](src/journey/keys/README.md) · [colors](src/journey/colors/README.md) · [words](src/journey/words/README.md) · [layout](src/journey/layout/README.md) · [motion](src/journey/motion/README.md) · [localization](src/journey/localization/README.md) | one question each, same input and output |
-| [scorecard](src/journey/scorecard/README.md) | findings laid against the WCAG 2.2 rules |
-| [live](src/journey/live/README.md) | the dashboard, the terminal view and the report |
-| [lessons](src/journey/lessons/README.md) | what a run suggests changing in journey itself |
+| [research](https://github.com/msr2604/mobile-journeys/blob/main/src/journey/research/README.md) | journeys from public information, with checked quotes |
+| [source](https://github.com/msr2604/mobile-journeys/blob/main/src/journey/source/README.md) · [coverage](https://github.com/msr2604/mobile-journeys/blob/main/src/journey/coverage/README.md) | screens and paths from Android and iOS code; what a walk reached |
+| [explore](https://github.com/msr2604/mobile-journeys/blob/main/src/journey/explore/README.md) | the agent's walk: one move, replay, the second look |
+| [safety](https://github.com/msr2604/mobile-journeys/blob/main/src/journey/safety/README.md) | the guard every action passes |
+| [device](https://github.com/msr2604/mobile-journeys/blob/main/src/journey/device/README.md) · [llm](https://github.com/msr2604/mobile-journeys/blob/main/src/journey/llm/README.md) | the phone and the model, each behind a small interface |
+| [book](https://github.com/msr2604/mobile-journeys/blob/main/src/journey/book/README.md) | the journey list that every stage shares |
+| modules: [screenreader](https://github.com/msr2604/mobile-journeys/blob/main/src/journey/screenreader/README.md) · [keys](https://github.com/msr2604/mobile-journeys/blob/main/src/journey/keys/README.md) · [colors](https://github.com/msr2604/mobile-journeys/blob/main/src/journey/colors/README.md) · [words](https://github.com/msr2604/mobile-journeys/blob/main/src/journey/words/README.md) · [layout](https://github.com/msr2604/mobile-journeys/blob/main/src/journey/layout/README.md) · [motion](https://github.com/msr2604/mobile-journeys/blob/main/src/journey/motion/README.md) · [localization](https://github.com/msr2604/mobile-journeys/blob/main/src/journey/localization/README.md) | one question each, same input and output |
+| [scorecard](https://github.com/msr2604/mobile-journeys/blob/main/src/journey/scorecard/README.md) | findings laid against the WCAG 2.2 rules |
+| [live](https://github.com/msr2604/mobile-journeys/blob/main/src/journey/live/README.md) | the dashboard, the terminal view and the report |
+| [lessons](https://github.com/msr2604/mobile-journeys/blob/main/src/journey/lessons/README.md) | what a run suggests changing in journey itself |
 
-The design and its decisions: [Architecture](docs/ARCHITECTURE.md).
+The design and its decisions: [Architecture](https://github.com/msr2604/mobile-journeys/blob/main/docs/ARCHITECTURE.md).
 
 ## What works today
 
@@ -122,34 +111,34 @@ The design and its decisions: [Architecture](docs/ARCHITECTURE.md).
 | Walking the app, coverage, modules | yes | no: iOS is counted from source only |
 
 Ten open-source apps are built in, and any other app works too, including a private one:
-[Apps](docs/APPS.md).
+[Apps](https://github.com/msr2604/mobile-journeys/blob/main/docs/APPS.md).
 
 ## Documentation
 
 | | |
 |---|---|
-| [Getting started](docs/GETTING_STARTED.md) | install, set up the emulator, first run, troubleshooting |
-| [How it works](docs/HOW_IT_WORKS.md) | the stages, one move, how a journey ends, how results are checked |
-| [Commands, settings and files](docs/COMMANDS.md) | every command, every setting, what is written where |
-| [Modules](docs/MODULES.md) · [Writing a module](docs/WRITING_A_MODULE.md) | using them; adding one |
-| [Apps](docs/APPS.md) | the built-in apps, adding your own, private repositories |
-| [Safety](docs/SAFETY.md) | what the guard refuses, and why it is code |
-| [Coverage](docs/COVERAGE.md) | how the coverage number is measured |
-| [Architecture](docs/ARCHITECTURE.md) | how the parts fit, and how to split one out |
-| [Glossary](docs/GLOSSARY.md) | the words journey uses |
+| [Getting started](https://github.com/msr2604/mobile-journeys/blob/main/docs/GETTING_STARTED.md) | install, set up the emulator, first run, troubleshooting |
+| [How it works](https://github.com/msr2604/mobile-journeys/blob/main/docs/HOW_IT_WORKS.md) | the stages, one move, how a journey ends, how results are checked |
+| [Commands, settings and files](https://github.com/msr2604/mobile-journeys/blob/main/docs/COMMANDS.md) | every command, every setting, what is written where |
+| [Modules](https://github.com/msr2604/mobile-journeys/blob/main/docs/MODULES.md) · [Writing a module](https://github.com/msr2604/mobile-journeys/blob/main/docs/WRITING_A_MODULE.md) | using them; adding one |
+| [Apps](https://github.com/msr2604/mobile-journeys/blob/main/docs/APPS.md) | the built-in apps, adding your own, private repositories |
+| [Safety](https://github.com/msr2604/mobile-journeys/blob/main/docs/SAFETY.md) | what the guard refuses, and why it is code |
+| [Coverage](https://github.com/msr2604/mobile-journeys/blob/main/docs/COVERAGE.md) | how the coverage number is measured |
+| [Architecture](https://github.com/msr2604/mobile-journeys/blob/main/docs/ARCHITECTURE.md) | how the parts fit, and how to split one out |
+| [Glossary](https://github.com/msr2604/mobile-journeys/blob/main/docs/GLOSSARY.md) | the words journey uses |
 
 ## Contributing
 
-Contributions are welcome: [CONTRIBUTING.md](CONTRIBUTING.md),
-[code of conduct](CODE_OF_CONDUCT.md), [security reports](SECURITY.md). Using journey? Add
-a line to [ADOPTERS.md](ADOPTERS.md).
+Contributions are welcome: [CONTRIBUTING.md](https://github.com/msr2604/mobile-journeys/blob/main/CONTRIBUTING.md),
+[code of conduct](https://github.com/msr2604/mobile-journeys/blob/main/CODE_OF_CONDUCT.md), [security reports](https://github.com/msr2604/mobile-journeys/blob/main/SECURITY.md). Using journey? Add
+a line to [ADOPTERS.md](https://github.com/msr2604/mobile-journeys/blob/main/ADOPTERS.md).
 
 ## Citing
 
 journey was created by Mayuresh Raut
 ([ORCID 0009-0009-4209-4029](https://orcid.org/0009-0009-4209-4029)). If you use it or
 build on it, please cite it. GitHub's "Cite this repository" button gives the entry from
-[CITATION.cff](CITATION.cff):
+[CITATION.cff](https://github.com/msr2604/mobile-journeys/blob/main/CITATION.cff):
 
 ```bibtex
 @software{raut_mobile_journeys_2026,
@@ -164,5 +153,5 @@ build on it, please cite it. GitHub's "Cite this repository" button gives the en
 
 ## License
 
-Copyright 2026 Mayuresh Raut. Licensed under the [Apache License 2.0](LICENSE). Copies and
-derived works must keep the [NOTICE](NOTICE) file, which carries the credit.
+Copyright 2026 Mayuresh Raut. Licensed under the [Apache License 2.0](https://github.com/msr2604/mobile-journeys/blob/main/LICENSE). Copies and
+derived works must keep the [NOTICE](https://github.com/msr2604/mobile-journeys/blob/main/NOTICE) file, which carries the credit.
