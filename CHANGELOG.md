@@ -75,6 +75,8 @@ First public version, created by Mayuresh Raut.
   walk, or with a newer walk of its kind saved, is out of date: the journey page and Issues
   say "out of date: build again", and `journey build` and `journey scorecard` end with a
   one-line warning on stderr.
+- `journey build --with` a kind the second pass captures makes a new second pass when the
+  saved one is older than the journey's light walk (`--no-walk`: judged, and out of date).
 - The README works as the package's page on PyPI too: its links are full addresses and
   its diagram is a picture. Research's blocked sites are blocked with their subdomains.
 - The guard never taps the on-screen keyboard, reads labels in one form (full-width

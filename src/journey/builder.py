@@ -477,7 +477,8 @@ def build(space: AppSpace, book: dict[str, Any], picked: Sequence[Picked], rules
     """Run the picked modules on the named journeys (default: every completed journey).
 
     `rules`: every module's rules, for the scorecard. `walker`: makes a walk that is
-    missing (None: nothing is walked; modules whose walk is missing say "not checked").
+    missing, or a second pass whose pictures are older than the journey's light walk (None:
+    nothing is walked; modules whose walk is missing say "not checked").
     `rewalk`: make every needed walk again, even when one is saved. `watch` is told the
     plan and how far the judging is. Returns all results."""
     for p in picked:
@@ -503,8 +504,7 @@ def _build(space: AppSpace, journeys: list[dict[str, Any]], picked: Sequence[Pic
                if (found := material(space, walk, j)) is not None}
     asked: dict[str, tuple[list[dict[str, Any]], dict[str, str]]] = {}
     for walk in walks:                           # the light walk first: others build on it
-        missing = [j for j in journeys
-                   if rewalk or not _usable(material(space, walk, j))]
+        missing = [j for j in journeys if rewalk or not _current(space, walk, j)]
         before = {j["id"]: earlier[walk, j["id"]] for j in missing
                   if (walk, j["id"]) in earlier}
         if rewalk:                               # a walk made earlier in this build counts
@@ -569,7 +569,7 @@ def _walks_to_make(space: AppSpace, walks: Sequence[str], journeys: list[dict[st
     that some journey lacks, and the light walk before the first one that follows it."""
     made: list[str] = []
     for walk in walks:
-        missing = [j for j in journeys if rewalk or not _usable(material(space, walk, j))]
+        missing = [j for j in journeys if rewalk or not _current(space, walk, j)]
         if not missing:
             continue
         if walk != LIGHT and LIGHT not in made and any(
@@ -588,6 +588,25 @@ def _walks_needed(picked: Sequence[Picked]) -> list[str]:
 
 def _usable(found: Material | None) -> bool:
     return found is not None and found.usable
+
+
+def _current(space: AppSpace, walk: str, journey: dict[str, Any]) -> bool:
+    """A usable walk of this kind is saved for the journey, and when it is pictures a
+    second pass kept, they are not older than the journey's light walk: pictures taken
+    along an older route are taken again (as `mark_judged_on` calls them out of date)."""
+    found = material(space, walk, journey)
+    if not _usable(found) or found is None:
+        return False
+    if walk == LIGHT or not found.walked.captured:
+        return True
+    light = material(space, LIGHT, journey, lean=True)
+    return not _older_than_light(found.run, light.run if light is not None else "")
+
+
+def _older_than_light(run: str, light: str) -> bool:
+    """The run `run` was made before the journey's light walk `light` (run ids sort by
+    time; "" when there is none)."""
+    return bool(run) and bool(light) and run < light
 
 
 def _judge(p: Picked, found: Material | None, plain: Material | None, tools: Tools,
@@ -679,7 +698,7 @@ def mark_judged_on(space: AppSpace, results: dict[str, Any],
             found["judged_on"] = _kind_of_run(space, walk, run)
             if journey is not None and walk:
                 light, own = now(LIGHT, journey), now(walk, journey)
-                if run and light and run < light:
+                if _older_than_light(run, light):
                     why = "the journey was walked again since"
                 elif own and own != run:
                     why = "a newer walk of this kind is saved"

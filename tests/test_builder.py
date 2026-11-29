@@ -1092,6 +1092,36 @@ def test_a_walk_left_over_from_before_second_passes_is_never_judged_in_place_of_
     assert again.run == second.root.name
 
 
+def test_pictures_older_than_the_light_walk_are_taken_again(tmp_path: Path) -> None:
+    """A second pass kept along a route walked again since is out of date: the build makes
+    a new one, unless it may not walk (then it judges what is saved and says so)."""
+    ctx = workspace_with_a_walked_journey(tmp_path)
+    pipeline.build(ctx, modules.picks("colours:dark"), llm=walker([]), device=phone())
+    second = ctx.space.captures.latest_run()
+    light = ctx.space.walk("light").latest_run()
+    assert second is not None and light is not None
+    book = json.loads(ctx.space.book.read_text())
+    asked: list[tuple[str, list[str]]] = []
+
+    def walk(kind: str, ids: Any, plain: Any) -> dict[str, str]:
+        asked.append((kind, list(ids)))
+        return {}
+
+    def build(**more: Any) -> dict[str, Any]:
+        return builder.build(ctx.space, book, modules.picks("colours:dark"), RULES,
+                             Tools(model()), **more)
+
+    build(walker=walk)
+    assert asked == []                                       # the pictures are current
+    newer = ctx.space.walk("light").run("99991231T000000Z")  # the journey is walked again
+    shutil.copytree(light.root, newer.root)
+    results = build(walker=None)                             # --no-walk: judged, but out of date
+    assert of(results, "search", "colours:dark")["run"] == second.root.name
+    assert builder.mark_judged_on(ctx.space, results, book) == 1
+    build(walker=walk)
+    assert asked == [("dark", ["search"])]                   # a new second pass is asked for
+
+
 # ---- which walk each result was judged on -----------------------------------------------------
 def test_each_result_says_which_walk_it_was_judged_on_and_whether_that_is_out_of_date(
         tmp_path: Path) -> None:
