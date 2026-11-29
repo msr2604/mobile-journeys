@@ -27,7 +27,8 @@ First public version, created by Mayuresh Raut.
 - Model calls through a Claude plan (default) or, opt-in, the Anthropic API.
 - On the Claude plan, research's web searches leave out source-code and app-download
   sites too: a hook of journey's own adds them to every search's blocked sites, and a
-  search is refused if the hook cannot run (Claude Code 2.1.295 or later).
+  search is refused if the hook cannot run (Claude Code 2.1.295 or later). Sites that copy
+  a code host (a mirror of the repository) are blocked like the host itself.
 - Every walk is made in English, the language the safety guard reads: before a walk
   starts (and before `journey run` spends anything on research), a phone or app set to
   another language is refused, with what to change.

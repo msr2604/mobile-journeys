@@ -297,6 +297,28 @@ def test_a_page_on_a_source_host_is_never_opened_by_the_checker() -> None:
     assert opened == ["https://help.example/lists"]
 
 
+def test_copies_of_code_hosts_and_app_download_sites_are_blocked_too() -> None:
+    """A copy of a code host (githubhot, a sourceforge mirror) or a site that hosts the
+    app's install file is no more public product information than the original."""
+    opened: list[str] = []
+
+    def fetch(url: str) -> str | None:
+        opened.append(url)
+        return page_text(PAGE)
+
+    copies = ("https://githubhot.com/repo/acme/app",
+              "https://sourceforge.net/projects/app.mirror/",
+              "https://www.openapk.net/app/org.acme/", "https://en.aptoide.com/app")
+    book = book_with(add("Save an article", [source(url, "save an article") for url in copies]
+                         + [source("https://help.example/lists",
+                                   "Tap the bookmark icon to save an article")]))
+    SourceChecker(fetch=fetch).check(book)
+    saved = book.get("save-an-article")
+    assert saved is not None
+    assert [e.checked for e in saved.evidence] == [Checked.BLOCKED] * 4 + [Checked.FOUND]
+    assert opened == ["https://help.example/lists"]
+
+
 # ---- putting a quote right while research runs ----------------------------------------------
 
 def test_the_passage_shown_back_is_the_pages_own_text_nearest_the_quote() -> None:

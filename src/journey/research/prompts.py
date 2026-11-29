@@ -11,8 +11,15 @@ VERSION = "research-5"
 
 # Research is about how people use the product. The app's source code and binaries are off
 # limits here: source is read separately, only to measure how much the explorer covered.
+# Research reads what the public sees of an app, never its code (the source count does
+# that, and the two must stay apart) or copies of its install files. Code hosts and the
+# sites that copy them, then sites that host app downloads. Subdomains count too.
 BLOCKED_DOMAINS = ("github.com", "githubusercontent.com", "gitlab.com", "bitbucket.org",
-                   "apkpure.com", "apkmirror.com", "apkcombo.com", "uptodown.com")
+                   "codeberg.org", "gitee.com", "sr.ht", "notabug.org", "sourceforge.net",
+                   "githubhot.com",
+                   "apkpure.com", "apkmirror.com", "apkcombo.com", "uptodown.com",
+                   "aptoide.com", "apkmonk.com", "openapk.net", "appsapk.com",
+                   "softonic.com", "malavida.com")
 
 SYSTEM = """\
 You are a product researcher. You study one mobile app using public information only, and \

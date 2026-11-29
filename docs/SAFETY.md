@@ -142,7 +142,7 @@ Each call to the model is isolated (`journey/llm/claude_code.py`): none of your 
 hooks, plugins, MCP servers, CLAUDE.md or memory; tools limited to what the call needs. A call
 that looks at the phone has no tools at all: the screenshot travels inside the message.
 The environment is scrubbed of API keys. Research calls get web search and fetch and nothing else. Source-code
-hosts, app-binary sites and the app's own repository hosts are refused to page fetches and
+hosts, sites that copy them, app-binary sites and the app's own repository hosts are refused to page fetches and
 left out of search results, on both backends. On the Anthropic API they go in the search
 and fetch tools' `blocked_domains`. On the Claude plan, Claude Code's permission rules
 refuse a page fetch by site but take no site for a search, so each research call also gets

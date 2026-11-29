@@ -1099,7 +1099,8 @@ def test_pictures_older_than_the_light_walk_are_taken_again(tmp_path: Path) -> N
     pipeline.build(ctx, modules.picks("colours:dark"), llm=walker([]), device=phone())
     second = ctx.space.captures.latest_run()
     light = ctx.space.walk("light").latest_run()
-    assert second is not None and light is not None
+    assert second is not None
+    assert light is not None
     book = json.loads(ctx.space.book.read_text())
     asked: list[tuple[str, list[str]]] = []
 
