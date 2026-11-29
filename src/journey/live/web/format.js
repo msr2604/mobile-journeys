@@ -44,3 +44,10 @@ export function webAddress(source) {
 export function plural(n, one, many) {
   return `${n} ${n === 1 ? one : many || one + "s"}`;
 }
+
+// A day and a time, short: "Nov 28, 9:45 AM". "" when it is no date.
+export function dayTime(at) {
+  const when = new Date(at);
+  return !at || isNaN(when) ? ""
+    : when.toLocaleString([], {month: "short", day: "numeric", hour: "numeric", minute: "2-digit"});
+}

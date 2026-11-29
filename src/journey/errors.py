@@ -20,3 +20,8 @@ class PlanLimitError(LLMError):
 class DeviceError(JourneyError):
     """The device did not do what was asked (adb failed, no screen, frozen emulator)."""
 
+
+class NotRestoredError(DeviceError):
+    """A setting that was switched for a moment could not be put back, so the phone is
+    not as a walk needs it. Nothing more is pressed: the walk ends."""
+

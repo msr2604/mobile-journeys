@@ -9,7 +9,10 @@ The scorecard takes findings from any modules, each tagged with a kind ("unlabel
 ({"contrast": ("1.4.3",)}); the scorecard knows the rules themselves, and nothing about
 any module. For each rule that some module can speak to it says:
 
-- fails: there is evidence against it, with how much and where
+- fails: a module found something that breaks it, with how much and where
+- to look at: a module found something a person should look at, which does not by
+  itself show the rule is broken (a control that may only need scrolling to, a text
+  field whose edge is faint). The modules say which of their findings are which.
 - no problem found: the modules that cover it ran and found nothing
 - not checked: none of the modules that cover it ran
 
@@ -26,7 +29,7 @@ from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
-FAILS, CLEAR, UNCHECKED = "fails", "no problem found", "not checked"
+FAILS, LOOK, CLEAR, UNCHECKED = "fails", "to look at", "no problem found", "not checked"
 MAX_EXAMPLES = 4
 
 
@@ -62,7 +65,8 @@ CRITERIA = (
     Criterion("2.4.6", "Headings and Labels", "AA",
               "names say what a thing is or does"),
     Criterion("2.5.1", "Pointer Gestures", "A",
-              "nothing needs a long press, a drag or a swipe with no other way"),
+              "nothing needs a swipe along a path, or more than one finger, with no other "
+              "way"),
     Criterion("2.5.8", "Target Size (Minimum)", "AA",
               "controls are big enough to hit"),
     Criterion("3.2.4", "Consistent Identification", "AA",
@@ -71,8 +75,6 @@ CRITERIA = (
               "an error says what went wrong"),
     Criterion("4.1.2", "Name, Role, Value", "A",
               "a screen reader can tell what every control is, and reach what a journey needs"),
-    Criterion("4.1.3", "Status Messages", "AA",
-              "a message that appears is there long enough to be noticed"),
 )
 
 
@@ -85,6 +87,7 @@ class Evidence:
     journey: str = ""                # the journey's name
     where: str = ""                  # the screen, or the place on it
     detail: str = ""
+    breaks: bool = True              # it breaks the rule; False: a place for a person to look
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,7 +96,7 @@ class Row:
     name: str
     level: str
     means: str
-    status: str                      # fails, no problem found, not checked
+    status: str                      # fails, to look at, no problem found, not checked
     findings: int = 0
     journeys: int = 0                # how many journeys it shows up in
     examples: list[str] = field(default_factory=list)
@@ -111,13 +114,16 @@ class Scorecard:
     @property
     def counts(self) -> dict[str, int]:
         return {status: sum(1 for r in self.rows if r.status == status)
-                for status in (FAILS, CLEAR, UNCHECKED)}
+                for status in (FAILS, LOOK, CLEAR, UNCHECKED)}
 
     def to_dict(self) -> dict[str, Any]:
         return {"rows": [r.to_dict() for r in self.rows], "counts": self.counts,
                 "checks_run": list(self.checks_run),
-                "note": "Evidence against a rule, not a claim that any rule is met. Many "
-                        "rules need a person to judge and are not covered."}
+                "note": f"Evidence on {len(self.rows)} WCAG 2.2 rules, not a claim of "
+                        "conformance: \"fails\" means a finding that breaks the rule, "
+                        "\"to look at\" one that a person should judge, and no finding "
+                        "does not show a rule is met. Many rules need a person to judge "
+                        "and are not covered."}
 
 
 Rules = Mapping[str, Mapping[str, tuple[str, ...]]]
@@ -135,7 +141,8 @@ def build(evidence: list[Evidence], rules: Rules,
         if not covers:
             continue                 # no module speaks to this rule: it is not on the card
         against = [e for e in evidence if c.id in rules.get(e.check, {}).get(e.kind, ())]
-        status = FAILS if against else CLEAR if any(m in ran for m in covers) else UNCHECKED
+        status = (FAILS if any(e.breaks for e in against) else LOOK if against
+                  else CLEAR if any(m in ran for m in covers) else UNCHECKED)
         examples = list(dict.fromkeys(_example(e) for e in against))[:MAX_EXAMPLES]
         rows.append(Row(id=c.id, name=c.name, level=c.level, means=c.means, status=status,
                         findings=len(against),
@@ -148,8 +155,9 @@ def markdown(card: Scorecard, title: str = "Accessibility scorecard") -> str:
     """The scorecard as a table to paste into a report."""
     counts = card.counts
     lines = [f"# {title}", "",
-             f"{counts[FAILS]} rules with evidence against them, {counts[CLEAR]} with no "
-             f"problem found, {counts[UNCHECKED]} not checked. Checks run: "
+             f"{counts[FAILS]} rules with evidence against them, {counts[LOOK]} with "
+             f"something to look at, {counts[CLEAR]} with no problem found, "
+             f"{counts[UNCHECKED]} not checked. Checks run: "
              f"{', '.join(card.checks_run) or 'none'}.", "",
              "| WCAG 2.2 | Level | In plain words | Result | Findings | Journeys | Example |",
              "|---|---|---|---|---|---|---|"]

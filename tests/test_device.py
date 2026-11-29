@@ -100,7 +100,8 @@ class FakeAdb(Adb):
         if "wm size" in joined:
             return b"Physical size: 1080x2400"
         if "InputMethod" in joined:
-            return b"isVisible=true"
+            return (b"    touchable region=SkRegion((0,1463,1080,2400))\n"
+                    b"    isOnScreen=true\n    isVisible=true")
         if "pm list packages" in joined:
             return b"package:org.demo\n"
         if "dumpsys package" in joined:
@@ -127,6 +128,7 @@ def test_one_look_gives_the_screenshot_the_elements_and_who_is_in_front() -> Non
     assert obs.foreground == "org.demo"
     assert obs.size == (1080, 2400)
     assert obs.keyboard
+    assert obs.keyboard_top == 1463           # where its keys begin: the guard needs it
     assert any(e.label == "Search Wikipedia" for e in obs.elements)
 
 
@@ -151,6 +153,7 @@ def test_typed_text_cannot_break_out_of_the_shell() -> None:
 def test_app_helpers() -> None:
     phone = device(FakeAdb())
     assert phone.installed("org.demo")
+    assert not phone.installed("org.dem")              # the name itself, not its beginning
     assert phone.app_version("org.demo") == "2.7.1"
     assert phone.hide_keyboard()
 

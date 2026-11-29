@@ -95,11 +95,31 @@ def test_a_second_command_never_writes_over_a_living_ones_record(tmp_path: Path)
     second.end()
     assert saved(space)["command"] == "explore"
     assert saved(space)["state"] == RUNNING
-    # the record of a command that is gone is fair game
-    write_json(space.activity, {**saved(space), "pid": GONE})
+    # the record of a command that is gone is fair game: the system let go of its lock
+    first._let_go()
     second = Activity(space.activity)
     second.begin("build", "Modules run")
     assert saved(space)["command"] == "build"
+
+
+def test_a_dead_commands_process_id_given_to_another_process_does_not_keep_it_alive(
+        tmp_path: Path) -> None:
+    """A command that was killed leaves a record that never says how it ended. Its process
+    id may later be some other process. Alive goes by the lock the command held, which
+    the system let go of when it died: it is shown as died, and the next command's
+    record is kept."""
+    space = AppSpace(tmp_path)
+    killed = Activity(space.activity, pid=os.getppid())      # an id that is alive: reused
+    killed.begin("explore", "Walk of the app", [("explore", "Walk the app")])
+    killed._let_go()                                         # the process is gone
+    assert not record.live(space.activity, saved(space))
+    assert progress(space)["state"] == DIED                  # type: ignore[index]
+    nxt = Activity(space.activity)
+    nxt.begin("research", "Research")
+    assert saved(space)["command"] == "research"
+    assert progress(space)["state"] == RUNNING               # type: ignore[index]
+    nxt.end()
+    assert progress(space)["state"] == DONE                  # type: ignore[index]
 
 
 def test_a_stage_inside_a_larger_command_joins_its_record(tmp_path: Path) -> None:
@@ -229,12 +249,25 @@ def test_with_no_record_a_walk_that_is_going_on_is_still_found(tmp_path: Path) -
     only = picture["steps"][0]
     assert (only["label"], only["done"], only["total"], only["item"]) == (
         "Large text walk", 1, 3, "Journey 1")
-    # an old record that ended does not hide it
-    write_record(space, GONE, [], state=DONE, ended_at=at(-90))
-    assert progress(space)["inferred"] is True               # type: ignore[index]
-    # and a list that has been quiet for long is not going on
+    # a list that has been quiet for long is not going on
     walk_list(space, "large-text", at(-40), ["completed", "walking", "proposed"])
-    assert progress(space)["state"] == DONE                  # type: ignore[index]
+    assert progress(space) is None
+
+
+def test_a_command_that_has_ended_is_never_shown_as_running(tmp_path: Path) -> None:
+    """Once there is a record, it is all that is gone by. A file that changed a minute ago
+    (the results a build just saved, a list a crashed walk left "being walked") does not
+    turn a command that has ended back into one that runs."""
+    space = AppSpace(tmp_path)
+    walk_list(space, "large-text", at(-1), ["completed", "walking", "proposed"])
+    write_json(space.results, {"at": at(-1), "journeys": {
+        "j0": {"results": {"layout": {"at": at(-1), "walk": "large-text"}}}}})
+    write_record(space, GONE, [], state=DONE, ended_at=at(-2))
+    picture = progress(space)
+    assert picture is not None
+    assert (picture["state"], picture["inferred"]) == (DONE, False)
+    write_record(space, GONE, [])                            # it never said how it ended
+    assert progress(space)["state"] == DIED                  # type: ignore[index]
 
 
 def test_with_no_record_judging_is_found_from_the_results_it_saves(tmp_path: Path) -> None:

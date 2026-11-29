@@ -15,6 +15,7 @@ from typing import Any
 import pytest
 
 from fakes import PNG, FakeClock
+from journey.activity import Activity
 from journey.book import BookStore, JourneyOp, Origin, Status, write_json
 from journey.catalog import Platform, find_app
 from journey.explore.recorder import read_steps
@@ -541,3 +542,147 @@ def test_only_walks_that_exist_under_todays_names_are_offered(ws: Workspace) -> 
     assert sorted(w["walk"] for w in offered) == ["language-fr", "light"]
     everything = app_state(ws, APP, Platform.ANDROID)["walks"]         # nobody named them
     assert len(everything) == 3
+
+
+def test_a_screenshot_names_the_other_ways_its_screen_was_kept(ws: Workspace, server: str) -> None:
+    space = ws.app(APP, Platform.ANDROID)
+    run = space.run("run-1")
+    (run.shots / "0001.dark.png").write_bytes(PNG)
+    dark = {"dark": {"shot": "shots/0001.dark.png", "tree": "shots/0001.dark.json"}}
+    run.steps.write_text("\n".join(json.dumps(s) for s in [
+        {"seq": 1, "journey_id": "search-and-read", "shot": "shots/0001.png",
+         "screen_kind": "aaa", "variants": dark, "showing": ["Main"]},
+        {"seq": 2, "journey_id": "search-and-read", "shot": "shots/0002.png",
+         "screen_kind": "aaa", "showing": ["Main"]},          # the same kind of screen, later
+        {"seq": 3, "journey_id": "search-and-read", "shot": "shots/0003.png",
+         "screen_kind": "bbb", "showing": ["Main"]}]) + "\n")
+    raw = json.loads(space.book.read_text())
+    raw["journeys"][0]["shots"] = [{"seq": n, "file": f"shots/000{n}.png", "screen": "S",
+                                    "action": "tap"} for n in (1, 2, 3)]
+    write_json(space.book, raw)
+    shots = app_state(ws, APP, Platform.ANDROID)["book"]["journeys"][0]["shots"]
+    assert [s.get("variants") for s in shots] == [
+        {"dark": "shots/0001.dark.png"}, {"dark": "shots/0001.dark.png"}, None]
+    assert get(f"{server}/files/wikipedia/android/runs/run-1/shots/1.dark.png")[:2] == (200, PNG)
+    assert get(f"{server}/files/wikipedia/android/runs/run-1/shots/1.sepia.png")[0] == 404
+    assert get(f"{server}/files/wikipedia/android/runs/run-1/shots/1..%2Fx.png")[0] == 404
+
+
+def test_every_run_there_is_to_look_at_is_listed_and_any_of_them_can_be_opened(
+        ws: Workspace) -> None:
+    space = ws.app(APP, Platform.ANDROID)
+    walk = space.walk("light")
+    steps = {
+        "20260101T000000Z": [
+            {"seq": 1, "journey_id": "search-and-read", "screen": "Home", "action": "tap",
+             "shot": "shots/0001.png", "cost_usd": 0.25},
+            {"seq": 2, "journey_id": "search-and-read", "screen": "Wall",
+             "action": "journey blocked", "shot": "shots/0002.png", "cost_usd": 0.25,
+             "outcome": "a sign-in wall"}],
+        "20260102T000000Z": [
+            {"seq": 1, "journey_id": "search-and-read", "screen": "Article",
+             "action": "journey completed", "shot": "shots/0001.png", "outcome": "it opened"}]}
+    for run_id, moves in steps.items():
+        run = walk.run(run_id)
+        run.root.mkdir(parents=True)
+        run.steps.write_text("\n".join(json.dumps(m) for m in moves) + "\n")
+        write_json(run.meta, {"run_id": run_id, "started_at": "2026-01-01T00:00:00Z",
+                              "finished_at": "2026-01-01T00:02:00Z"})
+    write_json(walk.book, {"phase": "explore done", "updated_at": "2026-01-02T00:00:00Z",
+                           "journeys": [{"id": "search-and-read", "name": "Search",
+                                         "status": "completed", "importance": 0.9,
+                                         "run_id": "20260102T000000Z", "shots": []}]})
+    old = space.walk("plain")                                # a walk under an old name
+    old.run("20260103T000000Z").root.mkdir(parents=True)
+    write_json(old.book, {"phase": "explore done", "updated_at": "", "journeys": []})
+
+    state = app_state(ws, APP, Platform.ANDROID, walks_about={"light": "The walk."})
+    rows = state["history"]
+    assert [r["id"] for r in rows] == ["walk:light/20260102T000000Z",
+                                       "walk:light/20260101T000000Z", "run-1"]
+    first = rows[1]                # what it did, in numbers; cost only where it was recorded
+    assert (first["walk"], first["moves"], first["journeys"]) == ("light", 2, 1)
+    assert first["cost_usd"] == 0.5
+    assert rows[0]["cost_usd"] is None
+    assert not any(r["live"] for r in rows)                  # nothing is running
+    assert state["showing"] == "run-1"                       # the latest run of the whole list
+
+    # any run of a walk can be opened, not only its latest: with the endings it had then
+    earlier = app_state(ws, APP, Platform.ANDROID, "walk:light/20260101T000000Z")
+    assert earlier["showing"] == "walk:light/20260101T000000Z"
+    assert (earlier["following"], earlier["run"]["is_latest"]) == ("light", False)
+    search = earlier["book"]["journeys"][0]
+    assert (search["status"], search["outcome"]) == ("blocked", "a sign-in wall")
+    assert [s["file"] for s in search["shots"]] == ["shots/0001.png", "shots/0002.png"]
+    latest = app_state(ws, APP, Platform.ANDROID, "walk:light")
+    assert latest["showing"] == "walk:light/20260102T000000Z"
+    assert latest["book"]["journeys"][0]["status"] == "completed"
+    # a run that is not there falls back to the walk's latest, never to a folder elsewhere
+    for elsewhere in ("walk:light/../..", "walk:light/..", "walk:light/."):
+        assert app_state(ws, APP, Platform.ANDROID, elsewhere)["showing"] == latest["showing"]
+    assert app_state(ws, APP, Platform.ANDROID, "..")["showing"] == "run-1"
+
+
+def test_only_the_run_the_running_command_is_making_is_live(ws: Workspace) -> None:
+    """A run that a crashed command left unfinished long ago is not "running" because
+    something else runs today: research makes no run at all, and a walk's run is the one
+    begun since the walk step did."""
+    space = ws.app(APP, Platform.ANDROID)
+    crashed = space.run("run-0")                             # never finished, long ago
+    crashed.root.mkdir(parents=True)
+    write_json(crashed.meta, {"run_id": "run-0", "started_at": "2020-01-01T00:00:00Z"})
+    latest = space.latest_run()
+    assert latest is not None
+    meta = json.loads(latest.meta.read_text())
+    write_json(latest.meta, {**meta, "started_at": "2020-01-02T00:00:00Z", "finished_at": ""})
+
+    def live() -> list[str]:
+        return [r["id"] for r in app_state(ws, APP, Platform.ANDROID)["history"] if r["live"]]
+
+    assert live() == []                                      # nothing runs
+    command = Activity(space.activity)
+    command.begin("run", "Full run", [("research", "Research"), ("explore", "Walk the app")])
+    command.step("research")
+    assert live() == []                                      # research makes no run
+    command.step("explore")
+    assert live() == []                                      # the walk has not begun its run
+    fresh = space.run("run-9")
+    fresh.root.mkdir(parents=True)
+    write_json(fresh.meta, {"run_id": "run-9", "started_at": "2999-01-01T00:00:00Z"})
+    assert live() == ["run-9"]                               # the one begun since the step did
+    command.end()
+    assert live() == []
+    assert state_token(ws, APP, Platform.ANDROID, "walk:light/20260101T000000Z") != \
+        state_token(ws, APP, Platform.ANDROID, "walk:light")
+
+
+def test_a_second_pass_is_a_run_like_any_other_with_the_pictures_it_kept(ws: Workspace) -> None:
+    """The pass that follows the saved route and keeps each screen in other ways
+    (`walks/capture`) is listed among the runs, opens like one, and each screenshot says
+    which other pictures of its screen there are."""
+    space = ws.app(APP, Platform.ANDROID)
+    run = space.captures.run("20260105T000000Z")
+    (run.root / "shots").mkdir(parents=True)
+    dark = {"shot": "shots/0001.dark.png", "tree": "shots/0001.dark.json", "same": True,
+            "frame": "f1"}
+    lost = {"shot": "shots/0001.large-text.png", "tree": "shots/0001.large-text.json",
+            "same": False, "frame": "f1"}                    # it showed another screen
+    run.steps.write_text(json.dumps({
+        "seq": 1, "journey_id": "search-and-read", "screen": "Home", "action": "tap",
+        "shot": "shots/0001.png", "screen_kind": "f1",
+        "variants": {"dark": dark, "large-text": lost}}) + "\n")
+    write_json(run.meta, {"run_id": "20260105T000000Z", "started_at": "2026-01-05T00:00:00Z",
+                          "finished_at": "2026-01-05T00:03:00Z"})
+    write_json(space.captures.book, {
+        "phase": "explore done", "updated_at": "2026-01-05T00:03:00Z",
+        "journeys": [{"id": "search-and-read", "name": "Search", "status": "completed",
+                      "importance": 0.9, "run_id": "20260105T000000Z",
+                      "shots": [{"seq": 1, "file": "shots/0001.png", "screen": "Home"}]}]})
+    name = space.captures.root.name
+    state = app_state(ws, APP, Platform.ANDROID, walks_about={name: "The second pass."})
+    assert f"walk:{name}/20260105T000000Z" in [r["id"] for r in state["history"]]
+    opened = app_state(ws, APP, Platform.ANDROID, f"walk:{name}/20260105T000000Z",
+                       walks_about={name: "The second pass."})
+    assert opened["following"] == name
+    shot = opened["book"]["journeys"][0]["shots"][0]
+    assert shot["variants"] == {"dark": "shots/0001.dark.png"}   # only a picture of this screen

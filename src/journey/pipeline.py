@@ -11,15 +11,15 @@ only knows the interfaces.
 
 import json
 import logging
-from collections.abc import Callable, Iterable, Mapping, Sequence
-from contextlib import ExitStack
+from collections.abc import Callable, Mapping, Sequence
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from journey import builder, modules
-from journey.activity import Activity, running
+from journey.activity import FAILED, PAUSED, Activity, how_ended, running
 from journey.book import BookStore, read_book, read_events, write_json
 from journey.catalog import App, Platform
 from journey.config import Settings
@@ -27,16 +27,18 @@ from journey.coverage import Coverage, measure, seen_from_steps
 from journey.device import AndroidDevice
 from journey.device.conditions import (
     DARK,
+    LANGUAGE_TAG,
     LARGE_TEXT,
     LIGHT_MODE,
     Condition,
     applied,
     language,
 )
-from journey.errors import ConfigError, DeviceError, JourneyError
+from journey.errors import ConfigError, DeviceError, JourneyError, PlanLimitError
 from journey.explore import (
     Explorer,
     ExploreResult,
+    Probe,
     Recorded,
     Recorder,
     Replayer,
@@ -54,10 +56,9 @@ from journey.report import write_report
 from journey.research import Researcher, ResearchResult
 from journey.research.sources import SourceChecker
 from journey.safety import Guard
-from journey.safety.known import KnownPresses, known_controls
 from journey.source import SourceMap, analyze, commit_of, ensure_checkout
 from journey.stopping import QuietWindow
-from journey.workspace import AppSpace, Workspace
+from journey.workspace import CAPTURE_WALK, AppSpace, Workspace
 
 log = logging.getLogger(__name__)
 
@@ -129,7 +130,11 @@ def analyze_source(ctx: Context, source_dir: Path | None = None, version: str = 
 
 
 def explore(ctx: Context, serial: str = "", snapshot: str = "", rewalk: bool = False,
-            llm: LLM | None = None, device: AndroidDevice | None = None) -> ExploreResult:
+            llm: LLM | None = None, device: AndroidDevice | None = None,
+            capture: Sequence[str] = ()) -> ExploreResult:
+    """Stage 3: the agent walks the journeys. `capture`: the other ways each new screen of
+    a journey is also kept ("dark", "large-text", "motion", "language=fr"), so that the
+    modules need no walk of their own afterwards."""
     if ctx.platform is not Platform.ANDROID:
         raise ConfigError("the explorer drives Android today; iOS is counted from source only")
     with running(ctx.space, "explore", "Walk of the app", [EXPLORE, WRAP]) as activity:
@@ -156,7 +161,9 @@ def explore(ctx: Context, serial: str = "", snapshot: str = "", rewalk: bool = F
                                    prompt_version=explore_prompts.VERSION, device=phone.serial,
                                    app_version=phone.app_version(package), snapshot=snapshot,
                                    extra={"screen_reader": phone.reader.name,
-                                          "model_image_side": ctx.settings.model_image_side})
+                                          "model_image_side": ctx.settings.model_image_side,
+                                          builder.CAPTURED: list(capture)})
+                variants, probes = _capturing(capture, phone, package)
                 explorer = Explorer(
                     llm=llm or ctx.llm(ctx.settings.explore_effort), device=phone,
                     # the second look at "completed" is one judgement call per journey: full effort
@@ -167,7 +174,8 @@ def explore(ctx: Context, serial: str = "", snapshot: str = "", rewalk: bool = F
                     app=ctx.app, platform=ctx.platform, record=record,
                     max_moves_per_journey=ctx.settings.max_moves_per_journey,
                     max_free_moves=ctx.settings.max_free_moves, should_stop=ctx.stop_requested,
-                    settle_seconds=ctx.settings.settle_seconds, theme=LIGHT)
+                    settle_seconds=ctx.settings.settle_seconds, theme=LIGHT,
+                    variants=variants, probes=probes)
                 with applied(phone, LIGHT_MODE):     # the walk of the list is a light walk
                     result = explorer.run()
                 activity.note(result.stopped)
@@ -212,6 +220,8 @@ JUDGE = ("judge", "Modules")
 
 def walk_step(kind: str) -> tuple[str, str]:
     """The step of a walk made for modules: ("walk:large-text", "Large text walk")."""
+    if kind == CAPTURE:
+        return f"walk:{kind}", "Second pass (pictures)"
     name = kind.replace(LANGUAGE, "language ").replace("-", " ")
     return f"walk:{kind}", f"{name[:1].upper()}{name[1:]} walk"
 
@@ -223,7 +233,9 @@ class _BuildWatch:
         self._activity = activity
 
     def plan(self, walks: Sequence[str], journeys: int) -> None:
-        self._activity.plan([*(walk_step(w) for w in walks), JUDGE])
+        # everything that is captured is made in one second pass: one step for all of it
+        made = dict.fromkeys(CAPTURE if captured_in_walk(w) else w for w in walks)
+        self._activity.plan([*(walk_step(w) for w in made), JUDGE])
 
     def judging(self, done: int, total: int, journey: str) -> None:
         self._activity.step(JUDGE[0])
@@ -252,22 +264,82 @@ def _phone(serial: str, device: AndroidDevice | None) -> AndroidDevice:
 # phone is set to it for the walk, and the app is seen to show it (journey.explore.agent).
 SETTINGS: dict[str, Condition] = {"large-text": LARGE_TEXT, "dark": DARK}
 DARK_WALK = "dark"
+CAPTURE = CAPTURE_WALK       # the second pass: the saved route again, keeping each screen
+                             # every other way a module asked for
 # What each walk is, in a sentence, for whoever reads its name (the dashboard, the docs).
 WALKS_ABOUT: dict[str, str] = {
-    LIGHT: "The ordinary walk, with the phone and the app in light mode. Every other walk "
-           "follows the route it found.",
-    DARK_WALK: "The same route with the phone and the app in dark mode.",
-    "large-text": "The same route with the phone's text at its largest (200%).",
-    "motion": "The same route; each new screen is first watched for a few seconds without "
+    LIGHT: "The walk: the agent goes through each journey by sight, with the phone and "
+           "the app in light mode.",
+    CAPTURE: "The second pass: the saved route is followed again, and each new screen is "
+             "also kept in dark mode, with larger text, and so on. Nothing is pressed "
+             "while the phone is switched.",
+    DARK_WALK: "Each screen of the route, as dark mode shows it.",
+    "large-text": "Each screen of the route, with the phone's text at its largest (200%).",
+    "motion": "Each new screen of the route, first watched for a few seconds without "
               "a touch, to see what moves or vanishes by itself.",
     "by-ear": "Walked with no picture: the agent gets only what a screen reader says and "
               "finds its own way.",
-    "language": "The same route with the app set to another language.",
+    "language": "Each screen of the route, with the app set to another language. "
+                "Nothing is pressed in that language.",
 }
 LANGUAGE = "language="
-NO_IDS = ("this app's screens have no ids to tell controls apart by, so a walk in another language "
-          "cannot be kept safe (the guard cannot read the words); judge single screenshots "
-          "instead: `journey use localization --png FILE --language CODE`")
+
+
+def captured_in_walk(walk: str) -> bool:
+    """Is this way of seeing a journey captured during the light walk (a phone setting, a
+    language, or a module's probe), and not a walk of its own (by ear)?"""
+    if walk in SETTINGS or walk.startswith(LANGUAGE):
+        return True
+    return any(m.walk == walk and m.probe is not None and m.view is None for m in modules.ALL)
+
+
+def capture_names(text: str) -> tuple[str, ...]:
+    """The ways of seeing named in a list like "dark,large-text,language=fr" ("" or
+    "none": none). Each must be one a walk can capture."""
+    names = tuple(dict.fromkeys(n.strip() for n in text.split(",") if n.strip()))
+    if names in ((), ("none",)):
+        return ()
+    known = [*SETTINGS, f"{LANGUAGE}CODE",
+             *(m.walk for m in modules.ALL if m.probe is not None and m.view is None)]
+    for name in names:
+        if not captured_in_walk(name) or name == LANGUAGE:
+            raise ConfigError(f"cannot capture {name!r} during a walk; known: "
+                              f"{', '.join(known)}, or none")
+        tag = name.removeprefix(LANGUAGE) if name.startswith(LANGUAGE) else ""
+        if tag and not LANGUAGE_TAG.fullmatch(tag):      # said here, before anything is
+            raise ConfigError(f"{tag!r} is not a language tag; use one like fr, ar or "
+                              "pt-BR")                   # spent or reset for the walk
+    return names
+
+
+class _Shown:
+    """One way to show a screen for a moment (journey.explore.view.Variant): a phone
+    setting that is put back as soon as the picture is taken."""
+
+    def __init__(self, name: str, phone: AndroidDevice, condition: Condition) -> None:
+        self.name = name
+        self._phone = phone
+        self._condition = condition
+
+    def shown(self) -> AbstractContextManager[None]:
+        return applied(self._phone, self._condition)
+
+
+def _capturing(names: Sequence[str], phone: AndroidDevice, package: str
+               ) -> tuple[tuple[_Shown, ...], tuple[Probe, ...]]:
+    """What a walk is given to capture `names`: a variant for each phone setting or
+    language, and the probe of each module that watches a screen."""
+    variants, probes = [], []
+    for name in names:
+        if name.startswith(LANGUAGE):
+            variants.append(_Shown(name, phone, language(name.removeprefix(LANGUAGE), package)))
+        elif name in SETTINGS:
+            variants.append(_Shown(name, phone, SETTINGS[name]))
+        else:
+            probes += [m.probe for m in modules.ALL if m.walk == name and m.probe is not None]
+    return tuple(variants), tuple(probes)
+
+
 STOPPED = "stopped by a person (`journey stop`) before this walk began"
 
 
@@ -289,16 +361,28 @@ def build(ctx: Context, picked: Sequence[modules.Pick], journey_ids: Sequence[st
 
     walks_made = 0
     tools = Tools(llm or ctx.llm(ctx.settings.access_effort))
+    # every way of seeing that is captured, asked for by this command: all of them are
+    # kept in one second pass along the route the light walk found
+    capture = tuple(dict.fromkeys(p.walk for p in picked if captured_in_walk(p.walk)))
+    covered: set[str] = set()
     with running(ctx.space, "build", "Modules run") as activity:
 
         def walker(kind: str, ids: Sequence[str], plain: Mapping[str, Walked]
                    ) -> Mapping[str, str]:
             # a stop asked for during one walk of this build also stops the walks after it
             nonlocal walks_made
+            second = captured_in_walk(kind)
+            if second:                           # one pass keeps everything that is captured
+                ids = [i for i in ids if i not in covered]
+                if not ids:
+                    return {}                    # this build's second pass already has it
+                covered.update(ids)
+                kind = CAPTURE
             walks_made += 1
             activity.step(*walk_step(kind), total=len(ids))
             left = walk_for_modules(ctx, kind, ids, plain, serial, llm, device, snapshot,
-                                    first=walks_made == 1)
+                                    first=walks_made == 1,
+                                    capture=capture if second else ())
             if left:
                 activity.note(next(iter(left.values())))
             return left
@@ -310,8 +394,15 @@ def build(ctx: Context, picked: Sequence[modules.Pick], journey_ids: Sequence[st
 def walk_for_modules(ctx: Context, kind: str, journey_ids: Sequence[str],
                      plain: Mapping[str, Walked] | None = None, serial: str = "",
                      llm: LLM | None = None, device: AndroidDevice | None = None,
-                     snapshot: str = "", first: bool = True) -> dict[str, str]:
+                     snapshot: str = "", first: bool = True,
+                     capture: Sequence[str] = ()) -> dict[str, str]:
     """Walk journeys again, the way `kind` names, and save the walk for modules to judge.
+
+    There are three kinds: the light walk (the agent finds the route, by sight); the
+    second pass ("capture": the saved route is followed again and each new screen is kept
+    every way `capture` names, with nothing pressed while the phone is switched); and a
+    walk a module brings its own way of perceiving to ("by-ear"). Dark mode, larger text,
+    another language and what moves by itself are never walks of their own.
 
     `kind`: "light"; a phone setting ("large-text", "dark": the phone is set that way for
     the walk and put back afterwards); "language=fr" (the app is set to that language and
@@ -328,24 +419,27 @@ def walk_for_modules(ctx: Context, kind: str, journey_ids: Sequence[str],
     the journey list in its own folder, so the real list, its statuses and its runs are
     not touched. Returns, for each journey that was not walked, why.
 
+    `capture`: the other ways each new screen of a journey is also kept during this walk
+    ("dark", "large-text", "motion", "language=fr"): the phone is switched for a moment,
+    the picture taken, and the phone put back, with nothing pressed meanwhile.
+
     `first`: this is the first walk of the command. An old stop request is cleared for it;
     for a later walk, a stop request means the person asked during the walk before, and
     nothing more is walked."""
     if ctx.platform is not Platform.ANDROID:
         raise ConfigError("walks drive Android today; iOS is counted from source only")
-    owners = [m for m in modules.ALL if m.walk == kind and (m.view or m.probe)]
-    if kind != LIGHT and kind not in SETTINGS and not kind.startswith(LANGUAGE) and not owners:
-        raise ConfigError(f"unknown walk {kind!r}; known: light, {', '.join(SETTINGS)}, "
-                          f"{LANGUAGE}CODE, "
-                          + ", ".join(m.walk for m in modules.ALL if m.view or m.probe))
+    if captured_in_walk(kind):
+        raise ConfigError(f"{kind!r} is not walked: the second pass captures it "
+                          f"(kind={CAPTURE!r}, capture=[{kind!r}])")
+    if kind not in (LIGHT, CAPTURE) and not any(
+            m.walk == kind and m.view is not None for m in modules.ALL):
+        raise ConfigError(f"unknown walk {kind!r}; known: light, {CAPTURE}, " + ", ".join(
+            m.walk for m in modules.ALL if m.view is not None))
     main = read_book(ctx.space)
     if main is None:
         raise ConfigError(f"no journeys yet: run `journey research {ctx.app.id}` first")
     chosen = builder.journeys_of(main, journey_ids)
     plain = plain or {}
-    known = Pressed.by(plain.values())
-    if kind.startswith(LANGUAGE) and not known.tapped:
-        return {j["id"]: NO_IDS for j in chosen}
     if not first and ctx.stop_requested():
         return {j["id"]: STOPPED for j in chosen}
     with BookStore(ctx.space) as real:           # one walk at a time on this app:
@@ -354,30 +448,19 @@ def walk_for_modules(ctx: Context, kind: str, journey_ids: Sequence[str],
             ctx.clear_stop()                     # only the lock's holder may clear it
         phone = _phone(serial, device)
         try:
-            _walk(ctx, kind, chosen, main, plain, known, phone, llm, ctx.snapshot(snapshot))
+            stopped = _walk(ctx, kind, chosen, main, plain, phone, llm,
+                            ctx.snapshot(snapshot), capture)
         finally:
             phone.close()
+    if how_ended(stopped) == PAUSED:
+        # nothing more can be asked of the model for now, so nothing can be judged
+        # either: the command ends as paused, and what was walked is kept for next time
+        raise PlanLimitError(stopped.removeprefix("paused: "))
+    if how_ended(stopped) == FAILED:
+        walked = {j["id"]: j for j in (read_book(ctx.space.walk(kind)) or {}).get("journeys", [])}
+        return {j["id"]: f"the {kind} walk gave up before this journey ({stopped})"
+                for j in chosen if walked.get(j["id"], {}).get("status") in (None, "proposed")}
     return {}
-
-
-@dataclass(frozen=True, slots=True)
-class Pressed:
-    """What the light walks pressed, said without words (journey.safety.known), kept
-    apart by how: a walk in another language may do to a control only what was done."""
-
-    tapped: frozenset[str] = frozenset()
-    typed: frozenset[str] = frozenset()
-    held: frozenset[str] = frozenset()
-
-    @classmethod
-    def by(cls, walks: Iterable[Walked]) -> "Pressed":
-        used: dict[str, list[tuple[Any, int]]] = {"tap": [], "type": [], "long_press": []}
-        for walked in walks:
-            for step in walked.steps:
-                if step.done and step.screen is not None and step.kind in used:
-                    used[step.kind].append((step.screen, step.target))
-        return cls(known_controls(used["tap"]), known_controls(used["type"]),
-                   known_controls(used["long_press"]))
 
 
 def recipes(plain: Mapping[str, Walked]) -> dict[str, Script]:
@@ -397,8 +480,9 @@ def recipes(plain: Mapping[str, Walked]) -> dict[str, Script]:
 
 
 def _walk(ctx: Context, kind: str, chosen: list[dict[str, Any]], main: dict[str, Any],
-          plain: Mapping[str, Walked], known: Pressed, phone: AndroidDevice,
-          llm: LLM | None, snapshot: str) -> None:
+          plain: Mapping[str, Walked], phone: AndroidDevice,
+          llm: LLM | None, snapshot: str, capture: Sequence[str] = ()) -> str:
+    """Make the walk. Returns its own account of how it ended ("" when it ran its course)."""
     scratch = ctx.space.walk(kind)
     scratch.root.mkdir(parents=True, exist_ok=True)
     reset = {"status": "proposed", "shots": [], "run_id": "", "outcome": "", "check": "",
@@ -412,19 +496,16 @@ def _walk(ctx: Context, kind: str, chosen: list[dict[str, Any]], main: dict[str,
         phone.load_snapshot(snapshot)
     if not phone.installed(package):
         raise ConfigError(f"{package} is not installed on {phone.serial}")
-    theme = DARK_WALK if kind == DARK_WALK else LIGHT
-    try:
-        setting = (language(kind.removeprefix(LANGUAGE), package)
-                   if kind.startswith(LANGUAGE) else SETTINGS.get(kind))
-    except DeviceError as err:
-        raise ConfigError(str(err)) from err
-    conditions = [DARK if theme == DARK_WALK else LIGHT_MODE,
-                  *([setting] if setting is not None and setting is not DARK else [])]
     owners = [m for m in modules.ALL if m.walk == kind]
     view = next((m.view for m in owners if m.view is not None), None)
     # the light walk is the route itself, and a walk with its own way of perceiving (by
-    # ear) is about finding the way: neither follows a recipe
-    replayer = Replayer(recipes(plain)) if kind != LIGHT and view is None else None
+    # ear) is about finding the way: neither follows a recipe. A light walk made again
+    # only to capture more of each screen does follow the one that is saved.
+    replayer = Replayer(recipes(plain)) if view is None and plain else None
+    try:
+        variants, watching = _capturing(capture, phone, package)
+    except DeviceError as err:
+        raise ConfigError(str(err)) from err
     run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     with BookStore(scratch) as store:
         book = store.open(ctx.app.id, ctx.platform.value)
@@ -432,36 +513,37 @@ def _walk(ctx: Context, kind: str, chosen: list[dict[str, Any]], main: dict[str,
                            model=ctx.settings.model, effort=ctx.settings.explore_effort,
                            prompt_version=explore_prompts.VERSION, device=phone.serial,
                            app_version=phone.app_version(package), snapshot=snapshot,
-                           extra={"walk": kind})
+                           extra={"walk": kind, builder.CAPTURED: list(capture)})
         explorer = Explorer(
             llm=llm or ctx.llm(ctx.settings.explore_effort), device=phone,
             verifier=Verifier(llm or ctx.llm()),
-            # in another language the guard cannot read the words: only known controls
-            guard=(KnownPresses(package, known.tapped, known.typed, known.held,
-                                restorable=bool(snapshot))
-                   if kind.startswith(LANGUAGE) else Guard(package, restorable=bool(snapshot))),
-            book=book, recorder=Recorder(scratch.run(run_id)),
+            guard=Guard(package, restorable=bool(snapshot)), book=book,
+            recorder=Recorder(scratch.run(run_id)),
             quiet=QuietWindow(ctx.settings.quiet_seconds),
             app=ctx.app, platform=ctx.platform, record=record,
             max_moves_per_journey=ctx.settings.max_moves_per_journey,
             max_free_moves=0,                        # only the named journeys, no looking around
             should_stop=ctx.stop_requested, settle_seconds=ctx.settings.settle_seconds,
-            view=view, probes=tuple(m.probe for m in owners if m.probe is not None),
+            view=view,
+            probes=(*(m.probe for m in owners if m.probe is not None), *watching),
+            variants=variants,
             fixed_list=True, replayer=replayer,      # and nothing is added to the list
-            # the agent switches an app's own theme only where it can see the screen and
-            # may press what it needs: not by ear, not under the strict guard of a
-            # walk in another language
-            theme="" if view is not None or kind.startswith(LANGUAGE) else theme)
+            # the agent switches an app's own theme only where it can see the screen:
+            # not by ear
+            theme="" if view is not None else LIGHT,
+            # a pass that follows the light walk starts where it started: what that walk
+            # measured of the app's theme holds, and is not found out again move by move
+            theme_measured=replayer is not None and bool(plain) and all(
+                w.theme == LIGHT and w.theme_seen == LIGHT for w in plain.values()))
         try:
-            with ExitStack() as put_back:            # the phone is put back whatever happens
-                for condition in conditions:
-                    put_back.enter_context(applied(phone, condition))
-                explorer.run()
+            with applied(phone, LIGHT_MODE):         # the phone is put back whatever happens
+                ended = explorer.run()
         finally:
             if replayer is not None:
                 record.extra["replayed_moves"] = replayer.replayed
                 Recorder(scratch.run(run_id)).save_run(record)
             builder.save_walk(scratch.run(run_id), read_book(scratch) or {"journeys": []})
+        return ended.stopped
 
 
 def save_snapshot(name: str, serial: str = "", device: AndroidDevice | None = None) -> None:

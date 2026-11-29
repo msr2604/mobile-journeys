@@ -65,4 +65,6 @@ MOTION = Module(
     about="Does a screen move by itself, or show messages that vanish?",
     who="people who read slowly, use a magnifier or are distracted by movement",
     judge=_judge, walk="motion", walks=("motion",), uses_model=False, probe=probe,
-    rules={"moves": ("2.2.2",), "vanishing_message": ("2.2.1", "4.1.3")})
+    # a message that goes away by itself is about time (2.2.1). Whether a screen reader
+    # is told of it (4.1.3) is another question, which watching the screen cannot answer.
+    rules={"moves": ("2.2.2",), "vanishing_message": ("2.2.1",)})

@@ -24,13 +24,39 @@ from journey.module import (
 )
 
 KINDS = ("cut_off", "clipped", "overlap", "out_of_reach", "did_not_grow", "off_screen",
-         "large_text_stuck")
+         "large_text_stuck", "pushed_off", "same_size")
 
 
 def findings_of(found: LayoutReview, where: str) -> list[Finding]:
     out = [Finding(p.kind, SERIOUS, where, p.detail) for p in found.problems]
     out += [Finding(s.kind, SERIOUS if s.severity == "serious" else MINOR, where,
                     f"{s.where}: {s.what}".strip(": ")) for s in found.seen]
+    return out
+
+
+def pushed_off(walked: Walked) -> list[Finding]:
+    """What code alone can say: a control the journey used that is no longer on the screen
+    once the text is at its largest. It may only need scrolling to, so it is a place to
+    look, not a failure; but nothing on the screen says it is there."""
+    return [Finding("pushed_off", MINOR, step.name,
+                    f"\"{step.missing}\", which this step uses, is not on the screen with the "
+                    "largest text: it has to be scrolled to, if it can be reached at all")
+            for step in walked.steps if step.missing]
+
+
+def same_size(walked: Walked) -> list[Finding]:
+    """What code alone can say: a screen where no text got bigger when the phone's text
+    size was set to its largest. The app does not follow the person's setting there. The
+    model cannot see this in one picture: with nothing bigger, nothing looks small."""
+    seen: set[str] = set()
+    out = []
+    for step in walked.steps:
+        if step.grew is False and step.name not in seen:
+            seen.add(step.name)
+            out.append(Finding("same_size", SERIOUS, step.name,
+                               "no text on this screen is bigger with the phone's text "
+                               "size at its largest: the app does not follow that setting "
+                               "here"))
     return out
 
 
@@ -54,6 +80,7 @@ def _judge(tools: Tools, walked: Walked) -> Result:
             tools.memo[memo] = found
         reviewed += 1
         findings += findings_of(tools.memo[memo], step.name)
+    findings += pushed_off(walked) + same_size(walked)
     halted = stuck(walked, "large_text_stuck")
     if halted is not None:
         findings.append(halted)

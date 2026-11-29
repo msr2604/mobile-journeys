@@ -7,7 +7,11 @@ What it enforces (the words are in journey.safety.rules):
 - a yes-button next to a question about one of those is refused; only a "no" may answer it
 - permission dialogs: only "deny"
 - clearing or deleting the user's own data only in a restorable run; the account, never
-- typing: short plain text, never into a password field, Enter only in a search field
+- typing: short plain text, never into a field for a password, a code or a card, Enter
+  only in a search field
+- the on-screen keyboard is never tapped: its keys are not in the screen's elements, so
+  a tap on one could not be judged (its Send key, or a password typed key by key). Text
+  goes in through `type`, which is judged
 - never a swipe from the top edge (it pulls down the system's notification or control
   panel, on Android and iOS alike); a tap near the top only on a control of the app under
   test (a full-screen app puts its toolbar there), never on the system's status bar
@@ -25,6 +29,11 @@ What it enforces (the words are in journey.safety.rules):
   yes ("Yes, continue", "OK!")
 - a tap is judged by the control under the point *and* the control that receives the click,
   so tapping a button's icon or a row's switch is the same as tapping the button or row
+- text is compared in one form: full-width letters, a zero-width space inside a word,
+  capitals and accents make no difference
+- a button drawn in pieces ("Sign" + "in") is read as one; the last sentence of a longer
+  label ("No account? Register") is read as a button of its own; an id that says money
+  or accounts (btn_login) counts whatever the label says
 - when the screen's elements cannot be read at all, nothing is tapped: the guard fails
   closed
 
@@ -39,6 +48,7 @@ import re
 from dataclasses import dataclass
 
 from journey.safety import rules
+from journey.safety.rules import fold
 from journey.screen import Element, Observation
 
 TOP_EDGE_SHARE = 0.035       # of the screen height: where the system's status bar lives
@@ -49,6 +59,8 @@ OPTION_SHARE = 0.5           # a pickable thing smaller than this share of the s
 QUESTION_ABOVE = 0.40        # a yes-button's question is read from this share of the screen
 QUESTION_BELOW = 0.05        # above it, and a little below
 QUESTION_MAX = 800
+QUESTION_SHORT = 600         # a screen with no more plain text than this is all question
+KEYBOARD_SHARE = 0.5         # with the keyboard up and its place not known: the lower half
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,6 +90,10 @@ class Guard:
         if y < obs.size[1] * TOP_EDGE_SHARE and not self._own_control_at(obs, x, y):
             return _refuse("near the top edge only the app's own controls are tapped, "
                            "never the system's status bar")
+        if on_keyboard(obs, y):
+            return _refuse("that point is on the on-screen keyboard, which is never "
+                           "tapped: enter text with `type` (its submit presses Enter), or "
+                           "go back to close the keyboard")
         money = shows_price(obs)
         for el in pressed(obs, x, y):
             verdict = self._check_press(el, obs, money)
@@ -103,8 +119,9 @@ class Guard:
         return self.check_tap(obs, x, y)
 
     def check_type(self, el: Element, text: str, submit: bool) -> Verdict:
-        if el.password or "password" in el.resource_id.lower():
-            return _refuse("never type into a password field")
+        names = f"{self._names_of(el)} {_words_of_id(el.resource_id)}"
+        if el.password or rules.SECRET_FIELD_RX.search(fold(names)):
+            return _refuse("never type into a field for a password, a code or a card")
         if not el.editable:
             return _refuse("that element is not a text field")
         if el.package and el.package != self.app_package:
@@ -150,8 +167,11 @@ class Guard:
                 label in rules.SYSTEM_SAFE for label in labels):
             return _refuse(f"{shown!r} is in a dialog of the system itself: only a way out "
                            "of it is pressed")
-        for label in labels or [_words_of_id(el.resource_id)]:
-            hit = hard_stop(label)
+        hit = _id_says(el, bool(labels))
+        if hit:
+            return _refuse(f"{hit!r} is never pressed ({shown!r}, by its id)")
+        for label in labels:
+            hit = next(filter(None, map(hard_stop, (label, *sentences(label)))), "")
             if hit:
                 return _refuse(f"{hit!r} is never pressed ({shown!r})")
             if rules.ACCOUNT_DELETE_RX.search(label):
@@ -195,28 +215,64 @@ def pressed(obs: Observation, x: int, y: int) -> list[Element]:
         receiver = min(tappable, key=lambda e: e.area)
         if receiver not in chosen:
             chosen.append(receiver)
+        if not receiver.label.strip():
+            # a nameless control inside a tappable thing that names itself (an icon in a
+            # "Sign in" banner): what it does is what that thing says
+            named = [e for e in tappable if (e.text or e.desc).strip() and e not in chosen]
+            if named:
+                chosen.append(min(named, key=lambda e: e.area))
     return chosen
+
+
+def on_keyboard(obs: Observation, y: int) -> bool:
+    """The point is where the on-screen keyboard is. When the keyboard is up and the phone
+    does not say where it begins, the lower half of the screen counts: a tap that cannot
+    be judged is not made."""
+    if not obs.keyboard:
+        return False
+    return y >= (obs.keyboard_top or int(obs.size[1] * KEYBOARD_SHARE))
 
 
 def labels_of(el: Element) -> list[str]:
     """Every text an element carries, each judged on its own: its text, its description
-    and its children's texts (a row is its title *and* its subtitle)."""
+    and its children's texts (a row is its title *and* its subtitle). A few short
+    children are also read as one label: a button drawn as "Sign" and "in"."""
+    raws = [el.text, el.desc, *el.child_text]
+    joined = " ".join(t for t in el.child_text if t)
+    if len(el.child_text) > 1 and is_button(normalise(joined)):
+        raws.append(joined)
     seen: list[str] = []
-    for raw in (el.text, el.desc, *el.child_text):
+    for raw in raws:
         label = normalise(raw)
         if label and label not in seen:
             seen.append(label)
     return seen
 
 
+def sentences(label: str) -> list[str]:
+    """The parts of a label that ends a question or an exclamation and goes on, or that
+    is laid out in parts ("No account? Register", "Free | Sign up"): each may be the
+    button. A label in one part has none."""
+    parts = [p.strip() for p in re.split(r"[?!]\s+|\s+[|·•]\s+|\n", label)]
+    return [p for p in parts[1:] if p]
+
+
+def _id_says(el: Element, labelled: bool) -> str:
+    """The hard-stop word in a control's id, or "". An id is not a sentence, so a word
+    counts wherever it stands in it. A control with no label is judged by every hard
+    word; one with a label only by the words for money and accounts."""
+    words = _words_of_id(el.resource_id)
+    if not words or not (el.clickable or el.long_clickable or not labelled):
+        return ""
+    m = (rules.ID_HARD_RX if labelled else rules.HARD_RX).search(words)
+    return m.group(1).lower() if m else ""
+
+
 # ---- helpers ---------------------------------------------------------------------------
 
-_DASHES = dict.fromkeys(map(ord, "‐‑‒–—―−"), "-")
-
-
 def normalise(label: str) -> str:
-    return re.sub(r"\s+", " ", (label or "").translate(_DASHES)).strip().lower() \
-        .replace("’", "'")
+    """A label as the rules compare it (see `rules.fold`)."""
+    return fold(label)
 
 
 def is_button(label: str) -> bool:
@@ -249,14 +305,15 @@ def is_form(obs: Observation) -> bool:
     that reaches people or the company (not the content of the things on it)."""
     if any(e.editable for e in obs.elements):
         return True
-    return any(rules.FORM_WORDS_RX.search(text) for e in plain_text(obs)
+    return any(rules.FORM_WORDS_RX.search(fold(text)) for e in plain_text(obs)
                for text in (e.text, e.desc) if text)
 
 
 def plain_text(obs: Observation, elements: list[Element] | None = None,
-               nested: bool = True) -> list[Element]:
+               nested: bool = True, beside: Element | None = None) -> list[Element]:
     """The elements that are plain text: not something one can pick, and (with `nested`)
-    not inside one.
+    not inside one. Text that shares a tappable frame with `beside` (a button) is not
+    inside "something one can pick": the frame holds the button and its question alike.
 
     A question, a heading or a dialog's message is plain text. The label of a topic chip,
     a quiz card or a row in a list is content: what it says is not what the screen asks.
@@ -267,7 +324,9 @@ def plain_text(obs: Observation, elements: list[Element] | None = None,
     # everything is inside something that scrolls, the question included
     options = [e for e in obs.elements
                if (e.clickable or e.long_clickable or e.checkable)
-               and e.area < OPTION_SHARE * screen]
+               and e.area < OPTION_SHARE * screen
+               and not (beside is not None and e is not beside
+                        and e.contains(*beside.center))]
     return [e for e in (obs.elements if elements is None else elements)
             if not (e.clickable or e.long_clickable or e.checkable)
             and not (nested and any(o is not e and o.contains(*e.center) for o in options))]
@@ -318,20 +377,26 @@ def side_by_side(obs: Observation, item: Element) -> bool:
 
 def shows_price(obs: Observation) -> bool:
     """A price or a paid plan is on screen, anywhere."""
-    return any(rules.MONEY_HINT_RX.search(text) for e in obs.elements
+    return any(rules.MONEY_HINT_RX.search(fold(text)) for e in obs.elements
                for text in (e.text, e.desc) if text)
 
 
 def question_near(obs: Observation, button: Element) -> str:
-    """The text a yes-button answers: what is written just above it (and a little below),
-    plus the whole window's text when Android marks it as a dialog."""
+    """The text a yes-button answers, folded: what is written just above it (and a little
+    below); everything above it when the screen has little plain text (a page that only
+    asks "Delete your account? This cannot be undone" asks it far above its button); and
+    the whole window's text when Android marks it as a dialog. Text in the same tappable
+    frame as the button counts as text, not as something to pick."""
     height = obs.size[1]
     top = button.bounds[1] - QUESTION_ABOVE * height
     bottom = button.bounds[3] + QUESTION_BELOW * height
     mine = [e for e in obs.elements if e.package == button.package and e.area > 0]
     is_dialog = any(e.resource_id.rsplit(":id/", maxsplit=1)[-1] in rules.DIALOG_IDS
                     for e in mine)
-    parts = [t for e in plain_text(obs, mine, nested=not is_dialog)
+    plain = plain_text(obs, mine, nested=not is_dialog, beside=button)
+    if sum(len(t) for e in plain for t in (e.text, e.desc) if t) <= QUESTION_SHORT:
+        top = 0
+    parts = [t for e in plain
              if is_dialog or top <= e.center[1] <= bottom
              for t in (e.text, e.desc) if t]
-    return " ".join(parts)[:QUESTION_MAX]
+    return fold(" ".join(parts))[:QUESTION_MAX]

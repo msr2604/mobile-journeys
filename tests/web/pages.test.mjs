@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildCommand, buildPage, builderPanel, byKind, choices, journeyPage, resultBlock, scorecardPage } from "../../src/journey/live/web/pages.js";
-import { journeyRow, metrics } from "../../src/journey/live/web/render.js";
+import { buildCommand, buildPage, builderPanel, byKind, choices, issues, issuesPage, journeyPage, resultBlock, scorecardPage } from "../../src/journey/live/web/pages.js";
+import { journeyRow, tiles } from "../../src/journey/live/web/render.js";
 import { journey, state } from "./fixtures.mjs";
 
 // The modules as the server describes them: the page knows none of them by name.
@@ -45,7 +45,7 @@ test("a journey's page gives the short answer first and folds the rest", () => {
   const s = state([journey("a", "completed", {name: "Save an article", steps: ["open", "save"], done_when: "it is saved"})],
                   {results: RESULTS, modules: MODULES});
   const html = journeyPage(s, "a", true, OPEN);
-  for (const text of ["← All journeys", "Save an article", "The walk", "What the modules found",
+  for (const text of [`<a href="#">← Back to the list</a>`, "Save an article", "The walk", "What the modules found",
                       "Screen reader, replayed", "blocked at step 2 (Home): no name",
                       "Colour and contrast (dark)", "Something new", "all good",
                       "tone-stop", "tone-warn", "tone-ok", "Run more modules on this journey"])
@@ -118,6 +118,8 @@ test("the builder writes the command and starts nothing", () => {
   assert.doesNotMatch(panel, /Walk: light|judged in code/);
   assert.ok(!/<form|method=|fetch\(/.test(panel), "nothing in the panel can send anything");
   assert.match(builderPanel(s, {picks: new Set(), value: ""}, ""), /tick at least one module.*disabled/);
+  // opened from one run of the list of runs, the way back is to that run
+  assert.ok(journeyPage(s, "a", false, {...OPEN, back: "#run/walk%3Alight%2Fr2"}).includes(`<a href="#run/walk%3Alight%2Fr2">← Back to the list</a>`));
 });
 
 test("the build page lists the picks and every journey against what was run", () => {
@@ -161,9 +163,48 @@ test("the list stays short: a row links to the page, the top links to the builde
   assert.ok(row.includes(`href="#journey/a"`));
   assert.ok(row.includes("Full details and what the modules found"));
   assert.ok(!row.includes("a long step that belongs on the page"));
-  assert.match(metrics(s, 0), /href="#scorecard"/);
-  assert.match(metrics(s, 0), /href="#build"/);
-  assert.match(metrics(s, 0), /<b>1<\/b> <small>journey judged · 2 accessibility rules with findings/);
-  const fresh = metrics(state([journey("a", "completed")], {results: null, modules: MODULES}), 0);
-  assert.match(fresh, /none run yet.*href="#build"/);
+  // one tile says how many rules have issues, and leads to them
+  assert.match(tiles(s, 0), /<small>Rules with issues<\/small><b>2<\/b><span><a class="link" href="#issues">see them<\/a>/);
+  assert.doesNotMatch(tiles(state([journey("a", "completed")], {results: null}), 0), /issues/);
+});
+
+test("issues, not findings: one row per kind of problem, with the journeys it was found in", () => {
+  const same = {kind: "unlabeled", severity: "minor", where: "Home", detail: "a button with no <name>"};
+  const results = {journeys: {
+    a: {name: "Save an article", results: {reader: {label: "Screen reader", verdict: "fails", findings: [
+      same, {...same, where: "Saved"}, {kind: "lost", severity: "blocks", where: "Home", detail: "nothing says tabs"}]}}},
+    b: {name: "Search", results: {reader: {label: "Screen reader", verdict: "fails", findings: [
+      same, {kind: "unlabeled", severity: "serious", where: "Search", detail: "an icon with no name"}]},
+      "colours:dark": {label: "Colours (dark)", verdict: "check", findings: [
+        {kind: "unlabeled", severity: "hint", where: "Search", detail: "not the reader's"}]}}}}};
+  const rows = issues(results);
+  assert.deepEqual(rows.map(r => [r.pick, r.kind, r.severity, r.journeys.length, r.findings]), [
+    ["reader", "lost", "blocks", 1, 1],            // the worst first
+    ["reader", "unlabeled", "minor", 2, 4],        // as bad as its findings mostly are; 4 findings, 1 issue
+    ["colours:dark", "unlabeled", "hint", 1, 1]]); // another module's is another issue
+  assert.deepEqual(rows.map(r => r.worse), [null, ["serious", 1], null]);    // one worse finding is not hidden
+  assert.deepEqual(rows[1].examples[0], ["a button with no <name>", 2]);     // the most repeated first
+  assert.deepEqual(issues(null), []);
+  const s = state([journey("a", "completed")], {results});
+  const html = issuesPage(s, OPEN);
+  for (const text of ["<h2>Issues</h2>", "<b>3</b> kinds of problem in <b>2</b> journeys judged", `href="#scorecard"`,
+                      "blocks people", "unlabeled", "Screen reader · 1 of 4 serious", "2 journeys", "a button with no &lt;name&gt;",
+                      `<a href="#journey/b">Search</a>`, `<details data-key="issue:reader:unlabeled">`])
+    assert.ok(html.includes(text), `missing: ${text}`);
+  assert.match(issuesPage(s, {...OPEN, open: new Set(["issue:reader:lost"])}), /data-key="issue:reader:lost" open/);
+  assert.match(issuesPage(state([], {results: null}), OPEN), /No module has been run yet.*journey build demo/);
+});
+
+test("a rule with only something to look at is shown apart from the rules a finding breaks", () => {
+  const look = {id: "1.4.11", name: "Non-text Contrast", level: "AA", means: "icons stand out", status: "to look at",
+                findings: 3, journeys: 2, examples: [], covered_by: ["colours"]};
+  const card = {...RESULTS.scorecard, rows: [...RESULTS.scorecard.rows, look],
+                counts: {fails: 1, "to look at": 1, "no problem found": 0, "not checked": 1}};
+  const s = state([journey("a", "completed")], {results: {...RESULTS, scorecard: card}});
+  const html = scorecardPage(s, OPEN);
+  for (const text of ["<b>1</b> to look at", "<h2>To look at</h2>", "does not by itself show the rule is broken",
+                      `<span class="chip tone-warn">to look at</span> 3 in 2 journeys`])
+    assert.ok(html.includes(text), `missing: ${text}`);
+  assert.ok(html.indexOf("<h2>To look at</h2>") > html.indexOf("Rules with findings"));
+  assert.match(tiles(s, 0), /<b>1<\/b><span><a class="link" href="#issues">see them<\/a> · 1 more to look at/);
 });

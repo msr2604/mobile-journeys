@@ -49,6 +49,7 @@ class Score:
     real: int = 0
     missed: int = 0
     to_judge: int = 0                # `real` or `shown` still null
+    not_in_key: int = 0              # journeys on the list that the key does not have yet
     checks: int = 0                  # second looks the person also judged
     agreed: int = 0
     shown_but_rejected: int = 0      # the result was shown; the second look said no
@@ -145,7 +146,7 @@ def questions(key: dict[str, Any], book: dict[str, Any]) -> list[Question]:
         for name in ("real", "shown"):
             if name == "shown" and status not in CLAIMED:
                 continue             # it no longer claims a result: nothing to look at
-            if name in entry and entry[name] is None:
+            if name in entry and answer_of(entry, name) is None:
                 out.append(Question(journey_id, entry.get("name", journey_id), name,
                                     ASK[name]))
     return out
@@ -172,10 +173,21 @@ def second_looks(events: list[dict[str, Any]]) -> dict[str, bool | None]:
     for e in events:
         data = e.get("data") or {}
         if e.get("actor") == "verifier" and e.get("kind") == "status" and data.get("check"):
-            looked = not str(data["check"]).startswith(NO_LOOK)
+            # the list marks the event as a second look ("check": true) and gives its
+            # reason as the outcome; an older log gave the reason as the check itself
+            said = data["check"] if isinstance(data["check"], str) else data.get("outcome", "")
+            looked = not str(said).startswith(NO_LOOK)
             decided[str(e.get("journey_id"))] = (data.get("status") == "completed"
                                                  if looked else None)
     return decided
+
+
+def answer_of(entry: Mapping[str, Any], field: str) -> bool | None:
+    """A person's answer in the key: true, false, or None while it is not given. Only true
+    and false are answers. Anything else typed there ("no", "", 0) is not read as one of
+    them: it counts as not given, so it is asked for again and never scored by guess."""
+    value = entry.get(field)
+    return value if isinstance(value, bool) else None
 
 
 def score(key: dict[str, Any], book: dict[str, Any],
@@ -190,17 +202,17 @@ def score(key: dict[str, Any], book: dict[str, Any],
         status = statuses.get(journey_id, entry.get("status", ""))
         if status in NOT_COUNTED:
             continue
-        real = entry.get("real")
+        real = answer_of(entry, "real")
         if real is None:
             result.to_judge += 1
         else:
             result.judged += 1
-            result.real += bool(real)
+            result.real += real
             if not real:
                 result.not_real.append(entry.get("name", journey_id))
         if status not in CLAIMED or "shown" not in entry:
             continue
-        shown = entry["shown"]
+        shown = answer_of(entry, "shown")
         if shown is None:
             result.to_judge += 1
             continue
@@ -208,12 +220,15 @@ def score(key: dict[str, Any], book: dict[str, Any],
         if confirmed is None:
             continue                 # the second look never looked: nothing to grade
         result.checks += 1
-        if bool(shown) == confirmed:
+        if shown == confirmed:
             result.agreed += 1
         elif shown:
             result.shown_but_rejected += 1
         else:
             result.not_shown_but_confirmed += 1
+    listed = key.get("journeys", {})
+    result.not_in_key = sum(1 for journey_id, status in statuses.items()
+                            if journey_id not in listed and status not in NOT_COUNTED)
     result.missed_names = [str(m) for m in key.get("missed", []) if str(m).strip()]
     result.missed = len(result.missed_names)
     return result
@@ -236,4 +251,7 @@ def lines(s: Score) -> list[str]:
         out.append("  missed:   " + "; ".join(s.missed_names[:10]))
     if s.to_judge:
         out.append(f"{s.to_judge} answers still to fill in (null) in the answer key")
+    if s.not_in_key:
+        out.append(f"{s.not_in_key} journeys on the list are not in the answer key yet, so "
+                   "they are not scored: `journey score APP --fill` adds and asks them")
     return out

@@ -6,7 +6,7 @@ Does a screen move by itself, or show messages that vanish before they can be re
 |---|---|
 | **Takes in** | a way to look at a screen (a function that returns its elements) and a clock |
 | **Gives back** | content that keeps moving with no way to pause it, and messages that came and went |
-| **Module** | `motion`, on a walk of its own where each new screen is watched |
+| **Module** | `motion`: each new screen of the second pass is watched, untouched, before the next move |
 | **Uses a model** | no: code only |
 | **Depends on** | `screen.py`, `module.py` |
 

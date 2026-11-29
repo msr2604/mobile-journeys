@@ -19,6 +19,8 @@ from pathlib import Path
 
 from journey.catalog import App, Platform
 
+CAPTURE_WALK = "capture"
+
 
 @dataclass(frozen=True, slots=True)
 class AppSpace:
@@ -61,6 +63,12 @@ class AppSpace:
         language...): its own copy of the journey list and its own runs, so the real ones
         are not touched. "language=fr" lives in the folder "language-fr"."""
         return AppSpace(self.root / "walks" / re.sub(r"[^\w.-]+", "-", kind).strip("-"))
+
+    @property
+    def captures(self) -> "AppSpace":
+        """Where the second pass lives: the saved route followed again, keeping each
+        screen in dark mode, with larger text, in another language."""
+        return self.walk(CAPTURE_WALK)
 
     @property
     def runs(self) -> Path:

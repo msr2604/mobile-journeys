@@ -6,6 +6,8 @@
     /files/<app>/<platform>/runs/<run>/shots/<n>.png    a screenshot, full size
     /thumbs/<app>/<platform>/runs/<run>/shots/<n>.jpg   the same, small
     /files/<app>/<platform>/walks/<walk>/runs/...      the same, from a walk made for modules
+    /files/.../shots/<n>.dark.png                      the same screen as the walk kept it
+                                                       another way (dark, large-text...)
 
 It binds to 127.0.0.1 only, answers only when it is asked for by a local name (so a web
 page elsewhere cannot reach it through a host name that points here), serves nothing but
@@ -38,7 +40,7 @@ log = logging.getLogger(__name__)
 
 LOCAL_NAMES = ("127.0.0.1", "localhost", "::1")
 _SHOT = re.compile(r"^/(files|thumbs)/([\w-]+)/(android|ios)/(?:walks/([\w-]+)/)?runs/"
-                   r"([\w-]+)/shots/(\d{1,6})\.(png|jpg)$")
+                   r"([\w-]+)/shots/(\d{1,6})(?:\.([a-z][\w-]{0,40}))?\.(png|jpg)$")
 THUMB_SIDE = 520
 
 
@@ -69,8 +71,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
             elif url.path == "/api/state":
                 self._state(parse_qs(url.query))
             elif (shot := _SHOT.match(url.path)) is not None:
-                kind, app_id, platform, walk, run_id, number, _ = shot.groups()
-                self._shot(kind == "thumbs", app_id, platform, run_id, int(number), walk or "")
+                kind, app_id, platform, walk, run_id, number, look, _ = shot.groups()
+                self._shot(kind == "thumbs", app_id, platform, run_id, int(number), walk or "",
+                           look or "")
             else:
                 self._send(HTTPStatus.NOT_FOUND, b"not found", "text/plain")
         except (JourneyError, ValueError) as err:
@@ -105,15 +108,16 @@ class DashboardHandler(BaseHTTPRequestHandler):
         self._json(picture, tag=tag)
 
     def _shot(self, small: bool, app_id: str, platform: str, run_id: str,
-              number: int, walk: str = "") -> None:
+              number: int, walk: str = "", look: str = "") -> None:
         space = self.workspace.app(find_app(app_id, self.workspace.catalog), Platform(platform))
         run = (space.walk(walk) if walk else space).run(run_id)
-        full = (run.shots / f"{number:04d}.png").resolve()
+        name = f"{number:04d}" + (f".{look}" if look else "")
+        full = (run.shots / f"{name}.png").resolve()
         if not full.is_relative_to(self.workspace.home.resolve()) or not full.is_file():
             self._send(HTTPStatus.NOT_FOUND, b"not found", "text/plain")
             return
         if small:
-            saved = run.root / "thumbs" / f"{number:04d}.jpg"
+            saved = run.root / "thumbs" / f"{name}.jpg"
             body = saved.read_bytes() if saved.is_file() else _thumbnail(
                 str(full), full.stat().st_mtime_ns)
             if body is not None:

@@ -20,6 +20,9 @@ from urllib.parse import urlsplit
 from journey.errors import ConfigError
 
 ID_RX = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+# An app's name on the phone, as Android and iOS write them: letters, digits, dots,
+# underscores and dashes. It is handed to the phone's shell, so nothing else gets in.
+PACKAGE_RX = re.compile(r"^[A-Za-z][\w-]*(\.[\w-]+)+$")
 SCP_RX = re.compile(r"^[\w.-]+@([\w.-]+):")         # git@host:org/repo.git
 OPTIONAL = {"kind": "app", "framework": "native", "account": "optional", "ios_bundle": "",
             "android_package": "", "android_repo": "", "ios_repo": "", "source_subdir": ""}
@@ -134,6 +137,11 @@ def _app(row: dict[str, Any], own: bool, where: str = "catalog.toml") -> App:
         raise ConfigError(f"{where}: app {label!r} needs a name")
     if not row.get("android_package") and not row.get("ios_bundle"):
         raise ConfigError(f"{where}: app {label!r} needs android_package or ios_bundle")
+    for name in ("android_package", "ios_bundle"):
+        value = row.get(name)
+        if value and not (isinstance(value, str) and PACKAGE_RX.match(value)):
+            raise ConfigError(f"{where}: app {label!r}: {name} must look like "
+                              f"com.example.app (got {value!r})")
     try:
         rules = tuple(ScopeRule(**r) for r in row.pop("scope_rule", ()))
     except TypeError as err:

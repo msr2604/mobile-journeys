@@ -5,7 +5,17 @@ need a gesture a key cannot make? Given one screen's elements, it lists the cont
 it that cannot take focus. All of it is code; no model is used.
 """
 
-from journey.keys.check import BLOCKED, CAN, GESTURE, HARD, UNREACHABLE, Step, check, out_of_reach
+from journey.keys.check import (
+    BLOCKED,
+    CAN,
+    GESTURE,
+    HARD,
+    HELD,
+    UNREACHABLE,
+    Step,
+    check,
+    out_of_reach,
+)
 from journey.module import (
     BLOCKS,
     CHECK,
@@ -25,7 +35,7 @@ from journey.module import (
 NO_SCREENS = ("the walk did not save its screens, so nothing can be checked: walk the "
               "journey again")
 VERDICT = {CAN: PASSES, HARD: CHECK, BLOCKED: FAILS}
-SEVERITY = {UNREACHABLE: BLOCKS, GESTURE: MINOR}
+SEVERITY = {UNREACHABLE: BLOCKS, GESTURE: MINOR, HELD: MINOR}
 
 
 def _judge(tools: Tools, walked: Walked) -> Result:
@@ -66,4 +76,7 @@ KEYS = Module(
     key="keys", label="Keyboard and switch",
     about="Can every control it needs take focus, with no gesture a key cannot make?",
     who="people who cannot use a touch screen", judge=_judge, judge_shot=_judge_shot,
-    uses_model=False, rules={UNREACHABLE: ("2.1.1",), GESTURE: ("2.5.1",)})
+    uses_model=False,
+    # a swipe only a finger can make is a pointer gesture (2.5.1); a long press only a
+    # finger can make is something a keyboard cannot do (2.1.1)
+    rules={UNREACHABLE: ("2.1.1",), GESTURE: ("2.5.1",), HELD: ("2.1.1",)})

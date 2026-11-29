@@ -11,15 +11,19 @@ platforms' own guidance of 48 dp on Android and 44 pt on iOS):
   a keypad or a row of page numbers. This hinders.
 - same label: several controls with the same name ("More options" five times). The person
   cannot tell which is which without exploring around each. This hinders.
-- small target: a control smaller than 44 by 44 points. Hard to hit for people with low
-  vision or a tremor, and for anyone exploring by touch. This hinders. Two things are not
-  counted, as the rule itself says: a link inside a sentence (it is as tall as its line),
-  and a control of which only a sliver is on screen (it is scrolled half out of view).
+- small target: a control smaller than 24 by 24 points, which is what the rule asks.
+  Hard to hit for people with low vision or a tremor, and for anyone exploring by touch.
+  This hinders. Three things are not counted, as the rule itself says: a link inside a
+  sentence (it is as tall as its line); a small control with room around it (a circle 24
+  points across at its middle touches no other control); and a control that is cut off
+  by the edge of the screen or of the list it is in (it is scrolled half out of view).
+  One that is under 44 points is noted as "tight": less than the platforms advise.
 - order jump: the screen reader goes back up the screen (journey.screenreader.order), so
   the screen is heard out of order. This hinders.
 
 Sizes are in points (dp on Android, pt on iOS). When the screen's density is not given it
-is estimated from the screen's width, which is right to within a few points on phones.
+is estimated from the screen's shorter side (a phone is about 400 points across, whichever
+way it is held), which is right to within a few points on phones and too large on tablets.
 """
 
 import re
@@ -33,7 +37,8 @@ from journey.screenreader.order import jumps
 
 MIN_TARGET = 24              # points: what WCAG 2.2's 2.5.8 Target Size (Minimum) asks
 GOOD_TARGET = 44             # points: iOS's own minimum; Android's guidance is 48
-SLIVER = 12                  # points: thinner than this, the control is cut off, not small
+SLIVER = 12                  # points: thinner than this and at an edge, it is cut off
+EDGE_SLACK = 2               # pixels: this close to an edge is on it
 PHONE_WIDTH = 400            # points: a typical phone, used when the density is unknown
 # A placeholder a developer left, or a resource name that leaked through. Real words that
 # happen to be short ("None", "View", "Item") are names like any other.
@@ -68,7 +73,7 @@ class ScreenAudit:
 def audit(screen: Observation, points_per_pixel: float | None = None) -> ScreenAudit:
     """Every stop of the screen reader on `screen`, and what is wrong with them."""
     stops = announce(screen.elements)
-    scale = points_per_pixel or (PHONE_WIDTH / screen.size[0] if screen.size[0] else 1.0)
+    scale = points_per_pixel or (PHONE_WIDTH / min(screen.size) if min(screen.size) else 1.0)
     by_index = {e.index: e for e in screen.elements}
     numbers = sum(1 for s in stops if s.actionable and NUMBER.match(s.label))
     findings = []
@@ -89,9 +94,12 @@ def audit(screen: Observation, points_per_pixel: float | None = None) -> ScreenA
         x1, y1, x2, y2 = element.bounds
         width, height = (x2 - x1) * scale, (y2 - y1) * scale
         size = min(width, height)
-        if SLIVER <= size < GOOD_TARGET and not _in_a_sentence(element, screen):
-            # under 24 breaks the rule; under 44 is merely smaller than the platforms advise
-            kind, need = ("small_target", MIN_TARGET) if size < MIN_TARGET else (
+        cut_off = size < SLIVER and _cut_off(element, screen)
+        if 0 < size < GOOD_TARGET and not cut_off and not _in_a_sentence(element, screen):
+            # under 24 breaks the rule, unless there is room around it; under 44 is merely
+            # smaller than the platforms advise
+            breaks = size < MIN_TARGET and _crowded(element, screen, scale)
+            kind, need = ("small_target", MIN_TARGET) if breaks else (
                 "tight_target", GOOD_TARGET)
             findings.append(Finding(kind, HINDERS, stop.index,
                                     f"\"{stop.label or UNNAMED}\" is about {width:.0f} by "
@@ -115,6 +123,38 @@ def audit(screen: Observation, points_per_pixel: float | None = None) -> ScreenA
 
 
 UNNAMED = "a control with no name"
+
+
+def _cut_off(control: Element, screen: Observation) -> bool:
+    """One side of the control lies on the edge of the screen, or of something that scrolls
+    and holds it: what is left of it is a sliver of a control scrolled half out of view."""
+    x1, y1, x2, y2 = control.bounds
+    frames = [(0, 0, *screen.size)] + [
+        e.bounds for e in screen.elements
+        if e.scrollable and e is not control and e.area > 0
+        and e.bounds[0] <= x1 and e.bounds[1] <= y1 and x2 <= e.bounds[2] and y2 <= e.bounds[3]]
+    return any(abs(a - b) <= EDGE_SLACK
+               for fx1, fy1, fx2, fy2 in frames
+               for a, b in ((x1, fx1), (y1, fy1), (x2, fx2), (y2, fy2)))
+
+
+def _crowded(control: Element, screen: Observation, scale: float) -> bool:
+    """A circle `MIN_TARGET` points across, at the middle of this small control, touches
+    another control. The rule lets a small target be when it has that much room."""
+    cx, cy = control.center
+    reach = MIN_TARGET / 2 / scale                # the circle's radius, in pixels
+    x1, y1, x2, y2 = control.bounds
+    for other in screen.elements:
+        if other is control or other.area <= 0 or not (other.clickable or other.long_clickable):
+            continue
+        ox1, oy1, ox2, oy2 = other.bounds
+        if ox1 <= x1 and oy1 <= y1 and x2 <= ox2 and y2 <= oy2:
+            continue                             # what holds it is not beside it
+        dx = max(ox1 - cx, 0, cx - ox2)
+        dy = max(oy1 - cy, 0, cy - oy2)
+        if dx * dx + dy * dy < reach * reach:
+            return True
+    return False
 
 
 def _in_a_sentence(control: Element, screen: Observation) -> bool:

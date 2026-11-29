@@ -198,3 +198,27 @@ def test_the_status_hint_names_the_platform_it_is_about(
     monkeypatch.setenv("JOURNEY_HOME", str(tmp_path))
     assert cli.main(["status", "wikipedia", "--platform", "ios"]) == 0
     assert "journey research wikipedia --platform ios" in capsys.readouterr().out
+
+
+def test_a_stop_during_research_ends_the_whole_run(
+        monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+        capsys: pytest.CaptureFixture[str]) -> None:
+    """`journey stop` ends the command, not only the stage it was in: the walk on the
+    emulator does not start after research was stopped. It is no failure either."""
+    monkeypatch.setenv("JOURNEY_HOME", str(tmp_path))
+    stopped = argparse.Namespace(journeys=2, rounds=1, probes=2, stopped="stopped by a person")
+
+    def never(*args: Any, **kwargs: Any) -> None:
+        raise AssertionError("nothing starts after a stop")
+
+    counted = argparse.Namespace(summary=lambda: {}, notes=[])
+    monkeypatch.setattr(pipeline, "check_phone", lambda *a, **k: None)
+    monkeypatch.setattr(pipeline, "research", lambda ctx: stopped)
+    monkeypatch.setattr(pipeline, "analyze_source", lambda *a, **k: counted)
+    monkeypatch.setattr(cli, "_source_line", lambda summary: "source: counted")
+    monkeypatch.setattr(pipeline, "explore", never)
+    monkeypatch.setattr(pipeline, "build", never)
+    assert cli.main(["run", "wikipedia"]) == 0
+    assert "walk: not started, because research was stopped" in capsys.readouterr().out
+    assert cli.main(["build", "wikipedia", "--with", "research,walk,keys"]) == 0
+    assert "a stage before the modules was stopped" in capsys.readouterr().out

@@ -40,7 +40,9 @@ from journey.colors.contrast import (
     _ink,
     _letters,
     can_measure,
+    covered,
     ratio,
+    shown,
 )
 from journey.screen import Element
 
@@ -85,12 +87,12 @@ def measure_parts(png: bytes, elements: tuple[Element, ...] | list[Element]
         if len(found) >= MAX_PARTS:
             break
         kind = _kind(e, image.size)
-        if not kind or _covered(e, listed[at + 1:]):
+        if not kind or covered(e, listed[at + 1:]):
             continue
         measured = (_icon if kind == ICON else _field)(image, e)
         if measured is not None:
             value, colour, background = measured
-            found.append(PartContrast(e.index, kind, _name(e), round(value, 2), NEEDED,
+            found.append(PartContrast(e.index, kind, _name(e), shown(value), NEEDED,
                                       value >= NEEDED, _hex(colour), _hex(background)))
     return sorted(found, key=lambda p: p.ratio)
 
@@ -109,18 +111,6 @@ def _kind(e: Element, size: tuple[int, int]) -> str:
     if (e.clickable or e.long_clickable) and no_words and small and not e.checkable:
         return ICON
     return ""
-
-
-def _covered(e: Element, later: list[Element]) -> bool:
-    """Something drawn after `e` lies over its middle, and is not a part of it."""
-    cx, cy = e.center
-    x1, y1, x2, y2 = e.bounds
-    for o in later:
-        ox1, oy1, ox2, oy2 = o.bounds
-        inside = ox1 >= x1 and oy1 >= y1 and ox2 <= x2 and oy2 <= y2
-        if not inside and ox1 <= cx < ox2 and oy1 <= cy < oy2:
-            return True
-    return False
 
 
 def _name(e: Element) -> str:

@@ -12,6 +12,7 @@ from journey.llm import Reply, Request
 from journey.screen import Element, Observation
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\0" * 16
+KEYBOARD_TOP = 1500              # where the fake phone's keyboard begins, when it is up
 
 
 class FakeClock:
@@ -102,8 +103,8 @@ class FakePhone:
         screen = self.screens[self.current]
         return Observation(png=PNG if screenshot else b"", elements=tuple(screen.elements),
                            foreground=screen.foreground, size=(1080, 2400),
-                           # like the real phone: only a full look reads the keyboard
-                           keyboard=self.keyboard if screenshot else False)
+                           keyboard=self.keyboard,
+                           keyboard_top=KEYBOARD_TOP if self.keyboard else 0)
 
     def tap(self, x: int, y: int) -> None:
         self.inputs.append(f"tap {x},{y}")

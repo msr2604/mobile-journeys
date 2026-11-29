@@ -13,13 +13,15 @@ as it is:
                 "total": 30, "item": "Save an article", ...},
                {"key": "judge", "label": "Modules", "status": "todo", ...}]}
 
-`state` is "running" while the command's process is alive; "done", "paused", "failed" or
-"stopped" as the command said when it ended; "died" when its process is gone and it never
-said how it ended.
+`state` is "running" while the command is alive (it holds the record's lock); "done",
+"paused", "failed" or "stopped" as the command said when it ended; "died" when it is
+gone and never said how it ended.
 
-A command started by a journey from before the record existed leaves none. For that case
-only, what is going on is guessed the old way, from a journey list that says it is being
-walked and changed in the last quarter of an hour (`inferred`: true).
+When there is a record, it is all that is gone by: a command that has ended is never shown
+as running because a file changed lately. Only an app with no record at all (its last
+command was a journey from before the record existed) is guessed the old way, from a
+journey list that says it is being walked and changed in the last quarter of an hour
+(`inferred`: true).
 """
 
 import json
@@ -27,7 +29,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from journey.activity import DONE, NOW, RUNNING, alive, read
+from journey.activity import DONE, NOW, RUNNING, live, read
 from journey.workspace import AppSpace
 
 DIED = "died"
@@ -43,11 +45,10 @@ def progress(space: AppSpace, now: datetime | None = None) -> dict[str, Any] | N
     """The picture of what the command working on this app is doing, or last did; None
     when there is nothing to say."""
     record = read(space.activity)
-    if record is not None and not record.get("ended_at") and alive(_pid(record)):
+    if record is None:                           # no record to go by: guess
+        return _inferred(space, now or datetime.now(UTC))
+    if live(space.activity, record):
         return _picture(space, record, RUNNING)
-    guessed = _inferred(space, now or datetime.now(UTC))
-    if guessed is not None or record is None:
-        return guessed
     return _picture(space, record, str(record.get("state") or DONE)
                     if record.get("ended_at") else DIED)
 
@@ -55,8 +56,15 @@ def progress(space: AppSpace, now: datetime | None = None) -> dict[str, Any] | N
 def running_record(space: AppSpace) -> dict[str, Any] | None:
     """The record alone, when its command is alive (cheap: for the state's fingerprint)."""
     record = read(space.activity)
-    live = record is not None and not record.get("ended_at") and alive(_pid(record))
-    return record if live else None
+    return record if live(space.activity, record) else None
+
+
+def guessed_running(space: AppSpace, now: datetime | None = None) -> bool:
+    """With no record at all, is something guessed to be going on? A guess ends by the
+    clock, not by a file changing, so the state's fingerprint has to ask."""
+    if read(space.activity) is not None:
+        return False
+    return _inferred(space, now or datetime.now(UTC)) is not None
 
 
 def walk_of(space: AppSpace, record: dict[str, Any] | None) -> str:
@@ -66,13 +74,6 @@ def walk_of(space: AppSpace, record: dict[str, Any] | None) -> str:
         if step.get("status") == NOW and str(step.get("key", "")).startswith(WALK):
             return space.walk(str(step["key"]).removeprefix(WALK)).root.name
     return ""
-
-
-def _pid(record: dict[str, Any]) -> int:
-    try:
-        return int(record.get("pid") or 0)
-    except (TypeError, ValueError):
-        return 0
 
 
 def _picture(space: AppSpace, record: dict[str, Any], state: str) -> dict[str, Any]:

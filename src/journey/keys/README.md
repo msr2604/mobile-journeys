@@ -5,7 +5,7 @@ Can a journey be done without touching the screen, with a keyboard or a switch?
 | | |
 |---|---|
 | **Takes in** | a walked journey's steps (each screen's elements and the control used), or one screen |
-| **Gives back** | controls that cannot take focus, and steps that need a gesture a key cannot make |
+| **Gives back** | controls that cannot take focus, and steps that need a gesture only a finger can make (a long press or a sideways swipe on something that does not say it takes one) |
 | **Module** | `keys` (default) |
 | **Uses a model** | no: code only |
 | **Depends on** | `screen.py`, `module.py` |

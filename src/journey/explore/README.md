@@ -42,9 +42,14 @@ sequenceDiagram
 
 - **The second look.** When the agent says a journey is done, a separate check sees only
   the last screenshots and decides whether the result is really shown.
-- **Replay.** A walk made to see a journey another way (dark mode, largest text, another
-  language) follows the light walk's moves and asks the model only where the screen
-  differs. Every replayed move still passes the guard.
+- **Capture.** A walk can be asked to keep each new screen other ways too (dark mode,
+  largest text, another language): the phone is switched for a moment, nothing is
+  pressed, and it is put back. The builder asks this of a second pass, never of the
+  light walk, so a screen that does not survive a switch cannot disturb the walk.
+- **Replay.** The second pass follows the saved walk's moves and asks the model only
+  where the screen differs. Every replayed move still passes the guard. After the model
+  stepped in, the replay finds its place in the recipe again from the screen in front,
+  so one move the model had to make does not hand it all the moves after.
 - **Hooks, given from outside.** A walk can be handed another way of perceiving (by ear)
   and probes that look at each new screen. The explorer does not know what they are for.
 

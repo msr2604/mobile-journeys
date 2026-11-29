@@ -9,12 +9,21 @@ colours, so it is measured here by code, not judged by a model:
 3. The text colour is the contrast that the strongest few pixels of the box reach together
    (the middle of the letters; no single shade of their soft edges covers much). Similar
    shades are counted together, but the ratio is worked out from their true colour.
-4. The ratio of the two is compared with the rule. Text counts as large when its letters
-   are about 18 points tall or more, measured from the rows of the box that hold ink.
+4. The ratio of the two is compared with the rule, as measured, not after rounding:
+   4.498 to 1 is under 4.5. Text counts as large when its font is about 18 points or
+   more. The font's size is worked out from how tall the ink is and from which letters
+   are there: "SETTINGS" has no letter that hangs below the line and "see more now" none
+   that rises above it, so the same font leaves less ink for them than for "Typography".
+   Bold text counts as large from 14 points, but whether text is bold cannot be read
+   from the screen, so text between 14 and 18 points is held to 4.5 to 1, the stricter.
 
-Three things are left out, and said so:
+Four things are left out, and said so:
 
 - Text of a control that is switched off: the rule does not apply to inactive controls.
+- Text with something drawn over its middle (a sheet or a dialog opened on top of it):
+  its pixels are the cover's, not its own. Handed on like the next one. Known limit: a
+  dimming that is painted with no element of its own (the shade beside an open drawer)
+  cannot be seen in the screen's elements, and text under it is measured as it looks.
 - Text whose box shows almost no contrast (under 1.5 to 1). Nearly always it is covered
   by something else (a panel opened over it); rarely it is written too faintly to see.
   Code cannot tell which, so it is not counted as a failure but handed on as "could not
@@ -34,7 +43,12 @@ from typing import Any
 from journey.screen import Element
 
 NORMAL, LARGE = 4.5, 3.0
-LARGE_TEXT_POINTS = 18       # letters this tall are large text (WCAG: 18 pt, or 14 pt bold)
+LARGE_TEXT_POINTS = 18       # a font this size is large text (WCAG: 18 pt, or 14 pt bold)
+# How much of a font's size the ink of a line spans, for common fonts: from the line up to
+# the top of a capital, a digit or a tall letter, or only to the top of a small one; plus
+# what hangs below the line.
+CAP_SHARE, SMALL_SHARE, BELOW_SHARE = 0.72, 0.53, 0.21
+RISES, HANGS = set("bdfhijklt"), set("gjpqy")
 LARGE_TEXT_CHARS = 40        # ...in a box of one line: longer text wraps and cannot be sized
 PHONE_WIDTH = 400            # points: a typical phone, used when the density is unknown
 MIN_SHARE = 0.004            # the strongest pixels making up this share of the box are the text
@@ -91,9 +105,12 @@ def measure(png: bytes, elements: tuple[Element, ...] | list[Element],
     except Exception:
         return []
     width, height = image.size
-    scale = points_per_pixel or PHONE_WIDTH / width
+    # a phone is about 400 points across its shorter side, whichever way it is held
+    scale = points_per_pixel or PHONE_WIDTH / min(width, height)
     found = []
-    texts = [e for e in elements if e.text.strip() and not e.password and e.enabled]
+    listed = list(elements)
+    place = {id(e): n for n, e in enumerate(listed)}
+    texts = [e for e in listed if e.text.strip() and not e.password and e.enabled]
     for e in texts[:MAX_BOXES]:
         x1, y1, x2, y2 = (max(0, e.bounds[0]), max(0, e.bounds[1]),
                           min(width, e.bounds[2]), min(height, e.bounds[3]))
@@ -110,17 +127,45 @@ def measure(png: bytes, elements: tuple[Element, ...] | list[Element],
                                       over_picture=True))
             continue
         ink = _ink(_colours(_letters(box, background)), background)
-        value = round(ratio(ink, background), 2)
-        if value < HIDDEN:
-            found.append(TextContrast(e.index, text, value, NORMAL, True, _hex(ink),
+        measured = ratio(ink, background)
+        if measured < HIDDEN or covered(e, listed[place[id(e)] + 1:]):
+            found.append(TextContrast(e.index, text, shown(measured), NORMAL, True, _hex(ink),
                                       _hex(background), hidden=True))
             continue
         one_line = "\n" not in e.text and len(e.text) <= LARGE_TEXT_CHARS
-        large = one_line and _ink_height(box, background) * scale >= LARGE_TEXT_POINTS
-        needed = LARGE if large else NORMAL
-        found.append(TextContrast(e.index, text, value, needed, value >= needed, _hex(ink),
-                                  _hex(background)))
+        font = _ink_height(box, background) * scale / ink_share(e.text)
+        needed = LARGE if one_line and font >= LARGE_TEXT_POINTS else NORMAL
+        found.append(TextContrast(e.index, text, shown(measured), needed, measured >= needed,
+                                  _hex(ink), _hex(background)))
     return sorted(found, key=lambda c: (c.over_picture or c.hidden, c.ratio))
+
+
+def shown(value: float) -> float:
+    """A ratio as it is written: cut to two places, never rounded up, so that a ratio
+    under the rule never reads as meeting it (2.998 is written 2.99, not 3.0)."""
+    return int(value * 100) / 100
+
+
+def ink_share(text: str) -> float:
+    """The share of the font's size that the ink of this text spans, top to bottom."""
+    letters = [c for c in text if c.isalpha() or c.isdigit()]
+    latin = [c for c in letters if c.isascii()]
+    if not latin or len(latin) < len(letters) / 2:
+        return CAP_SHARE + BELOW_SHARE           # another script: about its full height
+    tall = any(c.isupper() or c.isdigit() or c in RISES for c in latin)
+    return (CAP_SHARE if tall else SMALL_SHARE) + (BELOW_SHARE if HANGS & set(latin) else 0.0)
+
+
+def covered(e: Element, later: list[Element]) -> bool:
+    """Something drawn after `e` lies over its middle, and is not a part of it."""
+    cx, cy = e.center
+    x1, y1, x2, y2 = e.bounds
+    for o in later:
+        ox1, oy1, ox2, oy2 = o.bounds
+        inside = ox1 >= x1 and oy1 >= y1 and ox2 <= x2 and oy2 <= y2
+        if not inside and o.area > 0 and ox1 <= cx < ox2 and oy1 <= cy < oy2:
+            return True
+    return False
 
 
 def _letters(box: Any, background: RGB) -> Any:

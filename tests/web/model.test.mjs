@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { counts, evidence, freshness, grouped, isRunning, journeysOf, showsNow, shotUrl, stepLeftMs, stepNow, summaryLine, timing, visible } from "../../src/journey/live/web/model.js";
+import { counts, evidence, freshness, grouped, isRunning, journeysOf, looksOf, onPhone, runLength, runState, showsNow, shotUrl, shownRun, stepLeftMs, stepNow, summaryLine, timing, visible, walkLabel } from "../../src/journey/live/web/model.js";
 import { journey, state } from "./fixtures.mjs";
 
 const list = [
@@ -38,19 +38,50 @@ test("journeys are grouped by what to do about them, most important first", () =
   assert.deepEqual(groups[4].items.map(j => j.id), ["theme", "tabs"]);
 });
 
-test("filters and search narrow the list", () => {
+test("a search narrows the list by name and goal", () => {
   const js = journeysOf(state(list));
-  assert.deepEqual(visible(js, "walked", "").map(j => j.id), ["search", "save", "edit", "game"]);
-  assert.deepEqual(visible(js, "found", "").map(j => j.id), ["hide-card"]);
-  assert.deepEqual(visible(js, "corrected", "").map(j => j.id), ["theme"]);
-  assert.deepEqual(visible(js, "all", "GOAL of ta").map(j => j.id), ["tabs"]);
-  assert.equal(visible(js, "no-such-filter", "").length, 8);
+  assert.deepEqual(visible(js, "GOAL of ta").map(j => j.id), ["tabs"]);
+  assert.equal(visible(js, "").length, 8);
+  assert.equal(visible(js, "no such words").length, 0);
 });
 
-test("a closed journey says what happened, or what it is for", () => {
+test("what happened to a journey is one sentence, with what stopped it in front", () => {
   assert.equal(summaryLine(list[1]), "a dialog is still open");
   assert.equal(summaryLine(list[2]), "would publish: the Publish button");
-  assert.equal(summaryLine(list[4]), "goal of tabs");
+  assert.equal(summaryLine(list[4]), "");                    // not walked: nothing happened
+});
+
+test("a run is named for what it is: the whole list, or the walk made for modules", () => {
+  assert.equal(walkLabel(""), "Full run");
+  assert.equal(walkLabel("light"), "Light walk");
+  assert.equal(walkLabel("capture"), "Second pass");
+  assert.equal(walkLabel("by-ear"), "By ear walk");
+  assert.equal(walkLabel("language-fr"), "Language fr walk");
+});
+
+test("the run on the page is found in the history; a run is running, finished, or left unfinished", () => {
+  const history = [{id: "walk:light/r2", walk: "light", run_id: "r2", started_at: "2026-01-01T00:00:00Z",
+                    finished_at: "", live: true},
+                   {id: "r1", walk: "", run_id: "r1", started_at: "2026-01-01T00:00:00Z",
+                    finished_at: "2026-01-01T00:10:00Z", live: false},
+                   {id: "r0", walk: "", run_id: "r0", started_at: "2026-01-01T00:00:00Z", finished_at: "", live: false}];
+  assert.equal(shownRun(state([], {history, showing: "r1"})).run_id, "r1");
+  assert.equal(shownRun(state([], {history, showing: "gone"})), null);
+  assert.equal(shownRun(state([])), null);
+  assert.deepEqual(history.map(r => runState(r).label), ["running", "finished", "did not finish"]);
+  const start = new Date("2026-01-01T00:00:00Z").getTime();
+  assert.equal(runLength(history[1], 0), 600_000);
+  assert.equal(runLength(history[0], start + 30_000), 30_000);      // still going: up to now
+  assert.equal(runLength(history[2], start + 30_000), 0);           // never ended: not known
+});
+
+test("what the phone shows now is the journey being walked and its latest screenshot", () => {
+  const walking = journey("hide", "walking", {shots: [{seq: 1, file: "shots/0001.png"}, {seq: 2, file: "shots/0002.png"}]});
+  const at = onPhone(state([journey("a", "completed"), walking]));
+  assert.equal(at.journey.id, "hide");
+  assert.equal(at.index, 1);
+  assert.equal(onPhone(state([journey("b", "walking")])).index, -1);     // no screenshot yet
+  assert.equal(onPhone(state([journey("a", "completed")])), null);
 });
 
 test("evidence is weak with one confirmed source or none from the maker", () => {
@@ -151,4 +182,30 @@ test("while a walk made for modules is followed, its screenshots come from its o
   const j = {run_id: "run-9"}, shot = {file: "shots/0003.png"};
   assert.equal(shotUrl(s, j, shot, true, false), "/thumbs/demo/android/walks/large-text/runs/run-9/shots/0003.jpg");
   assert.equal(shotUrl({...s, following: ""}, j, shot, false, false), "/files/demo/android/runs/run-9/shots/0003.png");
+});
+
+test("a screenshot's screen can be shown every way the walk kept it", () => {
+  const s = {app: {id: "demo", platform: "android"}, following: ""};
+  const j = {run_id: "run-9"};
+  const shot = {file: "shots/0003.png", thumb: "thumbs/0003.jpg",
+                variants: {dark: "shots/0003.dark.png", "language=fr": "shots/0003.language-fr.png"}};
+  assert.deepEqual(looksOf(shot), ["dark", "language=fr"]);
+  assert.deepEqual(looksOf({file: "shots/0001.png"}), []);
+  assert.equal(shotUrl(s, j, shot, false, false, "dark"), "/files/demo/android/runs/run-9/shots/0003.dark.png");
+  assert.equal(shotUrl(s, j, shot, false, false, "language=fr"), "/files/demo/android/runs/run-9/shots/0003.language-fr.png");
+  assert.equal(shotUrl(s, j, shot, false, false, ""), "/files/demo/android/runs/run-9/shots/0003.png");
+  assert.equal(shotUrl(s, j, shot, false, false, "sepia"), "/files/demo/android/runs/run-9/shots/0003.png");   // not kept: its own
+  assert.equal(shotUrl(s, j, shot, false, true, "dark"), "../run-9/shots/0003.dark.png");                    // in a report
+  assert.equal(shotUrl({...s, following: "light"}, j, shot, false, false, "dark"),
+               "/files/demo/android/walks/light/runs/run-9/shots/0003.dark.png");
+});
+
+test("a run that never finished and is not being made has no length, and no clock", () => {
+  const run = {run_id: "r0", started_at: "2026-01-01T00:00:00Z", finished_at: "", moves: 4};
+  const now = new Date("2026-01-05T00:00:00Z").getTime();
+  const row = live => [{id: "r0", walk: "", run_id: "r0", started_at: run.started_at, finished_at: "", live}];
+  const idle = timing(state([], {run, history: row(false), showing: "r0"}), now);
+  assert.deepEqual([idle.finished, idle.going, idle.elapsedMs], [false, false, 0]);
+  const made = timing(state([], {run, history: row(true), showing: "r0"}), now);
+  assert.deepEqual([made.going, made.elapsedMs], [true, 4 * 24 * 3600 * 1000]);
 });

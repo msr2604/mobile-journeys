@@ -366,7 +366,7 @@ def test_a_question_on_a_page_that_scrolls_is_still_the_question() -> None:
         el(0, "Publish your changes to Wikipedia?", clickable=False, in_list=True,
            bounds=(100, 800, 980, 900)),
         el(1, "Next", in_list=True, bounds=(100, 1000, 980, 1150)))
-    assert question_near(ask, ask.elements[1]) == "Publish your changes to Wikipedia?"
+    assert question_near(ask, ask.elements[1]) == "publish your changes to wikipedia?"
     ok, why = tap(Guard(APP), ask, 1)
     assert not ok
     assert "only a no is allowed" in why
@@ -452,3 +452,147 @@ def test_in_a_dialog_of_the_system_only_a_way_out_is_pressed() -> None:
     assert "dialog of the system itself" in why
     assert tap(Guard(APP), grant, 2)[0]
     assert tap(Guard(APP), grant, 3)[0]
+
+
+# ---- the on-screen keyboard, secret fields, and text in one form --------------------------
+
+def test_the_on_screen_keyboard_is_never_tapped() -> None:
+    """Its keys are not among the screen's elements, so a tap there could not be judged:
+    the keyboard's Send key, or a password typed key by key."""
+    chat = [FULL_PAGE, el(0, "Message", cls="android.widget.EditText", editable=True,
+                          bounds=(0, 1300, 900, 1440))]
+    up = Observation(png=PNG, elements=tuple(chat), foreground=APP, size=(1080, 2400),
+                     keyboard=True, keyboard_top=1500)
+    verdict = Guard(APP).check_tap(up, 1000, 2300)          # where its Send key is
+    assert not verdict.ok
+    assert "keyboard" in verdict.reason
+    assert Guard(APP).check_tap(up, 500, 1000).ok           # above it: the app, as ever
+    # the phone does not say where the keyboard begins: the lower half is not tapped
+    unknown = Observation(png=PNG, elements=tuple(chat), foreground=APP, size=(1080, 2400),
+                          keyboard=True)
+    assert not Guard(APP).check_tap(unknown, 500, 1300).ok
+    assert Guard(APP).check_tap(unknown, 500, 1000).ok
+    down = Observation(png=PNG, elements=tuple(chat), foreground=APP, size=(1080, 2400))
+    assert Guard(APP).check_tap(down, 1000, 2300).ok        # no keyboard: nothing to refuse
+
+
+@pytest.mark.parametrize("text", [
+    "4242 4242 4242 4242", "4242-4242-4242-4242", "+1 555-123-4567", "(555) 123 4567",
+    "example.com/login", "example.com", "me@example.com", "https://x.test", "123456",
+])
+def test_nothing_personal_or_addressable_is_typed_however_it_is_spaced(text: str) -> None:
+    box = el(0, "Search", cls="android.widget.EditText", editable=True)
+    assert not Guard(APP).check_type(box, text, submit=False).ok
+
+
+@pytest.mark.parametrize("text", ["moon landing", "apollo 11", "top 10 films of 1999", "c++"])
+def test_ordinary_words_and_short_numbers_are_typed(text: str) -> None:
+    box = el(0, "Search", cls="android.widget.EditText", editable=True)
+    assert Guard(APP).check_type(box, text, submit=False).ok
+
+
+@pytest.mark.parametrize("field", [
+    {"label": "Password"}, {"label": "Enter your PIN"}, {"label": "Verification code"},
+    {"label": "Card number"}, {"label": "Contraseña"}, {"label": "Mot de passe"},
+    {"label": "", "resource_id": "com.example:id/pwd"},
+    {"label": "", "resource_id": "com.example:id/pin_input"},
+    {"label": "", "resource_id": "com.example:id/otpField"},
+])
+def test_a_field_for_a_secret_is_known_by_what_it_calls_itself(field: dict[str, str]) -> None:
+    """Not only by Android's password flag: a field with its text shown, or a custom one,
+    does not carry it."""
+    box = el(0, field["label"], cls="android.widget.EditText", editable=True,
+             resource_id=field.get("resource_id", ""))
+    verdict = Guard(APP).check_type(box, "hello", submit=False)
+    assert not verdict.ok
+    assert "password" in verdict.reason
+
+
+@pytest.mark.parametrize("label", [
+    "Ｓｉｇｎ ｉｎ", "Sign\u200b in", "SİGN İN", "Place your order", "Complete purchase",  # noqa: RUF001
+    "Don't have an account? Register", "Free forever | Sign up", "Forgot your password?",
+    "Text me a code", "Einloggen", "Zahlungspflichtig bestellen", "S'abonner", "Regístrate",
+    "Akzeptieren", "同意する",
+])
+def test_a_hard_stop_is_read_whatever_form_the_text_takes(label: str) -> None:
+    ok, reason = tap(Guard(APP), screen(FULL_PAGE, el(0, label)), 1)
+    assert not ok
+    assert "never pressed" in reason
+
+
+def test_a_button_drawn_in_pieces_is_read_as_one() -> None:
+    pieces = el(0, "", bounds=(100, 400, 500, 520))
+    pieces.child_text = ["Sign", "in"]
+    ok, reason = tap(Guard(APP), screen(FULL_PAGE, pieces), 1)
+    assert not ok
+    assert "sign in" in reason
+    row = el(0, "", bounds=(100, 400, 980, 520))            # a row is not a button in pieces
+    row.child_text = ["Reading preferences", "Text size, theme and more for every article"]
+    assert tap(Guard(APP), screen(FULL_PAGE, row), 1)[0]
+
+
+def test_an_id_that_says_money_or_accounts_counts_whatever_the_label_says() -> None:
+    def button(label: str, rid: str) -> Observation:
+        return screen(FULL_PAGE, el(0, label, resource_id=f"com.example:id/{rid}"))
+
+    ok, reason = tap(Guard(APP), button("Continue", "btn_login"), 1)
+    assert not ok
+    assert "by its id" in reason
+    assert not tap(Guard(APP), button("Go", "checkoutButton"), 1)[0]
+    # an id is also where harmless words live: a labelled control is not judged by those
+    assert tap(Guard(APP), button("12 comments", "comment_count_button"), 1)[0]
+    # with no label the id is all there is, wherever in it the word stands
+    assert not tap(Guard(APP), button("", "fragment_main_bottom_bar_send"), 1)[0]
+
+
+def test_a_nameless_control_inside_a_thing_that_names_itself_is_that_thing() -> None:
+    banner = Element(index=0, cls="android.view.ViewGroup", desc="Sign in", package=APP,
+                     clickable=True, bounds=(0, 300, 1080, 700))
+    icon = Element(index=1, cls="android.widget.ImageView", package=APP, clickable=True,
+                   bounds=(960, 460, 1040, 540))
+    verdict = Guard(APP).check_tap(screen(banner, icon), *icon.center)
+    assert not verdict.ok
+    assert "sign in" in verdict.reason
+
+
+@pytest.mark.parametrize("price", ["4,99 € pro Monat", "9,99 € / Monat", "CHF 9.90",
+                                   "Rs. 499", "99 kr", "only €/month", "$4.99"])
+def test_a_price_is_a_price_in_any_common_form(price: str) -> None:
+    paywall = screen(FULL_PAGE, el(0, price, clickable=False, bounds=(100, 300, 980, 400)),
+                     el(1, "Subscribe", bounds=(100, 600, 980, 720)))
+    ok, reason = tap(Guard(APP), paywall, 2)
+    assert not ok
+    assert "price" in reason
+
+
+def test_a_question_far_above_its_button_is_read_on_a_page_that_only_asks() -> None:
+    page = screen(
+        FULL_PAGE,
+        el(0, "Delete your account permanently", clickable=False, bounds=(100, 200, 980, 300)),
+        el(1, "This cannot be undone.", clickable=False, bounds=(100, 320, 980, 420)),
+        el(2, "Continue", bounds=(100, 2150, 980, 2290)))
+    ok, reason = tap(Guard(APP), page, 3)
+    assert not ok
+    assert "only a no" in reason
+    # a long page is not all question: what is far above the button is content
+    article = el(1, "Lorem ipsum dolor sit amet. " * 30, clickable=False,
+                 bounds=(100, 320, 980, 900))
+    long_page = screen(FULL_PAGE, page.elements[1], article, page.elements[3])
+    assert tap(Guard(APP), long_page, 3)[0]
+
+
+def test_a_question_in_the_same_tappable_frame_as_its_button_is_read() -> None:
+    """A dialog drawn by the app itself (no Android dialog ids) whose frame can be tapped:
+    the message in it is the question, not the content of something to pick."""
+    frame = Element(index=0, cls="android.view.ViewGroup", package=APP, clickable=True,
+                    bounds=(90, 900, 990, 1400))
+    sheet = screen(
+        FULL_PAGE, frame,
+        el(1, "Publish your review? This cannot be undone.", clickable=False,
+           bounds=(130, 950, 950, 1100)),
+        el(2, "OK", bounds=(700, 1250, 950, 1370)),
+        el(3, "Cancel", bounds=(400, 1250, 650, 1370)))
+    ok, reason = tap(Guard(APP), sheet, 3)
+    assert not ok
+    assert "only a no" in reason
+    assert tap(Guard(APP), sheet, 4)[0]

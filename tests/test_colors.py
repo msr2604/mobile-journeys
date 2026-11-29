@@ -7,6 +7,7 @@ import pytest
 
 from fakes import FakeLLM, el
 from journey.colors import KINDS, luminance, measure, measure_parts, ratio, review, simulate
+from journey.colors.contrast import ink_share, shown
 from journey.colors.module import COLOURS, findings_of
 from journey.colors.vision import MATRICES
 from journey.imaging import brightness, theme_of
@@ -66,8 +67,8 @@ def test_text_is_large_by_the_height_of_its_letters_not_of_its_box() -> None:
     img = image.new("RGB", (400, 800), (255, 255, 255))
     pen = draw.Draw(img)
     grey = (130, 130, 130)
-    pen.rectangle((40, 110, 300, 135), fill=grey)        # letters 26 points tall: large
-    pen.rectangle((40, 320, 300, 332), fill=grey)        # letters 13 points tall in a 60-point box
+    pen.rectangle((40, 110, 300, 135), fill=grey)        # ink 26 points tall: a large font
+    pen.rectangle((40, 320, 300, 330), fill=grey)        # ink 11 points tall in a 60-point box
     for y in range(510, 690, 20):                        # a paragraph: many lines of small text
         pen.rectangle((40, y, 360, y + 10), fill=grey)
     out = io.BytesIO()
@@ -79,6 +80,41 @@ def test_text_is_large_by_the_height_of_its_letters_not_of_its_box() -> None:
            clickable=False, bounds=(20, 500, 380, 700))], points_per_pixel=1.0)
     needed = {m.text[:5]: m.needed for m in found}
     assert needed == {"Title": 3.0, "Butto": 4.5, "A lon": 4.5}
+
+
+def test_how_large_a_font_is_does_not_depend_on_which_letters_were_written() -> None:
+    """The same font leaves less ink for "SETTINGS" (nothing hangs below the line) and for
+    "see more now" (nothing rises above the small letters) than for "Typography"."""
+    assert ink_share("Typography") == pytest.approx(0.93)
+    assert ink_share("SETTINGS") == pytest.approx(0.72)
+    assert ink_share("see more now") == pytest.approx(0.53)
+    assert ink_share("設定") == pytest.approx(0.93)            # another script: its full height
+    # a 20-point font, by the ink each of them leaves
+    for text, ink in (("Typography", 18.6), ("SETTINGS", 14.4), ("see more now", 10.6)):
+        assert ink / ink_share(text) == pytest.approx(20, abs=0.1)
+
+
+def test_a_ratio_is_compared_as_measured_and_never_written_as_more_than_it_is() -> None:
+    pytest.importorskip("PIL.Image")
+    almost = ratio((0, 0, 0), (89, 89, 89))                  # 2.998 to 1
+    assert almost < 3.0
+    assert shown(almost) == 2.99                             # not "3.0 to 1, needs 3.0"
+    png = picture((89, 89, 89), [((20, 100, 380, 140), (0, 0, 0))])
+    found = measure(png, [el(0, "Nearly", clickable=False, bounds=(20, 100, 380, 140))],
+                    points_per_pixel=1.0)                    # large text: it needs 3.0
+    assert [(m.ratio, m.needed, m.passes) for m in found] == [(2.99, 3.0, False)]
+
+
+def test_text_with_something_drawn_over_it_is_not_measured_as_its_own() -> None:
+    """A sheet opened over a page: the page's text shows the sheet's pixels, not its own."""
+    pytest.importorskip("PIL.Image")
+    png = picture((255, 255, 255), [((20, 100, 380, 140), (150, 150, 150))])   # 2.9 to 1
+    under = el(0, "Page text", clickable=False, bounds=(20, 100, 380, 140))
+    sheet = el(1, "", clickable=False, bounds=(0, 60, 400, 800))
+    alone = measure(png, [under], points_per_pixel=1.0)
+    assert [(m.hidden, m.passes) for m in alone] == [(False, False)]
+    beneath = measure(png, [under, sheet], points_per_pixel=1.0)
+    assert [(m.hidden, m.passes) for m in beneath] == [(True, True)]   # handed on, not failed
 
 
 def test_red_and_green_merge_for_green_weak_vision_and_grey_has_no_colour() -> None:

@@ -39,14 +39,14 @@ from journey.book import Book, Journey, Status, Stopped
 from journey.book.book import Clock, utc_now
 from journey.catalog import App, Platform
 from journey.device.port import Device
-from journey.errors import PlanLimitError
+from journey.errors import NotRestoredError, PlanLimitError
 from journey.explore import prompts
 from journey.explore.mover import ACTOR, SETTLE_SECONDS, Mover
 from journey.explore.recorder import Recorder, RunRecord
 from journey.explore.replay import Replayer
 from journey.explore.turn import JourneyState
 from journey.explore.verifier import Verifier
-from journey.explore.view import Probe, ScreenView
+from journey.explore.view import Probe, ScreenView, Variant
 from journey.imaging import theme_of
 from journey.llm import LLM
 from journey.safety import Guard
@@ -75,17 +75,24 @@ class Explorer:
                  background_checks: bool = True, view: ScreenView | None = None,
                  probes: tuple[Probe, ...] = (), fixed_list: bool = False,
                  replayer: Replayer | None = None, theme: str = "",
-                 theme_seen: Callable[[bytes], str] = theme_of) -> None:
+                 theme_seen: Callable[[bytes], str] = theme_of,
+                 variants: tuple[Variant, ...] = (), theme_measured: bool = False) -> None:
         """`theme`: "light" or "dark" when the walk is to be made in that theme ("" when it
         does not matter). The phone is set by whoever starts the walk; an app that keeps a
         theme of its own is seen here, from the screenshot (`theme_seen`), and the agent
-        switches it before a journey starts."""
+        switches it before a journey starts.
+
+        `theme_measured`: the walk this one follows, from the same start, measured that
+        the app shows that theme. Then the start screen is not asked about again (some
+        apps open on a screen that is dark in every theme, and each walk would spend
+        moves finding out); the screens of the journeys still say if it is not so."""
         self._book = book
         self._recorder = recorder
         self._quiet = quiet
         self._record = record
         self._max_moves = max_moves_per_journey
         self._max_free = max_free_moves
+        self._free_left = max_free_moves     # moves left for looking around (see there)
         self._setup_moves = setup_moves
         self._should_stop = should_stop
         self._clock = clock
@@ -94,13 +101,14 @@ class Explorer:
         self._theme_readings: list[str] = []     # the theme of each screen of this journey
         self._theme_asked = False        # the agent was asked to switch; not confirmed yet
         self._theme_stuck = False        # the app keeps the other theme: do not ask again
-        self._start_misleads = False     # its start screen looks the same in every theme
+        # its start screen looks the same in every theme, or says nothing we need to ask
+        self._start_misleads = theme_measured
         self._mover = Mover(llm=llm, device=device, guard=guard, book=book, recorder=recorder,
                             quiet=quiet, app=app, platform=platform, record=record,
                             clock=clock, sleep=sleep, verifier=verifier,
                             settle_seconds=settle_seconds,
                             background_checks=background_checks, view=view, probes=probes,
-                            fixed_list=fixed_list, replayer=replayer)
+                            fixed_list=fixed_list, replayer=replayer, variants=variants)
 
     # ---- the loop ------------------------------------------------------------------
     def run(self) -> ExploreResult:
@@ -115,6 +123,8 @@ class Explorer:
                 stopped = self._walk(journey) if journey else self._look_around()
         except PlanLimitError as err:
             stopped = f"paused: {err}"
+        except NotRestoredError as err:      # the phone is not as a walk needs it
+            stopped = f"failed: {err}"
         self._keep_theme(last=True)          # what the last journey's screens showed
         try:
             self._mover.finish()             # the second looks still running
@@ -213,6 +223,7 @@ class Explorer:
     def _walk(self, journey: Journey) -> str:
         """Walk one journey to its end. Returns why the whole run must stop, or ""."""
         run_id = self._record.run_id
+        self._free_left = self._max_free     # a journey to walk: looking around may go on
         self._book.start_walk(journey.id, run_id, ACTOR)
         self._book.set_phase("explore", f"walking: {journey.name}", ACTOR)
         history: list[str] = []
@@ -243,23 +254,29 @@ class Explorer:
         return ""
 
     def _look_around(self) -> str:
-        """Explore freely until a new journey turns up or the quiet rule ends the run."""
+        """Explore freely until a journey to walk turns up or the quiet rule ends the run.
+
+        The moves for looking around are a budget for the run, filled up again only when
+        a journey was walked. A journey added to the list that is not walked (it needs an
+        account) is no reason to start afresh: an agent that keeps finding those would
+        otherwise look around for ever."""
         self._book.set_phase("explore", "looking around for journeys not on the list", ACTOR)
         self._quiet.restart()
         history: list[str] = []
         notices: list[str] = []
         self._mover.restart_app(notices)
-        for move in range(self._max_free):
+        for move in range(self._max_free - self._free_left, self._max_free):
             halt = self._halt_reason()
             if halt:
                 return halt
-            result = self._mover.move("", move, self._max_free, history, notices)
-            if result.added or self._book.next_to_walk() is not None:
+            self._free_left -= 1
+            self._mover.move("", move, self._max_free, history, notices)
+            if self._book.next_to_walk() is not None:
                 return ""                # the loop walks the new (or reopened) journey next
             if self._quiet.should_stop():
                 return (f"no new journey or screen for {self._quiet.quiet_for:.0f} s "
                         f"(rule: {self._quiet.seconds:.0f} s)")
-        return f"looked around for {self._max_free} moves and found nothing new"
+        return f"looked around for {self._max_free} moves and found nothing new to walk"
 
     def _halt_reason(self) -> str:
         if self._should_stop():

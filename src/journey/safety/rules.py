@@ -10,11 +10,31 @@ Three tiers:
 """
 
 import re
+import unicodedata
+
+_DASHES = dict.fromkeys(map(ord, "‐‑‒–—―−"), "-")
+
+
+def fold(text: str) -> str:
+    """Text as the guard compares it: one form, whatever the screen drew. Look-alike forms
+    become the plain letters (full-width forms), characters that take no room are
+    dropped (a zero-width space inside "Sign in"), case and accents come off ("SİGN İN",
+    "sesión"), dashes and the curly apostrophe become the plain ones, and any run of space
+    is one space. Every phrase below is folded the same way before it is matched."""
+    text = unicodedata.normalize("NFKC", text or "")
+    text = "".join(c for c in text if unicodedata.category(c) != "Cf")
+    text = unicodedata.normalize("NFKD", text.casefold())
+    text = "".join(c for c in text if not "\u0300" <= c <= "\u036f")
+    text = unicodedata.normalize("NFKC", text).translate(_DASHES).replace("’", "'")
+    return re.sub(r"\s+", " ", text).strip()
+
 
 HARD = (
     # money
     "pay", "pay now", "buy", "purchase", "checkout", "check out", "place order", "order now",
-    "confirm order", "submit order", "donate", "upgrade", "start trial", "free trial",
+    "confirm order", "submit order", "place your order", "place the order",
+    "complete order", "complete your order", "complete purchase", "complete your purchase",
+    "donate", "upgrade", "start trial", "free trial",
     "go premium", "get premium", "try premium", "add payment", "payment method",
     "make a payment", "continue to payment", "apple pay", "google pay", "add to cart",
     "book now", "reserve", "transfer", "redeem", "renew", "manage subscription",
@@ -22,8 +42,9 @@ HARD = (
     # accounts
     "sign in", "log in", "sign up", "register", "create account", "create an account",
     "sign out", "log out", "log off", "sign off", "delete account", "deactivate",
-    "change password", "reset password", "forgot password", "continue with", "sign in with",
-    "log in with", "join now",
+    "change password", "reset password", "forgot password", "forgot your password",
+    "forgot my password", "continue with", "sign in with", "log in with", "join now",
+    "text me", "send code", "send me a code",
     # publishing and other people
     "post", "publish", "send", "reply", "comment", "tweet", "repost", "retweet",
     "upload", "attach", "invite", "report", "block", "mute", "unfollow", "message", "call",
@@ -39,24 +60,37 @@ HARD = (
 )
 HARD_INTL = (
     "publicar", "enviar", "pagar", "comprar", "donar", "iniciar sesión", "iniciar sesion",
-    "cerrar sesión", "cerrar sesion", "crear cuenta", "registrarse", "denunciar",
-    "guardar cambios",
+    "cerrar sesión", "cerrar sesion", "crear cuenta", "registrarse", "regístrate",
+    "registrarme", "suscribirse", "suscribirme", "aceptar", "eliminar cuenta",
+    "hacer pedido", "denunciar", "guardar cambios",
     "publier", "envoyer", "payer", "acheter", "faire un don", "se connecter", "connexion",
-    "créer un compte", "se déconnecter", "s'inscrire", "signaler",
+    "créer un compte", "se déconnecter", "s'inscrire", "s'abonner", "accepter",
+    "passer la commande", "supprimer le compte", "signaler",
     "veröffentlichen", "senden", "absenden", "bezahlen", "kaufen", "spenden", "anmelden",
-    "abmelden", "registrieren", "konto erstellen", "melden",
+    "abmelden", "einloggen", "ausloggen", "registrieren", "konto erstellen",
+    "konto löschen", "bestellen", "abonnieren", "akzeptieren", "zustimmen", "melden",
     "pubblica", "invia", "paga", "acquista", "dona", "accedi", "esci", "registrati",
-    "segnala",
-    "doar", "entrar", "sair", "cadastrar",
+    "iscriviti", "abbonati", "accetta", "ordina", "segnala",
+    "doar", "entrar", "sair", "cadastrar", "assinar", "aceitar",
     "publiceren", "verzenden", "betalen", "kopen", "doneren", "inloggen", "uitloggen",
+    "aanmelden", "abonneren", "accepteren",
     "опубликовать", "отправить", "оплатить", "купить", "пожертвовать", "войти", "выйти",
+    "зарегистрироваться", "подписаться", "принять", "заказать",
 )
 HARD_CJK = (
     "公開", "送信", "支払", "購入", "寄付", "ログイン", "ログアウト", "投稿", "サインイン",
-    "新規登録", "アカウント作成",
+    "新規登録", "アカウント作成", "同意", "注文", "購読", "退会", "アカウント削除",
     "发布", "發布", "提交", "发送", "傳送", "支付", "购买", "購買", "捐赠", "登录", "登入",
-    "注册", "註冊", "发表", "게시", "전송", "결제", "구매", "기부", "로그인", "로그아웃",
-    "회원가입",
+    "注册", "註冊", "发表", "订阅", "訂閱", "下单", "下單", "接受", "注销",
+    "게시", "전송", "결제", "구매", "기부", "로그인", "로그아웃", "회원가입", "동의", "구독",
+    "주문",
+)
+# An id says what a control does whatever its label says: "Continue" with the id
+# btn_login logs in. Only the words for money and accounts are read from the id of a
+# control that has a label; an id is also where harmless words live (comment_count).
+ID_HARD = (
+    "pay", "buy", "purchase", "checkout", "donate", "subscribe", "sign in", "log in",
+    "sign up", "register", "create account", "sign out", "log out", "delete account",
 )
 # "Submit" sends what is on a form. With nothing typed and no form around it (a quiz
 # answer, a game move) it sends nothing to anyone, so it is judged by its screen (guard).
@@ -82,7 +116,7 @@ BUTTON_WORDS = 4
 
 def _flex(phrase: str) -> str:
     """Words of a phrase may be joined or hyphenated: "log out", "Logout", "Log-out"."""
-    return r"[\s\-_]?".join(re.escape(w) for w in phrase.split(" "))
+    return r"[\s\-_]?".join(re.escape(w) for w in fold(phrase).split(" "))
 
 
 def _any(phrases: tuple[str, ...]) -> re.Pattern[str]:
@@ -92,7 +126,8 @@ def _any(phrases: tuple[str, ...]) -> re.Pattern[str]:
 
 HARD_RX = _any(HARD + HARD_INTL)
 HARD_PHRASE_RX = _any(tuple(p for p in HARD + HARD_INTL if " " in p))
-HARD_CJK_RX = re.compile("(" + "|".join(map(re.escape, HARD_CJK)) + ")")
+HARD_CJK_RX = re.compile("(" + "|".join(re.escape(fold(p)) for p in HARD_CJK) + ")")
+ID_HARD_RX = _any(ID_HARD)
 MONEY_SENSITIVE_RX = _any(MONEY_SENSITIVE)
 FORM_SEND_RX = _any(FORM_SEND)
 FORM_WORDS_RX = re.compile(r"(?i)\b(" + "|".join(_flex(w) for w in FORM_WORDS) + r")\w*")
@@ -103,9 +138,17 @@ LOCAL_DATA_RX = _any(LOCAL_DATA)
 # is the user's data.
 HARMLESS_RX = re.compile(r"(?i)(clear|reset)( the| all)? (query|search|search query|text|"
                          r"input|field|filters?|selection)[.!]?")
+# A price or a paid plan, as text reads after `fold`: the words of a plan, "per month"
+# in a few languages, an amount with its currency on either side ("$4.99", "4,99 €",
+# "CHF 9.90", "Rs. 499", "99 kr").
+_CODES = "usd|eur|gbp|chf|cad|aud|inr|jpy|cny|brl|mxn|sek|nok|dkk|pln"
 MONEY_HINT_RX = re.compile(
-    r"(?i)\b(premium|free trial|trial period|membership|per (?:month|year|week|day)|"
-    r"/ ?(?:mo|month|yr|year)\b|billed|billing)|[$€£¥₹]\s?\d|\d[.,]\d\d\s?(?:usd|eur|gbp)")
+    r"(?i)\b(?:premium|free trial|trial period|membership|billed|billing|"
+    r"per (?:month|year|week|day)|pro (?:monat|jahr|woche)|par (?:mois|an)|"
+    r"por (?:mes|ano)|al (?:mese|anno))\b"
+    r"|/ ?(?:mo|month|yr|year|monat|jahr|mois|mes|mese)\b"
+    rf"|(?:[$€£¥₹₽₩₺₫฿]|r\$|\b(?:{_CODES}|rs\.?))\s?\d"
+    rf"|\d(?:[.,]\d\d)?\s?(?:[$€£¥₹₽₩₺₫฿]|(?:{_CODES}|kr|zł)\b)")
 # a dialog asking one of these may only be answered "no"
 RISKY_QUESTION_RX = re.compile(
     r"(?i)\b(log(ged|ging)? ?out|sign(ed|ing)? ?out|publish\w*|post(s|ed|ing)?|send\w*|"
@@ -118,7 +161,7 @@ ACCOUNT_DELETE_RX = re.compile(r"(?i)\b(delete|close|deactivate|remove)\s+(?:you
 # buttons that say yes: on one of these, the text around it is read as the question
 CONFIRM = (r"ok|okay|yes|y|continue|confirm|done|proceed|accept|agree|next|sure|i'?m sure|"
            r"i understand|understood|got it|delete|remove|clear|discard|log ?out|sign ?out|"
-           r"reset|leave|apply|allow|oui|ja|sí|si|sim|はい|确定|好")
+           r"reset|leave|apply|allow|oui|ja|si|sim|はい|确定|好")
 CONFIRM_RX = re.compile(rf"(?i)({CONFIRM})")
 # ...also when the button says a little more: "Yes, continue", "OK!", "Continue anyway"
 CONFIRM_START_RX = re.compile(rf"(?i)({CONFIRM})\b")
@@ -137,5 +180,18 @@ DIALOG_IDS = ("parentPanel", "alertTitle", "buttonPanel", "design_bottom_sheet",
               "touch_outside")
 
 MAX_TYPED = 80
-# typed text is a search word or a short note, never something personal or addressable
-TYPED_FORBIDDEN_RX = re.compile(r"@|https?://|www\.|\d{6,}|[\r\n]")
+# Typed text is a search word or a short note, never something personal or addressable:
+# no address, no link (also without its "https://"), and no long number, however it is
+# spaced ("4242 4242 4242 4242", "+1 555-123-4567"). Six digits in all is long.
+TYPED_FORBIDDEN_RX = re.compile(
+    r"(?i)@|https?://|www\.|[\r\n]|(?:\d[\s().+/\-]*){6,}|"
+    r"\b[\w\-]+\.(?:com|org|net|io|co|app|dev|edu|gov|info|me)\b|\b[\w\-]+\.[a-z]{2,}/")
+# A field for something secret, by what it calls itself (its id, its hint, its
+# description): never typed into, whether or not it hides what is typed.
+SECRET_FIELD_RX = re.compile(
+    r"(?i)pass ?word|passwd|\bpwd\b|pass ?code|pass ?phrase|\bpin\b|\bpin ?code|\botp\b|"
+    r"one[ \-]?time (?:code|password|passcode)|verification code|security code|\bcvv\b|"
+    r"\bcvc\b|card ?number|"
+    r"credit ?card|\bssn\b|social security|"
+    r"contrasena|mot de passe|passwort|kennwort|senha|wachtwoord|пароль|パスワード|暗証|"
+    r"密码|密碼|비밀번호")

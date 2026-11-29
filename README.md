@@ -21,8 +21,9 @@ you type is `journey`*
 - **Answers to the questions you pick.** Could a blind person do this journey? Does it
   work in dark mode, with the largest text, in French? Each question is a
   [module](#modules) that stands alone; most also work on a single screenshot.
-- **Safety written in code.** Every action passes a guard before it reaches the phone: it
-  never pays, signs in, publishes or contacts anyone.
+- **Safety written in code.** Every action passes a guard before it reaches the phone. It
+  is built to refuse paying, signing in, publishing and contacting anyone, and to fail
+  closed where it cannot read the screen. [What it covers, and its limits](docs/SAFETY.md).
 - **Results that check themselves.** Cited quotes are looked up, every "done" gets a
   second look from the screenshots alone, and you can score a run against your own
   answer key.

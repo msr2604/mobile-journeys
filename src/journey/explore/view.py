@@ -10,9 +10,16 @@ A `Probe` looks at each kind of screen the walk reaches for the first time (does
 screen move by itself?) and what it finds is saved next to the screenshot. Probes are
 given to the walk from outside too. A probe is handed a way to look at the screen and
 nothing else: it cannot touch the phone, so it cannot get around the guard.
+
+A `Variant` is the same screen shown another way: in dark mode, with larger text, in
+another language. One walk can keep a picture of each new kind of screen under every
+variant it is given, instead of the whole journey being walked again for each. The walk
+only knows that a variant can be shown for a moment and then put back; what it changes on
+the phone is the business of whoever made it. Nothing is pressed while a variant shows.
 """
 
 from collections.abc import Callable
+from contextlib import AbstractContextManager
 from typing import Any, Protocol
 
 from journey.explore import prompts
@@ -20,6 +27,14 @@ from journey.screen import Observation
 
 Look = Callable[[], Observation]         # the screen as it is now (elements, no picture)
 Probe = Callable[[Look, Observation], dict[str, Any] | None]
+
+
+class Variant(Protocol):
+    name: str                # "dark", "large-text", "language=fr"
+
+    def shown(self) -> AbstractContextManager[None]:
+        """While inside, the phone shows the screen this way; on leaving it is put back."""
+        ...
 
 
 class ScreenView(Protocol):

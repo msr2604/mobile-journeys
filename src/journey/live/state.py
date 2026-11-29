@@ -14,8 +14,11 @@ A walk made for modules (`journey build`) runs on a copy of the list in its own 
 (`walks/<walk>/`), so the real list does not show it. While one goes on, and nothing
 else was asked for, the picture follows it: its list, its run, its screenshots and its
 changes (`following`). When it ends, the picture is the real list again. Any walk made
-for modules can also be asked for by name (`run="walk:plain"`), finished or not; `walks`
-lists them for the run picker.
+for modules can also be asked for by name (`run="walk:light"`, or one run of it:
+`run="walk:light/20261129T041328Z"`), finished or not.
+
+`history` lists every run there is to look at, newest first: the runs of the whole list
+and the runs of each walk made for modules, each with the `run=` that asks for it.
 """
 
 import hashlib
@@ -25,13 +28,21 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from journey.activity import NOW, RUNNING
 from journey.book import read_book, read_events
 from journey.catalog import App, Platform, all_apps
 from journey.coverage import measure, seen_from_steps
 from journey.explore.recorder import read_steps
 from journey.lessons.lesson import Decision, LessonBook
 from journey.live.feed import digest
-from journey.live.progress import module_walk, progress, running_record, walk_books, walk_of
+from journey.live.progress import (
+    guessed_running,
+    module_walk,
+    progress,
+    running_record,
+    walk_books,
+    walk_of,
+)
 from journey.research.estimate import chao1
 from journey.source.model import SourceMap
 from journey.workspace import AppSpace, RunSpace, Workspace
@@ -63,14 +74,15 @@ def app_state(ws: Workspace, app: App, platform: Platform, run_id: str = "",
     walk = activity["walk"] if activity else ""      # the walk made for modules going on
     following = _followed(space, walk, run_id)
     shown = following or space          # whose list, runs and changes are shown
-    run_space = following.latest_run() if following else _pick_run(space, run_id)
-    latest = space.latest_run()
+    run_space = _walk_run(following, run_id) if following else _pick_run(space, run_id)
+    latest = shown.latest_run()
     steps = read_steps(run_space) if run_space else []
     book = read_book(shown)
-    is_latest = (following is not None or run_space is None or latest is None
-                 or run_space.root == latest.root)
+    is_latest = run_space is None or latest is None or run_space.root == latest.root
     if book is not None and run_space is not None and not is_latest:
         _show_run(book, steps, run_space.root.name)
+    if book is not None and run_space is not None:
+        _other_looks(book, steps, run_space.root.name)
     source = _source_summary(space)
     events = read_events(shown, FEED_WINDOW)
     if book is not None:
@@ -93,6 +105,11 @@ def app_state(ws: Workspace, app: App, platform: Platform, run_id: str = "",
         "source": source,
         "run": _run(run_space, steps, is_latest),
         "runs": list_runs(space),
+        "history": _history(space, walk, _being_made(space, activity), walks_about),
+        # which row of `history` is shown
+        "showing": ("" if run_space is None else
+                    f"{WALK}{following.root.name}/{run_space.root.name}" if following
+                    else run_space.root.name),
         "coverage": _coverage(space, run_space) if source and steps else None,
         "activity": activity,
         "following": following.root.name if following else "",
@@ -105,6 +122,35 @@ def app_state(ws: Workspace, app: App, platform: Platform, run_id: str = "",
     }
 
 
+def _other_looks(book: dict[str, Any], steps: list[dict[str, Any]], run_id: str) -> None:
+    """Give each screenshot of this run's journeys the other ways its screen was kept
+    (dark mode, larger text, another language): `variants`, a name -> file map. A screen is
+    kept the first time a journey reaches its kind, so every later shot of that kind of
+    screen points at the same pictures."""
+    by_kind: dict[str, dict[str, str]] = {}
+    by_shot: dict[str, dict[str, str]] = {}
+    for step in steps:
+        kept = {name: look for name, look in (step.get("variants") or {}).items()
+                if isinstance(look, dict) and look.get("same") is not False}
+        files = {name: str(look.get("shot", "")) for name, look in kept.items()}
+        # a picture names the frame it is of; older ones go by their step's
+        frame = next((str(look["frame"]) for look in kept.values() if look.get("frame")),
+                     str(step.get("screen_kind") or ""))
+        if files and frame:
+            by_kind.setdefault(frame, files)
+    for step in steps:
+        looks = by_kind.get(str(step.get("screen_kind") or ""))
+        if looks and step.get("shot"):
+            by_shot[str(step["shot"])] = looks
+    for journey in book.get("journeys", []):
+        if journey.get("run_id") != run_id:
+            continue
+        for shot in journey.get("shots", []):
+            looks = by_shot.get(str(shot.get("file", "")))
+            if looks:
+                shot["variants"] = looks
+
+
 WALK = "walk:"            # how a walk made for modules is asked for in place of a run
 
 
@@ -112,13 +158,104 @@ def _followed(space: AppSpace, walk: str, run_id: str) -> AppSpace | None:
     """The walk whose own copy of the list is shown: the one asked for by name, else the
     one going on, unless a run of the real list was asked for. Only a walk that has a run."""
     if run_id.startswith(WALK):
-        name = run_id.removeprefix(WALK)
+        name = run_id.removeprefix(WALK).partition("/")[0]
         asked = space.walk(name) if name in {p.parent.name for p in walk_books(space)} else None
         return asked if asked is not None and asked.latest_run() is not None else None
     if not walk or (run_id and (space.runs / run_id).is_dir()):
         return None
     scratch = space.walk(walk)
     return scratch if scratch.latest_run() is not None else None
+
+
+def _walk_run(scratch: AppSpace, run_id: str) -> RunSpace | None:
+    """The run of a walk that was asked for ("walk:light/20261129T041328Z"), else the
+    walk's latest."""
+    run = run_id.removeprefix(WALK).partition("/")[2] if run_id.startswith(WALK) else ""
+    if _a_name(run) and (scratch.runs / run).is_dir():
+        return scratch.run(run)
+    return scratch.latest_run()
+
+
+def _a_name(run: str) -> bool:
+    """A run's folder name and nothing else: no path, and not "." or ".." (which are
+    names too, of the folder itself and the one above it)."""
+    return bool(run) and Path(run).name == run and run not in (".", "..")
+
+
+def _named(name: str, known: Mapping[str, str] | None) -> bool:
+    """Is this walk folder one of the walks there are today? ("language-fr" is "language")"""
+    return not known or name in known or name.split("-", maxsplit=1)[0] in known
+
+
+def _being_made(space: AppSpace, activity: dict[str, Any] | None) -> tuple[str, str] | None:
+    """The run that the running command is making now: (the walk it is a run of, "" for a
+    run of the whole list; when that step began). None when nothing runs, or when what
+    runs makes no run (research, the source count, the modules judging)."""
+    if not activity or activity.get("state") != RUNNING:
+        return None
+    step = next((s for s in activity.get("steps", []) if s.get("status") == NOW), None)
+    key = str((step or {}).get("key", ""))
+    if key == "explore":
+        return "", str(step.get("started_at", "")) if step else ""
+    if step is not None and key.startswith(WALK):
+        return space.walk(key.removeprefix(WALK)).root.name, str(step.get("started_at", ""))
+    return None
+
+
+def _history(space: AppSpace, walk: str, making: tuple[str, str] | None,
+             known: Mapping[str, str] | None = None) -> list[dict[str, Any]]:
+    """Every run there is to look at, newest first. A row's `walk` is "" for a run of the
+    whole list, else the walk made for modules it belongs to. `id` asks for it (`run=`).
+    `walk`: the walk that is followed now, listed even when it is not a known one.
+    `live`: it is the run being made now (`making`, see `_being_made`): the newest of
+    its walk, not finished, and begun since that step did. A run that a crashed command
+    left unfinished days ago is not live because something else runs today."""
+    rows = [_history_row(folder, "") for folder in _run_folders(space)]
+    newest = {"": rows[0]["run_id"] if rows else ""}
+    for book_file in walk_books(space):
+        name = book_file.parent.name
+        if not (_named(name, known) or name == walk):
+            continue
+        made = [_history_row(folder, name) for folder in _run_folders(AppSpace(book_file.parent))]
+        newest[name] = made[0]["run_id"] if made else ""
+        rows += made
+    for row in rows:
+        row["live"] = (making is not None and row["walk"] == making[0]
+                       and not row["finished_at"] and row["run_id"] == newest[row["walk"]]
+                       and str(row["started_at"]) >= making[1])
+    return sorted(rows, key=lambda r: (r["started_at"], r["run_id"]), reverse=True)
+
+
+def _run_folders(space: AppSpace) -> list[Path]:
+    if not space.runs.is_dir():
+        return []
+    return sorted((p for p in space.runs.iterdir() if p.is_dir()), reverse=True)
+
+
+def _history_row(folder: Path, walk: str) -> dict[str, Any]:
+    run = RunSpace(folder)
+    meta = _read_json(run.meta)
+    try:
+        moves, journeys, cost = _brief(str(run.steps), run.steps.stat().st_size)
+    except OSError:
+        moves, journeys, cost = int(meta.get("moves") or 0), 0, None
+    if cost is not None:                 # what was spent after the last move (second looks)
+        cost = round(cost + float((meta.get("extra") or {}).get("late_cost_usd") or 0), 2)
+    return {"id": f"{WALK}{walk}/{folder.name}" if walk else folder.name, "walk": walk,
+            "run_id": folder.name, "started_at": meta.get("started_at", ""),
+            "finished_at": meta.get("finished_at", ""), "stopped": meta.get("stopped", ""),
+            "moves": moves, "journeys": journeys, "cost_usd": cost, "live": False}
+
+
+@lru_cache(maxsize=512)
+def _brief(steps_path: str, size: int) -> tuple[int, int, float | None]:
+    """One run in three numbers: moves, journeys that ended, and what its model calls cost
+    (None when it did not record cost). `size` is part of the key: a run that grew is
+    counted afresh."""
+    steps = read_steps(RunSpace(Path(steps_path).parent))
+    ended = {s["journey_id"] for s in steps if s.get("action") in ENDED and s.get("journey_id")}
+    spent = _spent(steps)
+    return len(steps), len(ended), spent["cost_usd"] if spent else None
 
 
 def _walks(space: AppSpace, walk: str,
@@ -131,8 +268,7 @@ def _walks(space: AppSpace, walk: str,
     for book_file in walk_books(space):
         scratch = AppSpace(book_file.parent)
         name = book_file.parent.name
-        named = not known or name in known or name.split("-")[0] in known
-        if scratch.latest_run() is None or not (named or name == walk):
+        if scratch.latest_run() is None or not (_named(name, known) or name == walk):
             continue
         out.append({"walk": book_file.parent.name, "live": walk == book_file.parent.name,
                     "updated_at": str(_read_json(book_file).get("updated_at", ""))})
@@ -156,8 +292,10 @@ def _moves(run_space: RunSpace | None, steps: list[dict[str, Any]],
 
 
 def state_token(ws: Workspace, app: App, platform: Platform, run_id: str = "") -> str:
-    """Changes exactly when the picture would: built from the size and modification time of
-    the files behind it, without reading them."""
+    """Changes when the picture would: built from the size and modification time of the
+    files behind it, from whether the command that keeps the record is alive, and (for an
+    app with no record) from whether something is still guessed to be going on, which
+    ends by the clock and not by a file changing."""
     space = ws.app(app, platform)
     run_space = _pick_run(space, run_id)
     files = [space.book, space.events, space.source, ws.lessons, space.results,
@@ -170,13 +308,13 @@ def state_token(ws: Workspace, app: App, platform: Platform, run_id: str = "") -
         walk = guessed["walk"] if guessed else ""
     shown = _followed(space, walk, run_id)
     if shown is not None:
-        latest = shown.latest_run()
+        latest = _walk_run(shown, run_id)
         files += [shown.events, *([latest.meta, latest.steps] if latest is not None else [])]
     if run_space is not None:
         files += [run_space.meta, run_space.steps]
     runs = len(list(space.runs.iterdir())) if space.runs.is_dir() else 0
     parts = [f"{run_id}|{run_space.root.name if run_space else ''}|{runs}|"
-             f"{record is not None}|{walk}"]
+             f"{record is not None}|{walk}|{guessed_running(space)}"]
     for path in files:
         try:
             stat = path.stat()
@@ -221,7 +359,7 @@ def _estimate(book: dict[str, Any] | None) -> dict[str, Any] | None:
 
 
 def _pick_run(space: AppSpace, run_id: str) -> RunSpace | None:
-    if run_id and Path(run_id).name == run_id and (space.runs / run_id).is_dir():
+    if _a_name(run_id) and (space.runs / run_id).is_dir():
         return space.run(run_id)
     return space.latest_run()
 

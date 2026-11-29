@@ -15,10 +15,10 @@ from journey.cli import main
 from journey.config import Settings
 from journey.device.android import Adb, AndroidDevice
 from journey.device.conditions import DARK, LARGE_TEXT, Condition, applied, language
-from journey.errors import ConfigError, DeviceError
+from journey.errors import ConfigError, DeviceError, NotRestoredError
 from journey.explore import Recorder, read_probe, read_steps, read_tree
 from journey.llm import Request
-from journey.module import LIGHT, Module, Result, Tools, Walked
+from journey.module import LIGHT, Module, Result, Tools, Walked, cut_short, stuck
 from journey.screen import Observation, screen_from_dict, screen_to_dict
 from journey.workspace import AppSpace, RunSpace, Workspace
 
@@ -433,16 +433,21 @@ def test_a_walk_under_a_setting_sets_it_and_puts_it_back(tmp_path: Path) -> None
         "passes", "large-text", 2)                           # the fake model reports nothing
 
 
-def test_the_motion_walk_watches_each_new_kind_of_screen(tmp_path: Path) -> None:
+def test_the_second_pass_watches_each_new_kind_of_screen_for_motion(tmp_path: Path) -> None:
     ctx = workspace_with_a_walked_journey(tmp_path)
     (ctx.space.root / "stop").write_text("")                 # a stale stop request is cleared
     results = pipeline.build(ctx, modules.picks("motion"), llm=walker([]), device=phone())
     motion = of(results, "search", "motion")
     assert motion["verdict"] == "passes"
     assert "screens were watched" in motion["summary"]
-    run = ctx.space.walk("motion").latest_run()
+    run = ctx.space.captures.latest_run()                    # the pass along the saved route
     assert run is not None
-    assert "motion" in read_probe(run, read_steps(run)[0]["probe"])
+    watched = [s for s in read_steps(run) if s["probe"]]
+    assert watched
+    assert all(s["journey_id"] for s in watched)             # only screens of a journey
+    assert "motion" in read_probe(run, watched[0]["probe"])
+    assert json.loads(run.meta.read_text())["extra"]["captured"] == ["motion"]
+    assert not ctx.space.walk("motion").runs.exists()        # there is no walk of its own
 
 
 def test_one_build_makes_each_walk_once_and_shares_it(tmp_path: Path) -> None:
@@ -462,24 +467,43 @@ def test_one_build_makes_each_walk_once_and_shares_it(tmp_path: Path) -> None:
     assert len(device.inputs) == launches
 
 
-def test_a_walk_in_another_language_presses_only_what_the_plain_walk_pressed(
+def test_another_language_is_photographed_and_nothing_is_pressed_in_it(
         tmp_path: Path) -> None:
     ctx = workspace_with_a_walked_journey(tmp_path)
     device = phone()
+    pressed_in: list[str] = []
+    tap = device.tap
+
+    def watched(x: int, y: int) -> None:
+        pressed_in.append(device.language)
+        tap(x, y)
+
+    device.tap = watched                                     # type: ignore[method-assign]
     seen: list[Request] = []
     results = pipeline.build(ctx, modules.picks("localization:fr"), llm=walker(seen),
                              device=device)
     found = of(results, "search", "localization:fr")
     assert (found["verdict"], found["facts"]["language"]) == ("passes", "fr")
     languages = [change for change in device.setting_log if change[0] == "language"]
-    assert languages == [("language", WIKI, "fr"), ("language", WIKI, "")]
+    assert languages                                         # each new screen: set, and put back
+    assert languages[0::2] == [("language", WIKI, "fr")] * (len(languages) // 2)
+    assert languages[1::2] == [("language", WIKI, "")] * (len(languages) // 2)
+    assert pressed_in                                        # the walk did press things
+    assert set(pressed_in) == {""}                           # never while the app was in French
     told = [r for r in seen if "set to the language" in r.prompt]
     assert told
     assert all('"fr"' in r.prompt for r in told)
     assert device.language == ""                             # and the language was put back
+    assert not ctx.space.walk("language=fr").runs.exists()   # no walk in French at all
+    run = ctx.space.captures.latest_run()
+    assert run is not None
+    shown = [s["variants"]["language=fr"] for s in read_steps(run) if s.get("variants")]
+    assert shown
+    assert all((run.root / files["shot"]).exists() for files in shown)
 
 
-def test_an_app_with_no_ids_is_not_walked_in_another_language(tmp_path: Path) -> None:
+def test_an_app_with_no_ids_can_be_shown_in_another_language_too(tmp_path: Path) -> None:
+    """Nothing is pressed in the other language, so nothing has to be told apart there."""
     ctx = workspace_with_a_walked_journey(tmp_path)
     bare = FakePhone([
         FakeScreen("home", [el(0, "Search", focusable=True, package=WIKI)],
@@ -487,11 +511,141 @@ def test_an_app_with_no_ids_is_not_walked_in_another_language(tmp_path: Path) ->
         FakeScreen("search", [el(0, "Moon", focusable=True, package=WIKI)], foreground=WIKI),
     ], start="home", package=WIKI)
     results = pipeline.build(ctx, modules.picks("localization:fr"), llm=walker([]), device=bare)
-    found = of(results, "search", "localization:fr")
-    assert found["verdict"] == "not checked"
-    assert "cannot be kept safe" in found["summary"]
-    assert not [c for c in bare.setting_log if c[0] == "language"]   # never changed
-    assert not ctx.space.walk("language=fr").runs.exists()
+    assert of(results, "search", "localization:fr")["verdict"] == "passes"
+    assert ("language", WIKI, "fr") in bare.setting_log
+    assert bare.language == ""
+
+
+def test_what_is_captured_is_not_a_walk_of_its_own(tmp_path: Path) -> None:
+    ctx = workspace_with_a_walked_journey(tmp_path)
+    for kind in ("dark", "large-text", "language=fr", "motion"):
+        with pytest.raises(ConfigError, match="is not walked: the second pass captures it"):
+            pipeline.walk_for_modules(ctx, kind, ("search",), llm=walker([]), device=phone())
+    assert pipeline.capture_names("") == ()                  # nothing, unless asked
+    assert pipeline.capture_names("none") == ()
+    assert pipeline.capture_names("dark, language=ar") == ("dark", "language=ar")
+    for wrong in ("by-ear", "sideways", "language="):
+        with pytest.raises(ConfigError, match="cannot capture"):
+            pipeline.capture_names(wrong)
+
+
+def test_one_second_pass_serves_every_module_that_needs_another_way_of_seeing(
+        tmp_path: Path) -> None:
+    ctx = workspace_with_a_walked_journey(tmp_path)
+    device = phone()
+    seen: list[Request] = []
+    results = pipeline.build(ctx, modules.picks("keys,colours:dark,layout,motion"),
+                             llm=walker(seen), device=device)
+    assert device.inputs.count("close") == 2                 # the walk, and one second pass
+    assert len(list(ctx.space.walk("light").runs.iterdir())) == 1
+    assert len(list(ctx.space.captures.runs.iterdir())) == 1
+    for other in ("dark", "large-text", "motion"):
+        assert not ctx.space.walk(other).runs.exists()
+    light = ctx.space.walk("light").latest_run()
+    assert light is not None
+    assert not any(s.get("variants") or s["probe"] for s in read_steps(light))   # untouched
+    assert "captures" not in json.loads(light.meta.read_text())["extra"]
+    run = ctx.space.captures.latest_run()
+    assert run is not None
+    meta = json.loads(run.meta.read_text())
+    assert meta["extra"]["captured"] == ["dark", "large-text", "motion"]
+    assert meta["extra"]["captures"]["dark"]["taken"] >= 1
+    assert meta["extra"]["captures"]["dark"]["lost"] == 0
+    for pick, walk, source in (("keys", "light", light), ("colours:dark", "dark", run),
+                               ("layout", "large-text", run), ("motion", "motion", run)):
+        found = of(results, "search", pick)
+        assert found["verdict"] != "not checked", pick
+        assert (found["walk"], found["run"]) == (walk, source.root.name)
+    # and again with nothing new to walk: no phone
+    launches = len(device.inputs)
+    pipeline.build(ctx, modules.picks("colours:dark,layout"), llm=walker([]), device=device)
+    assert len(device.inputs) == launches
+
+
+def test_the_second_pass_follows_the_saved_walk_and_asks_no_moves(tmp_path: Path) -> None:
+    ctx = workspace_with_a_walked_journey(tmp_path)
+    device = phone()
+    pipeline.build(ctx, modules.picks("keys"), llm=walker([]), device=device)   # a light walk
+    first = ctx.space.walk("light").latest_run()
+    assert first is not None
+    seen: list[Request] = []
+    results = pipeline.build(ctx, modules.picks("colours:dark"), llm=walker(seen), device=device)
+    moves = [r for r in seen if "The journey you are walking" in r.prompt]
+    assert moves == []                                       # its moves are followed, not asked
+    assert ctx.space.walk("light").latest_run() == first     # the walk itself is not redone
+    again = ctx.space.captures.latest_run()
+    assert again is not None
+    assert json.loads(again.meta.read_text())["extra"]["replayed_moves"] >= 1
+    assert of(results, "search", "colours:dark")["run"] == again.root.name
+
+
+def test_a_screen_that_closes_when_a_setting_is_switched_is_left_to_the_agent(
+        tmp_path: Path) -> None:
+    """Switching a setting makes an app draw its screen again; a few screens do not come
+    back (an open menu closes). Code presses nothing to bring one back: it cannot tell a
+    menu the switch closed from a message that went away by itself, and a second press of
+    "Save" would undo it. The agent is told, looks, and here opens the screen again."""
+    ctx = workspace_with_a_walked_journey(tmp_path)
+    device = phone()
+    put_back = device.set_night_mode
+
+    def jumpy(value: str) -> None:
+        put_back(value)
+        if value == "no" and device.current == "search":
+            device._go("home")                               # the search screen closed
+
+    device.set_night_mode = jumpy                            # type: ignore[method-assign]
+    seen: list[Request] = []
+    model = walker(seen)
+    usual = model._answer
+
+    def answer(request: Request) -> dict[str, Any] | Exception:
+        reply = usual(request)
+        if "photographed in other settings" in request.prompt and isinstance(reply, dict):
+            reply = {**reply, "screen": "Home", "journey_state": "working",
+                     "action": {**reply["action"], "type": "tap", "element": 0}}
+        return reply
+
+    model._answer = answer
+    results = pipeline.build(ctx, modules.picks("colours:dark"), llm=model, device=device)
+    run = ctx.space.captures.latest_run()
+    assert run is not None
+    captures = json.loads(run.meta.read_text())["extra"]["captures"]
+    assert captures["closed"] == 1
+    told = [r for r in seen if "photographed in other settings" in r.prompt]
+    assert len(told) == 1                                    # the agent was told, once
+    assert device.inputs.count("tap 540,350") == 3           # the walk; the pass; the agent
+    for space in (ctx.space.walk("light"), ctx.space.captures):
+        book = json.loads(space.book.read_text())
+        assert [j["status"] for j in book["journeys"]] == ["completed"]
+    assert of(results, "search", "colours:dark")["verdict"] == "passes"
+
+
+def test_a_phone_that_cannot_be_put_back_ends_the_walk(tmp_path: Path) -> None:
+    """A setting switched for a picture that cannot be switched back leaves the phone in
+    another language, text size or theme. Nothing more is pressed on it: the pass ends,
+    and says what to set by hand."""
+    ctx = workspace_with_a_walked_journey(tmp_path)
+    device = phone()
+    pipeline.build(ctx, modules.picks("keys"), llm=walker([]), device=device)   # a light walk
+    switch = device.set_night_mode
+
+    def stuck(value: str) -> None:
+        if value == "no" and device.night == "yes":
+            raise DeviceError("no answer in 30 s")           # dark mode will not go off
+        switch(value)
+
+    device.set_night_mode = stuck                            # type: ignore[method-assign]
+    before = len(device.inputs)
+    with pytest.raises(NotRestoredError, match="set by hand"):   # the command says so too
+        pipeline.build(ctx, modules.picks("colours:dark"), llm=walker([]), device=device)
+    run = ctx.space.captures.latest_run()
+    assert run is not None
+    stopped = json.loads(run.meta.read_text())["stopped"]
+    assert stopped.startswith("failed: the phone could not be put back")
+    assert "dark mode back to no" in stopped
+    pressed = [i for i in device.inputs[before:] if i.startswith(("tap", "type", "swipe"))]
+    assert pressed == []                                     # the first capture ended it
 
 
 def test_an_unknown_walk_module_or_journey_is_refused(tmp_path: Path) -> None:
@@ -677,13 +831,13 @@ def test_a_stop_asked_during_one_walk_also_stops_the_walks_after_it(tmp_path: Pa
     ctx = workspace_with_a_walked_journey(tmp_path)
     (ctx.space.root / "stop").write_text("stop")
     device = phone()
-    left = pipeline.walk_for_modules(ctx, "dark", ("search",), llm=walker([]), device=device,
-                                     first=False)
+    left = pipeline.walk_for_modules(ctx, "by-ear", ("search",), llm=walker([]),
+                                     device=device, first=False)
     assert left == {"search": pipeline.STOPPED}
     assert device.inputs == []                           # the phone was not touched
     assert ctx.stop_requested()                          # and the request still stands
     # the first walk of a command starts clean: an old request is not about it
-    assert pipeline.walk_for_modules(ctx, "dark", ("search",), llm=walker([]),
+    assert pipeline.walk_for_modules(ctx, "by-ear", ("search",), llm=walker([]),
                                      device=phone()) == {}
     assert not ctx.stop_requested()
 
@@ -717,8 +871,8 @@ def test_a_build_writes_down_its_plan_and_how_far_it_got(tmp_path: Path) -> None
     assert (record["command"], record["title"], record["state"]) == ("build", "Modules run",
                                                                      "done")
     assert [(s["key"], s["label"], s["status"]) for s in record["steps"]] == [
-        ("walk:light", "Light walk", "done"), ("walk:dark", "Dark walk", "done"),
-        ("judge", "Modules", "done")]
+        ("walk:light", "Light walk", "done"),
+        ("walk:capture", "Second pass (pictures)", "done"), ("judge", "Modules", "done")]
     judge = record["steps"][-1]
     assert (judge["done"], judge["total"]) == (1, 1)         # the one walked journey
     assert record["ended_at"] >= record["started_at"]
@@ -739,15 +893,11 @@ def test_every_walk_sets_the_phones_theme_and_puts_it_back(tmp_path: Path) -> No
     device.night = "yes"                                     # how the phone happens to be
     pipeline.build(ctx, modules.picks("colours:dark"), llm=walker([]), device=device)
     nights = [value for kind, _, value in device.setting_log if kind == "night"]
-    assert nights == ["no", "yes",                           # the light walk, and back
-                      "yes", "yes"]                          # the dark walk, and back
+    assert nights[0] == "no"                                 # the walk is a light walk
+    assert nights[1:-1] == ["yes", "no"] * ((len(nights) - 2) // 2)   # each screen: dark, back
+    assert "yes" in nights[1:-1]
+    assert nights[-1] == "yes"                               # and the phone as it was
     assert device.night == "yes"
-    for kind, wanted in (("light", "light"), ("dark", "dark")):
-        run = ctx.space.walk(kind).latest_run()
-        assert run is not None
-        # the fake screenshot cannot be measured, so nothing is recorded as seen
-        assert json.loads(run.meta.read_text())["extra"].get("theme", {}).get("wanted",
-                                                                              wanted) == wanted
 
 
 def test_colours_are_not_judged_on_a_walk_the_app_made_in_the_wrong_theme(
@@ -771,3 +921,56 @@ def test_colours_are_not_judged_on_a_walk_the_app_made_in_the_wrong_theme(
     kept = builder.material(space, LIGHT, BOOK["journeys"][0])
     assert kept is not None
     assert kept.walked.wrong_theme == ""
+
+
+def test_a_way_of_seeing_that_could_not_be_shown_is_not_judged_on_the_light_screens(
+        tmp_path: Path) -> None:
+    """A phone that cannot set one app's language takes no picture in French. The light
+    screens are never put in their place: nothing was seen in French, so it is not checked."""
+    ctx = workspace_with_a_walked_journey(tmp_path)
+    device = phone()
+    device.language = None                                   # this phone cannot say or set it
+    results = pipeline.build(ctx, modules.picks("localization:fr"), llm=walker([]),
+                             device=device)
+    run = ctx.space.captures.latest_run()
+    assert run is not None
+    meta = json.loads(run.meta.read_text())["extra"]
+    assert meta["captures"]["language=fr"]["taken"] == 0
+    assert meta["captures"]["language=fr"]["failed"] >= 1
+    found = builder.material(ctx.space, "language=fr", {"id": "search"})
+    assert found is not None
+    assert not found.usable                                  # no screen in French: none at all
+    assert all(step.screen is None and step.picture is None for step in found.walked.steps)
+    assert of(results, "search", "localization:fr")["verdict"] == "not checked"
+
+
+def test_pictures_kept_along_the_light_route_say_nothing_about_how_a_walk_would_end() -> None:
+    """Nothing is walked in dark mode: a second pass that ended early ended in light mode.
+    That is not a finding against dark mode."""
+    light = Walked("search", "Search", ended="completed")
+    dark = Walked("search", "Search", ended="blocked", outcome="the drawer closed",
+                  walk="dark", reference=light, captured=True)
+    assert stuck(dark, "dark_stuck") is None
+    assert "the pass that photographed the screens ended early" in cut_short(dark)
+    by_ear = Walked("search", "Search", ended="blocked", walk="by-ear", reference=light)
+    assert stuck(by_ear, "blind_stuck") is not None          # a walk of its own still counts
+
+
+def test_a_walk_stopped_halfway_does_not_hide_the_finished_one_before_it(
+        tmp_path: Path) -> None:
+    ctx = workspace_with_a_walked_journey(tmp_path)
+    device = phone()
+    pipeline.build(ctx, modules.picks("keys"), llm=walker([]), device=device)
+    whole = ctx.space.walk("light").latest_run()
+    assert whole is not None
+    half = ctx.space.walk("light").run("99991231T000000Z")   # a newer walk, stopped mid-way
+    (half.root / "shots").mkdir(parents=True)
+    first = read_steps(whole)[0]
+    for name in (first["shot"], first["tree"]):
+        (half.root / name).write_bytes((whole.root / name).read_bytes())
+    half.steps.write_text(json.dumps(first) + "\n")
+    builder.save_walk(half, {"journeys": [{"id": "search", "status": "partial",
+                                           "stopped_by": "interrupted"}]})
+    found = builder.material(ctx.space, LIGHT, {"id": "search"})
+    assert found is not None
+    assert (found.run, found.walked.ended) == (whole.root.name, "completed")

@@ -156,6 +156,29 @@ def test_journeys_found_in_the_app_are_added_live_and_then_walked(tmp_path: Path
     assert any(e["kind"] == "added" and e["actor"] == "explorer" for e in events)
 
 
+def test_looking_around_has_a_budget_that_only_a_walked_journey_fills_up(tmp_path: Path) -> None:
+    """An agent that keeps finding journeys nobody can walk signed out (each needs an
+    account) must not look around for ever: those do not start the count again."""
+    clock, device = FakeClock(), phone()
+    free = 0
+
+    def answer(request: Request) -> dict[str, Any]:
+        nonlocal free
+        if "Free exploration" in request.prompt:
+            free += 1
+            found = {**add_op(f"Members only {free}"), "needs_account": True}
+            return turn(tap(3), ops=[found])                 # one more, every single move
+        return turn(state="completed")
+
+    llm = FakeLLM(answer, clock, seconds=1)                  # never quiet: always something new
+    explorer, book, _ = setup(tmp_path, llm, clock, device, ["Search and read"],
+                              max_free_moves=6)
+    result = explorer.run()
+    assert free == 6                                         # the budget, once
+    assert result.stopped == "looked around for 6 moves and found nothing new to walk"
+    assert sum(1 for j in book.journeys if j.status is Status.OUT_OF_SCOPE) == 6
+
+
 def test_it_looks_around_for_two_quiet_minutes_after_the_list_is_walked(tmp_path: Path) -> None:
     clock, device = FakeClock(), phone()
     free_moves = []
@@ -617,6 +640,22 @@ def test_typing_does_not_tap_what_was_drawn_over_the_field() -> None:
         Action(ActionType.TYPE, element=1, text="moon"), clear.observe())
     assert done.done
     assert clear.typed == ["moon"]
+
+
+def test_text_goes_only_into_the_field_that_was_tapped() -> None:
+    """The tap that focuses a field may open something else: a sign-in sheet whose own
+    field takes the focus. The screen is read again before a single letter is typed."""
+    box = el(0, "", cls="android.widget.EditText", clickable=False, editable=True,
+             resource_id=f"{PACKAGE}:id/comment_box", bounds=(0, 600, 1080, 1000))
+    plain = FakeScreen("article", [BG, box], taps={"": "sheet"})
+    secret = el(0, "", cls="android.widget.EditText", clickable=False, editable=True,
+                focused=True, resource_id=f"{PACKAGE}:id/login_username",
+                bounds=(0, 600, 1080, 1000))
+    device = FakePhone([plain, FakeScreen("sheet", [BG, secret])], "article")
+    outcome = Executor(device, Guard(PACKAGE), sleep=lambda s: None).run(
+        Action(ActionType.TYPE, element=1, text="moon"), device.observe())
+    assert not outcome.done
+    assert device.typed == []
 
 
 def test_a_swipe_is_judged_on_the_screen_as_it_is_when_the_finger_moves() -> None:

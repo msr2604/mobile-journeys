@@ -1,7 +1,7 @@
 """Does a screen move by itself, or show messages that vanish?
 
 Two things that shut people out, both about time (WCAG 2.2: 2.2.2 Pause, Stop, Hide;
-2.2.1 Timing Adjustable; 4.1.3 Status Messages):
+2.2.1 Timing Adjustable):
 
 - Content that keeps moving by itself (a carousel that advances, a ticker, an animation)
   for more than five seconds, with no way to pause it. It pulls attention away, and for a
@@ -10,22 +10,40 @@ Two things that shut people out, both about time (WCAG 2.2: 2.2.2 Pause, Stop, H
   reads slowly, uses a screen reader or a switch may not reach it before it is gone.
 
 `watch` looks at a screen again and again for a few seconds without touching it, and
-reports what changed with nobody doing anything. It is code, with no model: it is given a
-way to look (a function that returns the screen's elements) and a clock, so it works with
-any phone, or with recorded screens in a test.
+reports what changed with nobody doing anything. How long something moved is read off
+the clock, from its first change to its last, so it does not depend on how long a look
+takes. A screen whose changes keep coming is watched longer, until that can be said: a
+carousel that turns every three seconds shows two changes in eight seconds, which could
+as well be a page that updated twice.
+
+It is code, with no model: it is given a way to look (a function that returns the screen's
+elements) and a clock, so it works with any phone, or with recorded screens in a test.
 """
 
 import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
+from itertools import pairwise
 from typing import Any
 
 from journey.screen import Element, Observation
 
 WATCH_SECONDS = 8.0
+MAX_WATCH = 20.0             # a screen whose changes keep coming is watched this long at most
 INTERVAL = 0.5
 MOVING_LIMIT = 5.0           # seconds: moving for longer than this needs a way to pause
-PAUSE_WORDS = ("pause", "stop", "play", "mute", "skip", "close", "dismiss")
+GAP = 5.0                    # changes further apart than this are separate updates
+MIN_CHANGES = 3              # fewer changes than this are updates, not something moving
+# A control that stops what moves says so: its whole name is one of these, or it begins
+# "Pause ..." or "Stop ...", or it closes one named thing ("Close ad", "Skip intro") that
+# is not a part of the app's own frame. "Close search", "Playlists" and "Skip to content"
+# stop nothing.
+PAUSE_NAMES = ("pause", "stop", "play", "mute", "skip", "close", "dismiss", "play/pause",
+               "pause/play")
+PAUSE_STARTS = ("pause ", "stop ")
+CLOSES = ("close", "dismiss", "skip")
+NOT_CONTENT = ("search", "menu", "drawer", "navigation", "tab", "tabs", "keyboard",
+               "dialog", "settings")
 PASSING = ("loading", "please wait", "refreshing", "updating", "syncing", "searching",
            "connecting")
 MAX_MESSAGES = 5
@@ -45,9 +63,10 @@ class Finding:
 class Motion:
     watched: float                       # seconds the screen was watched
     changes: int                         # looks at which it differed from the look before
-    moving_for: float                    # from the first change to the last, in seconds
+    moving_for: float                    # the longest stretch of changes that kept
+    #                                      coming, from its first to its last, in seconds
     still_moving: bool                   # it changed in the last second of the watch
-    can_pause: bool                      # a control named pause, stop, close... is there
+    can_pause: bool                      # a control named pause, stop or close is there
     came_and_went: list[tuple[str, float]] = field(default_factory=list)   # (words, seconds)
 
     @property
@@ -75,26 +94,22 @@ class Motion:
 
 def watch(look: Callable[[], Observation], sleep: Callable[[float], None] = time.sleep,
           now: Callable[[], float] = time.monotonic, seconds: float = WATCH_SECONDS,
-          interval: float = INTERVAL) -> Motion:
-    """Watch a screen for `seconds` without touching it. `look` returns the screen as it
-    is now (its elements are enough; no picture is needed)."""
+          interval: float = INTERVAL, longest: float = MAX_WATCH) -> Motion:
+    """Watch a screen for `seconds` without touching it, and for up to `longest` while its
+    changes keep coming and it cannot yet be said whether it is moving. `look` returns the
+    screen as it is now (its elements are enough; no picture is needed)."""
     start = now()
     before = look()
-    last_change = -1.0
-    changes = 0
-    streak = longest = 0.0                       # seconds of change with no still look between
+    changed: list[float] = []                    # when each change was seen, by the clock
     born = dict.fromkeys(_words(before), 0.0)    # when each piece of text was first seen
     gone: list[tuple[str, float]] = []
-    tries = max(1, round(seconds / interval))    # a bound that needs no clock
-    for _ in range(tries):
+    limit = max(seconds, longest)
+    for _ in range(max(1, round(limit / interval))):     # a bound that needs no clock
         sleep(interval)
         obs = look()
         at = now() - start
         if _layout(obs) != _layout(before):
-            changes += 1
-            streak += interval
-            longest = max(longest, streak)
-            last_change = at
+            changed.append(at)
             old, new = _words(before), _words(obs)
             for words in new - old:
                 born.setdefault(words, at)
@@ -102,17 +117,40 @@ def watch(look: Callable[[], Observation], sleep: Callable[[float], None] = time
                 lived = at - born.pop(words, 0.0)
                 if not _replaced(words, before, obs) and not _passing(words):
                     gone.append((words, lived))
-        else:
-            streak = 0.0                         # it stood still: the motion had an end
         before = obs
-        if at >= seconds:
+        if at >= limit or (at >= seconds and not _undecided(changed, at)):
             break
     watched = now() - start
-    # moving means changing look after look: two separate changes six seconds apart are
-    # a screen that updated twice, not one that moved for six seconds
-    return Motion(watched=watched, changes=changes, moving_for=longest if changes > 1 else 0.0,
-                  still_moving=changes > 0 and watched - last_change <= 2 * interval,
+    moving = max(_runs(changed), key=_span, default=[])
+    return Motion(watched=watched, changes=len(changed), moving_for=_span(moving),
+                  still_moving=bool(changed) and watched - changed[-1] <= max(
+                      [2 * interval, *(b - a for a, b in pairwise(moving))]),
                   can_pause=_can_pause(before), came_and_went=gone)
+
+
+def _runs(changed: list[float]) -> list[list[float]]:
+    """The changes, split where more than `GAP` seconds passed with none: each part is one
+    stretch of something moving, or one update."""
+    runs: list[list[float]] = []
+    for at in changed:
+        if runs and at - runs[-1][-1] <= GAP:
+            runs[-1].append(at)
+        else:
+            runs.append([at])
+    return runs
+
+
+def _span(run: list[float]) -> float:
+    """How long a stretch of changes lasted. Moving means changing again and again: two
+    changes are a screen that updated twice, however far apart."""
+    return run[-1] - run[0] if len(run) >= MIN_CHANGES else 0.0
+
+
+def _undecided(changed: list[float], at: float) -> bool:
+    """Changes are still coming, and it cannot be said yet that the screen has been moving
+    for longer than the limit: worth watching on."""
+    runs = _runs(changed)
+    return bool(runs) and at - runs[-1][-1] <= GAP and _span(runs[-1]) <= MOVING_LIMIT
 
 
 def _layout(obs: Observation) -> tuple[object, ...]:
@@ -150,5 +188,7 @@ def _can_pause(obs: Observation) -> bool:
 
 
 def _names_pause(e: Element) -> bool:
-    label = e.label.lower()
-    return any(word in label.split() or label.startswith(word) for word in PAUSE_WORDS)
+    name = " ".join(e.label.lower().strip(" .!").split())
+    words = name.split()
+    closes_one_thing = len(words) == 2 and words[0] in CLOSES and words[1] not in NOT_CONTENT
+    return name in PAUSE_NAMES or name.startswith(PAUSE_STARTS) or closes_one_thing

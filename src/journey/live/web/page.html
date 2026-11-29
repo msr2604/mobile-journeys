@@ -13,39 +13,32 @@
   <h1>journey</h1>
   <select id="app" aria-label="App"></select>
   <select id="platform" aria-label="Platform"><option>android</option><option>ios</option></select>
-  <select id="run" aria-label="Run"></select>
-  <div class="phase"><span class="dot" id="dot"></span><span id="phase">loading…</span></div>
-  <span id="fresh"></span>
+  <nav class="tabs" id="tabs" aria-label="Views"></nav>
+  <div class="fresh"><span class="dot" id="dot"></span><span id="fresh"></span></div>
   <span id="announce" class="sr" role="status"></span>
 </header>
 <main>
   <p class="problem" id="problem" role="alert" hidden></p>
   <section class="now" id="now" aria-label="What is running now" hidden></section>
-  <section class="top">
+  <section class="phone" id="phone" aria-label="On the phone now" hidden></section>
+  <section class="run" id="overview" aria-label="The run" tabindex="-1">
+    <p class="runhead" id="runhead"></p>
     <div class="hero" id="headline" aria-live="polite"></div>
-    <dl class="metrics" id="metrics"></dl>
-  </section>
-  <section class="list" aria-label="User journeys">
-    <div class="tools">
-      <div class="filters" id="filters" role="group" aria-label="Show"></div>
-      <input id="search" type="search" placeholder="Find a journey" aria-label="Find a journey">
-    </div>
-    <p class="viewing" id="viewing" hidden></p>
-    <p class="note" id="note"></p>
+    <div class="tiles" id="tiles"></div>
+    <div class="numbers" id="numbers"></div>
+    <input id="search" type="search" placeholder="Find a journey" aria-label="Find a journey">
     <div id="journeys"></div>
+    <details class="log" id="log" data-key="log">
+      <summary>Log</summary>
+      <div class="logviews" id="logviews" role="group" aria-label="Show in the log">
+        <button type="button" data-log="moves" aria-pressed="true">Moves</button>
+        <button type="button" data-log="changes" aria-pressed="false">Changes</button>
+        <button type="button" data-log="events" aria-pressed="false">Every event</button>
+      </div>
+      <div id="events"></div>
+    </details>
   </section>
-  <section class="page" id="page" hidden></section>
-  <aside class="feed" id="feedpanel" aria-label="Log">
-    <h2>Log
-      <button id="hidefeed" type="button" aria-expanded="true">hide</button>
-    </h2>
-    <div class="logviews" id="logviews" role="group" aria-label="Show in the log">
-      <button type="button" data-log="changes" aria-pressed="true">Changes</button>
-      <button type="button" data-log="moves" aria-pressed="false">Moves</button>
-      <button type="button" data-log="events" aria-pressed="false">Every event</button>
-    </div>
-    <div id="events"></div>
-  </aside>
+  <section class="page" id="page" tabindex="-1" hidden></section>
 </main>
 <footer class="credit"><a href="https://github.com/msr2604/mobile-journeys">mobile-journeys</a> · created by Mayuresh Raut · Apache-2.0</footer>
 <div class="overlay" id="viewer" role="dialog" aria-modal="true" aria-label="Screenshot viewer">
@@ -55,6 +48,7 @@
     <img alt="">
     <button class="nav" type="button" id="next" aria-label="Next screenshot">›</button>
   </div>
+  <div class="looks" id="looks" role="group" aria-label="Show this screen"></div>
   <div class="text"><b id="vtitle"></b><small id="vsub"></small></div>
 </div>
 <div class="overlay" id="coverage" role="dialog" aria-modal="true" aria-label="Coverage detail">

@@ -34,15 +34,6 @@ export const SECTIONS = [
 
 const WALKED = ["completed", "unverified", "partial", "blocked", "not_found"];
 
-export const FILTERS = [
-  {key: "all",       label: "All",                 keep: () => true},
-  {key: "walked",    label: "Walked",              keep: j => WALKED.includes(j.status)},
-  {key: "todo",      label: "To walk",             keep: j => j.status === "proposed"},
-  {key: "found",     label: "Found in the app",    keep: j => j.origin === "explorer"},
-  {key: "corrected", label: "Changed by the walk", keep: j => !!j.corrected},
-  {key: "locked",    label: "Needs sign-in",       keep: j => j.status === "out_of_scope"},
-];
-
 export function journeysOf(state) {
   return state && state.book ? state.book.journeys.filter(j => j.status !== "removed") : [];
 }
@@ -84,9 +75,44 @@ export function walkAbout(state, walk) {
   return about[name] || (/^language[-=]/.test(name) ? about.language : "") || "";
 }
 
-// The list is narrowed when a filter or a search is on: what it finds is then always shown.
+// The list is narrowed while a search is on: what it finds is then always shown.
 export function narrowed(ui) {
-  return ui.filter !== "all" || !!(ui.query || "").trim();
+  return !!(ui.query || "").trim();
+}
+
+// What a run is called: a run of the whole list, or the walk made for modules it is of.
+export function walkLabel(walk) {
+  const name = String(walk || "");
+  if (!name) return "Full run";
+  if (name === "capture") return "Second pass";
+  const words = name.replace(/^language[-=]/, "language ").replace(/-/g, " ");
+  return words[0].toUpperCase() + words.slice(1) + " walk";
+}
+
+// The row of the history that is on the page, or null.
+export function shownRun(state) {
+  return ((state && state.history) || []).find(r => r.id === state.showing) || null;
+}
+
+// How a run stands: being made now, finished, or left unfinished.
+export function runState(row) {
+  if (row.live) return {icon: "▶", label: "running", tone: "info"};
+  return row.finished_at ? {icon: "✓", label: "finished", tone: "ok"}
+                         : {icon: "■", label: "did not finish", tone: "idle"};
+}
+
+// How long a run took, in ms; 0 when it cannot be said.
+export function runLength(row, now) {
+  const start = new Date(row.started_at).getTime();
+  const end = row.finished_at ? new Date(row.finished_at).getTime() : row.live ? now : NaN;
+  return isNaN(start) || isNaN(end) ? 0 : Math.max(0, end - start);
+}
+
+// What is on the phone now: the journey being walked and its latest screenshot's place
+// in that journey's strip (-1: none yet). Null when no journey is being walked.
+export function onPhone(state) {
+  const journey = journeysOf(state).find(j => j.status === "walking");
+  return journey ? {journey, index: (journey.shots || []).length - 1} : null;
 }
 
 export function counts(journeys) {
@@ -102,11 +128,9 @@ export function counts(journeys) {
   };
 }
 
-export function visible(journeys, filterKey, query) {
-  const filter = FILTERS.find(f => f.key === filterKey) || FILTERS[0];
+export function visible(journeys, query) {
   const words = (query || "").toLowerCase().split(/\s+/).filter(Boolean);
-  return journeys.filter(j => filter.keep(j)
-    && words.every(w => `${j.name} ${j.goal}`.toLowerCase().includes(w)));
+  return journeys.filter(j => words.every(w => `${j.name} ${j.goal}`.toLowerCase().includes(w)));
 }
 
 // Sections that have journeys, each sorted most important first. When an earlier run is
@@ -119,10 +143,11 @@ export function grouped(journeys) {
   })).filter(section => section.items.length);
 }
 
-// The one line a closed journey shows: what happened if it was walked, else what it is for.
+// What happened to a journey, in a sentence: the second look's words if there are any,
+// else the walk's own, with what stopped it in front.
 export function summaryLine(journey) {
   const stopped = journey.stopped_by ? (STOPPED[journey.stopped_by] || journey.stopped_by) : "";
-  const text = journey.check || journey.outcome || journey.goal || "";
+  const text = journey.check || journey.outcome || "";
   return stopped && text ? `${stopped}: ${text}` : stopped || text;
 }
 
@@ -140,24 +165,36 @@ export function evidence(journey, firstParty) {
   return {cited: cited.length, found: found.length, weak: !!why, why};
 }
 
-// Where a run's time went and, while it is going, roughly how much is left.
+// Where a run's time went and, while it is going, roughly how much is left. A run that
+// never finished and is not being made now has no length to give: `elapsedMs` is 0 and
+// `going` false (a run that crashed days ago has not been "running for 92 hours").
 export function timing(state, now) {
   const run = state.run;
   if (!run || !run.started_at) return null;
   const start = new Date(run.started_at).getTime();
   const finished = !!run.finished_at;
-  const elapsedMs = (finished ? new Date(run.finished_at).getTime() : now) - start;
+  const row = shownRun(state);
+  // with no list of runs to go by (an older saved report), a run in a running state counts
+  const going = !finished && (row ? !!row.live : isRunning(state));
+  const elapsedMs = finished ? new Date(run.finished_at).getTime() - start : going ? now - start : 0;
   const perMoveMs = run.timing ? run.timing.total_s * 1000 : run.moves ? elapsedMs / run.moves : 0;
   const todo = journeysOf(state).filter(j => j.status === "proposed" && !j.needs_account).length;
   const leftMs = isRunning(state) && run.journeys_ended && perMoveMs && todo
     ? todo * (run.moves / run.journeys_ended) * perMoveMs : 0;
-  return {elapsedMs, perMoveMs, leftMs, todo, finished, split: run.timing || null};
+  return {elapsedMs, perMoveMs, leftMs, todo, finished, going, split: run.timing || null};
 }
 
-export function shotUrl(state, journey, shot, small, embedded) {
+// The ways a screenshot's screen was kept besides its own: ["dark", "large-text"].
+export function looksOf(shot) {
+  return Object.keys((shot && shot.variants) || {});
+}
+
+// `look`: one of the other ways the screen was kept ("dark"); "" for the walk's own.
+export function shotUrl(state, journey, shot, small, embedded, look) {
   const run = encodeURIComponent(journey.run_id);
-  if (embedded) return `../${run}/${small && shot.thumb ? shot.thumb : shot.file}`;
-  const number = (shot.file.match(/(\d+)\.png$/) || [])[1];
+  const other = look && shot.variants ? shot.variants[look] : "";
+  if (embedded) return `../${run}/${other || (small && shot.thumb ? shot.thumb : shot.file)}`;
+  const number = ((other || shot.file).match(/(\d+(?:\.[a-z][\w-]*)?)\.png$/) || [])[1];
   const kind = small ? "thumbs" : "files";
   const walk = state.following ? `walks/${encodeURIComponent(state.following)}/` : "";
   return `/${kind}/${state.app.id}/${state.app.platform}/${walk}runs/${run}/shots/${number}${small ? ".jpg" : ".png"}`;

@@ -41,5 +41,5 @@ The full list is in [Safety](../../../docs/SAFETY.md).
 
 ## Inside
 
-`guard.py` the checks · `rules.py` the words it goes by · `known.py` the stricter guard
-for a walk in a language it cannot read
+`guard.py` the checks · `rules.py` the words it goes by · `identity.py` what a control
+is, said without its words (for a walk that follows another)

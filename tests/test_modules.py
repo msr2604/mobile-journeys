@@ -1,6 +1,10 @@
 """The module contract, the list of modules, the localization module, and the guard a walk
 in another language is held to."""
 
+import io
+import json
+from dataclasses import replace
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -8,6 +12,8 @@ import pytest
 from fakes import PNG, FakeLLM, el
 from journey import builder, modules
 from journey.errors import ConfigError
+from journey.explore import Recorder, missing_from
+from journey.layout.module import pushed_off, same_size
 from journey.llm import Request
 from journey.localization import leftovers, maybe_keys, right_to_left, same_as
 from journey.localization import review as review_language
@@ -34,9 +40,17 @@ from journey.module import (
     unfinished,
     verdict_of,
 )
-from journey.safety import Guard
-from journey.safety.known import KnownPresses, identity, known_controls, receiver
-from journey.screen import Element, Observation, kind_of
+from journey.safety.identity import identity, receiver
+from journey.screen import (
+    Element,
+    Observation,
+    frame_of,
+    kind_of,
+    own_ids,
+    same_frame,
+    text_grew,
+)
+from journey.workspace import RunSpace
 
 APP = "com.example"
 
@@ -199,6 +213,10 @@ def test_a_placeholder_is_certain_and_a_key_is_only_a_place_to_look() -> None:
                                 ("placeholder", "{count} articles"),
                                 ("placeholder", "@string/app_name")]
     assert leftovers(["100% sûr", "50 % de réduction", "user@example.org"]) == []
+    # content that only looks like one: a percent-encoded address, a slip, a formula
+    assert leftovers(["https://x.org/wiki/%d0%a0%d1%83", "100%sure", "the set {x} is open"]) == []
+    assert leftovers(["Hello {name}", "%d items"]) == [("placeholder", "Hello {name}"),
+                                                        ("placeholder", "%d items")]
     # a web address and a user name are shaped like a key: only someone looking can tell
     assert maybe_keys(texts) == ["settings_title", "home.header.title", "en.wikipedia.org",
                                  "john_doe"]
@@ -292,57 +310,21 @@ def french_home() -> Observation:
            resource_id=f"{APP}:id/search_field", bounds=(40, 1200, 1040, 1340)))
 
 
-def test_in_another_language_only_controls_the_plain_walk_pressed_are_pressed() -> None:
+def test_a_control_is_named_by_its_own_id_and_never_by_one_every_app_shares() -> None:
     obs = french_home()
-    guard = KnownPresses(APP, tapped=frozenset({f"{APP}:id/search", f"{APP}:id/field"}),
-                         typed=frozenset({f"{APP}:id/search_field"}))
-    ordinary = Guard(APP)
 
-    def tap(g: Guard, index: int) -> bool:
-        return g.check_tap(obs, *obs.elements[index].center).ok
+    def at(index: int) -> str:
+        return identity(obs, *obs.elements[index].center)
 
-    assert tap(guard, 0)                                     # the light walk pressed it
-    assert tap(ordinary, 1)                                  # the ordinary guard cannot read it
-    assert not tap(guard, 1)                                 # so the strict one refuses it
-    assert not tap(guard, 2)                                 # no id: cannot be matched
-    assert not tap(guard, 3)                                 # every dialog's yes shares this id
-    refused = guard.check_tap(obs, *obs.elements[1].center)
-    assert "only controls that the light walk already pressed" in refused.reason
-    assert guard.check_type(obs.elements[5], "moon", False).ok
-    assert tap(guard, 5)                                     # typing starts with a tap on it
-    # a field the light walk only tapped is not typed into; a control it only tapped is
-    # not long-pressed
-    assert tap(guard, 4)
-    assert not guard.check_type(obs.elements[4], "moon", False).ok
-    assert not guard.check_long_press(obs, *obs.elements[0].center).ok
-    held = KnownPresses(APP, frozenset(), held=frozenset({f"{APP}:id/search"}))
-    assert held.check_long_press(obs, *obs.elements[0].center).ok
-    assert not held.check_tap(obs, *obs.elements[0].center).ok
-    assert not KnownPresses(APP, frozenset()).check_tap(obs, *obs.elements[0].center).ok
-
-
-def test_the_strict_guard_still_refuses_everything_the_ordinary_guard_does() -> None:
-    obs = screen(el(0, "Sign in", resource_id=f"{APP}:id/login"),
-                 el(1, "Search", resource_id=f"{APP}:id/search", package="com.other"))
-    guard = KnownPresses(APP, frozenset({f"{APP}:id/login", f"{APP}:id/search"}))
-    assert "never pressed" in guard.check_tap(obs, *obs.elements[0].center).reason
-    assert "not the app under test" in guard.check_tap(obs, *obs.elements[1].center).reason
-    # a short swipe is a tap, and is held to the same rule
-    x, y = french_home().elements[1].center
-    assert not guard.check_swipe(french_home(), x, y, x + 5, y + 5).ok
-
-
-def test_the_known_controls_are_the_ones_the_plain_walk_pressed() -> None:
+    assert at(0) == f"{APP}:id/search"                       # whatever it is called
+    assert at(3) == ""                                       # every dialog's yes shares this id
     row = el(0, "", cls="android.widget.LinearLayout", resource_id=f"{APP}:id/row",
              bounds=(0, 200, 1080, 400))
     title = el(1, "Jupiter", clickable=False, resource_id=f"{APP}:id/title",
                bounds=(40, 220, 600, 300))
-    obs = screen(row, title, el(2, "OK", resource_id="android:id/button1",
-                                bounds=(0, 600, 1080, 700)))
-    assert receiver(obs, *title.center) == row               # the row takes the tap
-    assert known_controls([(obs, 1), (obs, 2), (obs, 9)]) == frozenset(
-        {f"{APP}:id/title", f"{APP}:id/row"})                # never a shared system id
-    assert known_controls([]) == frozenset()
+    listed = screen(row, title)
+    assert receiver(listed, *title.center) == row            # the row takes the tap
+    assert identity(listed, *title.center) == f"{APP}:id/row"
 
 
 def results_screen(first: str, second: str, extra: str = "") -> Observation:
@@ -370,22 +352,14 @@ def test_a_control_with_no_id_is_known_by_where_it_sits_not_by_its_words() -> No
     def at(obs: Observation, index: int) -> str:
         return identity(obs, *obs.elements[index].center)
 
-    kind = kind_of(plain.elements)
+    kind = frame_of(plain.elements)
     assert at(plain, 1) == f"{kind}|{APP}:id/results>View>row"   # a row of that list, there
     assert at(plain, 1) == at(french, 2)                     # any row of it, whatever it says
     assert at(plain, 3) == f"{APP}:id/toc_text@"             # a control around a text with an id
     assert (at(plain, 6), at(plain, 7)) == (f"{kind}|{APP}:id/bar>Button>0",
                                             f"{kind}|{APP}:id/bar>Button>1")
     assert at(french, 8) == ""                               # sits in nothing with an id
-    known = known_controls([(plain, 1), (plain, 3), (plain, 6)])
-    guard = KnownPresses(APP, known)
-
-    def tap(index: int) -> bool:
-        return guard.check_tap(french, *french.elements[index].center).ok
-
-    assert all(tap(index) for index in (1, 2, 3, 6))
-    assert not tap(7)                                        # the other bare button: not pressed
-    assert not tap(8)
+    assert at(french, 6) == at(plain, 6)                     # the same place, other words
 
 
 def test_a_walk_the_guard_stopped_is_not_held_against_the_app() -> None:
@@ -418,19 +392,17 @@ def dialog(question: str, yes: str, no: str = "Cancel") -> Observation:
         el(3, yes, resource_id="android:id/button1", bounds=(700, 1120, 960, 1280)))
 
 
-def test_a_dialogs_buttons_are_never_matched_in_another_language() -> None:
-    """Every dialog's yes-button has the same shared id, in the same panel: having pressed
-    OK on a harmless one must not allow "Oui" on another."""
+def test_a_dialogs_buttons_are_never_named() -> None:
+    """Every dialog's yes-button has the same shared id, in the same panel: a walk that
+    follows another must never take one dialog's OK for another's."""
     plain = dialog("Discard this draft?", "OK")
-    assert identity(plain, *plain.elements[3].center) == ""
-    assert known_controls([(plain, 3)]) == frozenset()
-    guard = KnownPresses(APP, known_controls([(plain, 3)]))
     french = dialog("Publier vos modifications ?", "Oui", "Annuler")
-    assert not guard.check_tap(french, *french.elements[3].center).ok
-    assert not guard.check_tap(french, *french.elements[2].center).ok
+    for obs in (plain, french):
+        assert identity(obs, *obs.elements[3].center) == ""
+        assert identity(obs, *obs.elements[2].center) == ""
 
 
-def test_a_control_with_no_id_is_known_on_its_own_kind_of_screen_only() -> None:
+def test_a_control_with_no_id_is_named_on_its_own_kind_of_screen_only() -> None:
     def page(extra_id: str, *labels: str) -> Observation:
         return screen(
             el(0, "", cls="android.view.ViewGroup", clickable=False,
@@ -442,9 +414,9 @@ def test_a_control_with_no_id_is_known_on_its_own_kind_of_screen_only() -> None:
 
     home = page(f"{APP}:id/home_marker", "Recherche", "Enregistrés")
     settings = page(f"{APP}:id/settings_marker", "Thème", "Supprimer toutes les données")
-    guard = KnownPresses(APP, known_controls([(home, 3)]))       # the second plain view, on Home
-    assert guard.check_tap(home, *home.elements[3].center).ok
-    assert not guard.check_tap(settings, *settings.elements[3].center).ok   # not on Settings
+    second = identity(home, *home.elements[3].center)        # the second plain view, on Home
+    assert second
+    assert second != identity(settings, *settings.elements[3].center)   # not the one on Settings
 
 
 # ---- what the review found wrong, and must stay right ------------------------------------------
@@ -517,3 +489,122 @@ def test_all_can_stand_beside_the_modules_that_must_be_named() -> None:
     for bad in ("localization: fr", "localization:language=fr", "localization:fr;x"):
         with pytest.raises(ConfigError, match="is not a value"):
             modules.picks(bad)
+
+
+# ---- the frame of a screen: the app's own ids, without what a web page in it shows ---------------
+def article(*web_ids: str, drawer: bool = False) -> list[Element]:
+    """An app screen holding a web page: the app's own bar, then the page's own elements."""
+    own = [el(0, "Back", resource_id=f"{APP}:id/back"), el(1, "Find", resource_id=f"{APP}:id/find"),
+           el(2, "", cls="android.webkit.WebView", clickable=False, resource_id=f"{APP}:id/page")]
+    page = [el(10 + i, name, cls="android.view.View", clickable=False, resource_id=name)
+            for i, name in enumerate(web_ids)]
+    side = [el(50, "Contents", clickable=False, resource_id=f"{APP}:id/toc_list"),
+            el(51, "History", resource_id=f"{APP}:id/toc_item")] if drawer else []
+    return [*own, *page, *side]
+
+
+def test_a_web_page_scrolled_further_is_still_the_same_screen() -> None:
+    top, further = article("cite_ref-1", "Lead"), article("Discovery", "cite_ref-37", "History")
+    assert kind_of(top) != kind_of(further)                  # its content changed
+    assert frame_of(top) == frame_of(further)                # the app's own frame did not
+    assert same_frame(top, further)
+    assert own_ids(top) == {f"{APP}:id/back", f"{APP}:id/find", f"{APP}:id/page"}
+    # with its contents drawer open it is another screen
+    opened = article("cite_ref-1", "Lead", drawer=True)
+    assert frame_of(opened) != frame_of(top)
+    assert not same_frame(opened, top)
+    # a screen with no ids of the app's own goes by its kind, as before
+    bare = [el(0, "One", cls="android.view.View"), el(1, "Two", cls="android.view.View")]
+    assert frame_of(bare) == kind_of(bare)
+
+
+def test_larger_text_pushing_a_control_off_the_screen_is_still_the_same_screen() -> None:
+    names = ["back", "find", "page", "save", "share", "lang", "theme", "more"]
+    full = [el(i, n, resource_id=f"{APP}:id/{n}") for i, n in enumerate(names)]
+    fewer = full[:-1]                                        # one of eight is off the screen
+    assert frame_of(full) != frame_of(fewer)
+    assert same_frame(full, fewer)
+    assert not same_frame(full, full[:4])                    # half of them gone: another screen
+
+
+def test_a_control_the_journey_used_that_the_largest_text_pushed_off_is_a_place_to_look() -> None:
+    save = el(1, "Save", resource_id="com.example:id/save")
+    plain = el(2, "More")                                    # no id of its own
+    before = screen(el(0, "Title", clickable=False, resource_id="com.example:id/title"),
+                    save, plain)
+    grown = screen(el(0, "Title", clickable=False, resource_id="com.example:id/title"),
+                   el(1, "More"))                            # "Save" no longer fits
+    same = screen(el(0, "Sauvegarder", resource_id="com.example:id/save"))   # other words
+    assert missing_from(before, 1, grown) == "Save"
+    assert missing_from(before, 1, same) == ""               # found by its id, not its words
+    # a control named only by its place cannot be found again for certain: nothing is said
+    assert missing_from(before, 2, screen(el(0, "Title", clickable=False))) == ""
+    assert missing_from(before, 9, grown) == ""              # the move used no control
+
+    walked = Walked(id="j", name="J", walk="large-text", ended="completed", steps=(
+        step(grown, "Article", missing="Save"), step(grown, "Article")))
+    found = pushed_off(walked)
+    assert [(f.kind, f.severity, f.where) for f in found] == [("pushed_off", "minor", "Article")]
+    assert '"Save", which this step uses, is not on the screen' in found[0].detail
+
+
+def test_text_that_did_not_grow_at_the_largest_size_is_measured_not_guessed() -> None:
+    """A model shown one picture cannot see that nothing grew: with nothing bigger, nothing
+    looks small. The two saved screens say it: the same texts, in boxes no taller."""
+    def page(scale: float) -> Observation:
+        return screen(*(el(i, name, clickable=False, resource_id=f"com.example:id/t{i}",
+                           bounds=(40, 200 * i, 900, 200 * i + int(60 * scale)))
+                        for i, name in enumerate(("Title", "Subtitle", "Body text"))))
+
+    assert text_grew(page(1), page(2)) is True
+    assert text_grew(page(1), page(1)) is False
+    assert text_grew(page(1), screen(el(0, "Other"))) is None    # too little in common to say
+    same = Walked("a", "A", steps=(Step("Home", grew=False), Step("Home", grew=False),
+                                   Step("Settings", grew=True), Step("About")))
+    found = same_size(same)
+    assert [(f.kind, f.severity, f.where) for f in found] == [("same_size", "serious", "Home")]
+    assert modules.rules()["layout"]["same_size"] == ("1.4.4",)
+
+
+def test_dark_pictures_that_are_light_are_not_judged_as_dark(tmp_path: Path) -> None:
+    """An app with a theme of its own stays light when the phone goes dark. The theme is
+    measured from the pictures kept as "dark", so colours says "not checked" for them."""
+    image = pytest.importorskip("PIL.Image")
+
+    def flat(shade: int) -> bytes:
+        out = io.BytesIO()
+        image.new("RGB", (48, 96), (shade, shade, shade)).save(out, format="PNG")
+        return out.getvalue()
+
+    for shade, shown in ((245, "light"), (18, "dark")):
+        run = RunSpace(tmp_path / f"run-{shade}")
+        (run.root / "shots").mkdir(parents=True)
+        recorder = Recorder(run)
+        home = screen(el(0, "Search", resource_id="com.example:id/search"),
+                      el(1, "Menu", resource_id="com.example:id/menu"))
+        frame = frame_of(home.elements)
+        tree = recorder.save_tree(1, home)
+        dark = recorder.save_variant(1, "dark", replace(home, png=flat(shade)), True, frame)
+        steps = [{"journey_id": "a", "screen": "Home", "tree": tree, "shot": "", "done": True,
+                  "kind": "tap", "target": 0, "variants": {"dark": dark}}]
+        run.steps.write_text(json.dumps(steps[0]) + "\n")
+        found = builder._material(run, "dark", {"id": "a"}, {"status": "completed"}, steps,
+                                  variant="dark")
+        assert (found.walked.theme, found.walked.theme_seen) == ("dark", shown)
+        assert found.walked.wrong_theme == ("light" if shown == "light" else "")
+
+
+def test_a_row_under_two_panels_of_one_size_has_one_name_whichever_is_on_top() -> None:
+    """A results panel and a history panel of the same size, one laid over the other, in
+    an order that changes between looks: the row has the same name either way."""
+    def panel(index: int, name: str) -> Element:
+        return el(index, "", cls="android.widget.FrameLayout", clickable=False,
+                  resource_id=f"{APP}:id/{name}", bounds=(0, 300, 1080, 1500))
+
+    row = el(5, "Jupiter", cls="android.view.View", in_list=True, bounds=(0, 300, 1080, 500))
+    marks = [el(10 + i, "", clickable=False, resource_id=f"{APP}:id/m{i}", bounds=(0, 0, 9, 9))
+             for i in range(8)]
+    one = screen(panel(0, "history"), panel(1, "results"), row, *marks)
+    other = screen(panel(0, "results"), panel(1, "history"), row, *marks)
+    assert ">row" in identity(one, *row.center)
+    assert identity(one, *row.center) == identity(other, *row.center)

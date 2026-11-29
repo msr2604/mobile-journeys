@@ -1,9 +1,9 @@
 // The page itself: fetch the state, hand it to the renderers, react to clicks and keys.
 // All the thinking is in model.js and render.js; this file only touches the DOM.
-import { span } from "./format.js";
-import { isRunning, journeysOf, shotUrl, freshness } from "./model.js";
-import { headline, metrics, filterBar, journeyList, feed, moveLog, nowCard, viewingLine, coverageSheet, runOptions, freshnessText, freshnessAnnouncement, phaseWords } from "./render.js";
-import { buildCommand, buildPage, journeyPage, scorecardPage } from "./pages.js";
+import { esc, span } from "./format.js";
+import { isRunning, journeysOf, shotUrl, looksOf, freshness, showsNow, timing } from "./model.js";
+import { headline, tiles, numbersFold, runHead, tabs, journeyList, phonePanel, runsPage, feed, moveLog, nowCard, coverageSheet, freshnessText, freshnessAnnouncement } from "./render.js";
+import { buildCommand, buildPage, issues, issuesPage, journeyPage, scorecardPage } from "./pages.js";
 
 // While a stage is running the page checks every 2 s. With nothing running it only needs
 // to notice a run starting, so it checks every 15 s, and not at all while the tab is hidden.
@@ -14,12 +14,14 @@ const $ = id => document.getElementById(id);
 let state = null;            // the picture being shown
 let etag = "";               // its fingerprint, sent back so unchanged answers are empty
 let checkedAt = 0, reachable = true, timer = 0;
-const LOG_VIEWS = ["changes", "moves", "events"];
-let logView = LOG_VIEWS.includes(remember("journey.log", "changes")) ? remember("journey.log", "changes") : "changes";
-const ui = {filter: "all", query: "", open: new Set(), closed: new Set(["stopped", "locked"])};
+let picked = "";             // the run opened from the list of runs; "" for what is going on now
+const LOG_VIEWS = ["moves", "changes", "events"];
+let logView = LOG_VIEWS.includes(remember("journey.log", "moves")) ? remember("journey.log", "moves") : "moves";
+const ui = {query: "", open: new Set(), closed: new Set(["stopped", "locked"])};
 const openGroups = new Set();
-const build = {picks: new Set(), value: "", open: openGroups};   // the builder's ticks, and which folds are open
-const view = {journey: "", index: 0};
+// the builder's ticks, which folds are open, and the way back from a journey's page
+const build = {picks: new Set(), value: "", open: openGroups, back: "#"};
+const view = {journey: "", index: 0, look: ""};   // look: "" the walk's own, or "dark"...
 
 function remember(key, fallback) {
   try { return localStorage.getItem(key) ?? fallback; } catch { return fallback; }
@@ -61,8 +63,10 @@ function put(id, html) {
   return true;
 }
 
-// Something went wrong that the person should know about; "" clears it.
+// Something went wrong that the person should know about; "" clears it. The same words
+// are not set again: the note is an alert, and a screen reader would read it out each time.
 function problem(text) {
+  if ($("problem").textContent === text) return;
   $("problem").textContent = text;
   $("problem").hidden = !text;
 }
@@ -80,25 +84,60 @@ function renderList() {
   }
 }
 
-// Which page is showing: the list (no hash), one journey (#journey/ID), the builder (#build)
-// or the scorecard.
+// What the address asks for. No hash: what is going on now. #run/ID: one run from the list
+// of runs. Else a full page: the runs, the issues, one journey, the builder, the scorecard.
+// A full page says nothing about the run, so the run that was showing stays.
+const PAGES = ["runs", "issues", "build", "scorecard"];
 function route() {
   const hash = location.hash.replace(/^#/, "");
-  if (hash === "scorecard") return {page: "scorecard"};
-  if (hash === "build") return {page: "build"};
+  if (PAGES.includes(hash)) return {page: hash};
   if (hash.startsWith("journey/")) {
     try { return {page: "journey", id: decodeURIComponent(hash.slice(8))}; }
     catch { return {page: "journey", id: ""}; }          // a mangled address: "not on the list"
   }
-  return {page: ""};
+  if (hash.startsWith("run/") && !EMBEDDED) {
+    try { return {page: "", run: decodeURIComponent(hash.slice(4))}; }
+    catch { return {page: "", run: ""}; }
+  }
+  return {page: "", run: ""};
+}
+
+// Take the run the address names. True when that is another run than the one showing.
+function takeRun() {
+  const where = route();
+  if (!("run" in where) || where.run === picked) return false;
+  picked = where.run;
+  build.back = picked ? `#run/${encodeURIComponent(picked)}` : "#";
+  return true;
+}
+
+function tabAt(where) {
+  if (where.page === "runs" || (!where.page && picked)) return "runs";
+  if (where.page === "journey") return "";
+  return where.page ? "issues" : "now";
+}
+
+// The view in words, for the window's title: a screen reader says it when the view changes.
+function viewName(where) {
+  if (where.page === "journey") {
+    const j = journeysOf(state).find(x => x.id === where.id);
+    return j ? j.name : "Journey";
+  }
+  return {runs: "Runs", issues: "Issues", build: "Modules", scorecard: "Scorecard"}[where.page]
+    || (picked ? "A run" : "Now");
 }
 
 function renderPage() {
   const where = route(), main = document.querySelector("main");
   main.classList.toggle("onpage", !!where.page);
   $("page").hidden = !where.page;
+  document.title = `${viewName(where)} · ${state.app ? state.app.name : ""} · journey`;
+  put("tabs", tabs(tabAt(where), {runs: (state.history || []).length,
+                                  issues: issues(state.results).length, embedded: !!EMBEDDED}));
   if (!where.page) return false;
-  put("page", where.page === "scorecard" ? scorecardPage(state, build)
+  put("page", where.page === "runs" ? runsPage(state, Date.now())
+            : where.page === "issues" ? issuesPage(state, build)
+            : where.page === "scorecard" ? scorecardPage(state, build)
             : where.page === "build" ? buildPage(state, build)
             : journeyPage(state, where.id, !!EMBEDDED, build));
   return true;
@@ -113,39 +152,29 @@ function tick() {            // every second: freshness and the running clock, n
   showNow();                                   // its "so far" and "left" move with the clock
   const say = freshnessAnnouncement(f);        // read out only when the state changes
   if ($("announce").textContent !== say) $("announce").textContent = say;
-  const run = state.run, clock = $("elapsed");
-  if (clock && run && run.started_at && !run.finished_at && isRunning(state))
-    clock.textContent = span(Date.now() - new Date(run.started_at).getTime());
+  const t = timing(state, Date.now()), clock = $("elapsed");
+  if (clock && t && t.going) clock.textContent = span(t.elapsedMs);   // only a run being made
 }
 
+// What is running, and what the phone shows: only in the view of what is going on now.
 function showNow() {
-  const html = EMBEDDED ? "" : nowCard(state, Date.now());
+  const live = !EMBEDDED && !picked;
+  const html = live ? nowCard(state, Date.now()) : "";
   put("now", html);
   $("now").hidden = !html;
-  const a = state.activity;
+  const a = showsNow(state.activity, Date.now()) ? state.activity : null;     // else: idle
   $("now").className = "now" + (!a ? "" : a.state === "running" ? " running" : a.state === "done" ? "" : " bad");
+  const phone = live ? phonePanel(state, false) : "";
+  put("phone", phone);
+  $("phone").hidden = !phone;
 }
 
 function render() {
-  const book = state.book, src = state.source, run = state.run;
-  const stage = phaseWords(book, state.activity);
-  $("phase").innerHTML = "";
-  $("phase").title = stage.why;                 // why it stopped: there for whoever hovers
-  const strong = document.createElement("b");
-  strong.textContent = stage.label;
-  $("phase").append(strong, stage.detail ? " " + stage.detail : "");
-  if (put("run", runOptions(state))) $("run").disabled = !!EMBEDDED || (state.runs || []).length + (state.walks || []).length < 2;
+  put("runhead", runHead(state, !!picked));
   put("headline", headline(state));
-  put("metrics", metrics(state, Date.now(), openGroups));
-  put("filters", filterBar(journeysOf(state), ui.filter));
-  $("search").hidden = !journeysOf(state).length;
-  $("note").textContent = (src
-    ? `Source: ${src.screens} screens and ${src.paths} paths in the code. Out of scope: ${src.screens_sign_in} need sign-in` +
-      (src.screens_safety ? `, ${src.screens_safety} open only past a safety limit (paying, donating, publishing)` : "") +
-      (src.screens_unseen ? `, ${src.screens_unseen} are Compose screens that cannot be told apart on the phone` : "") + `. `
-    : "") + (run && !run.is_latest ? "Showing an earlier run: journeys it did not walk are greyed out." : "");
-  put("viewing", viewingLine(state));
-  $("viewing").hidden = !state.following;
+  put("tiles", tiles(state, Date.now()));
+  put("numbers", numbersFold(state, Date.now(), openGroups));
+  $("search").hidden = journeysOf(state).length < 8;
   renderPage();
   renderList();
   put("events", logView === "moves" ? moveLog(state, openGroups) : feed(state, logView === "events", openGroups));
@@ -160,8 +189,13 @@ function showShot() {
   if (!j || !(j.shots || []).length) return closeOverlays();
   view.index = Math.min(Math.max(view.index, 0), j.shots.length - 1);
   const s = j.shots[view.index], img = $("viewer").querySelector("img");
-  const url = shotUrl(state, j, s, false, !!EMBEDDED);
+  const looks = looksOf(s);
+  if (!looks.includes(view.look)) view.look = "";    // this screen was not kept that way
+  const url = shotUrl(state, j, s, false, !!EMBEDDED, view.look);
   if (img.dataset.src !== url) { img.src = url; img.dataset.src = url; img.alt = s.screen; }
+  put("looks", looks.length ? ["", ...looks].map(name =>
+    `<button type="button" data-look="${esc(name)}" aria-pressed="${name === view.look}">` +
+    `${name ? esc(name.replace(/[-=]/g, " ")) : "light"}</button>`).join("") : "");
   $("vtitle").textContent = `${j.name} · ${view.index + 1} of ${j.shots.length}`;
   $("vsub").textContent = `${s.screen} → ${s.action}` + (s.note ? ` · ${s.note}` : "");
   const at = document.activeElement;           // a button that is switched off loses the focus
@@ -197,13 +231,6 @@ function keepFocusIn(box, e) {
   if (!box.contains(at) || (!e.shiftKey && at === last)) { e.preventDefault(); first.focus(); }
   else if (e.shiftKey && at === first) { e.preventDefault(); last.focus(); }
 }
-function showFeed(shown) {
-  $("feedpanel").classList.toggle("hidden", !shown);
-  document.querySelector("main").classList.toggle("nofeed", !shown);
-  $("hidefeed").textContent = shown ? "hide" : "show the log";
-  $("hidefeed").setAttribute("aria-expanded", String(shown));
-  keep("journey.feed", shown ? "shown" : "hidden");
-}
 
 // ---- events ---------------------------------------------------------------------------
 document.addEventListener("toggle", e => {
@@ -216,15 +243,13 @@ document.addEventListener("click", e => {
   const flip = (set, key) => (set.has(key) ? set.delete(key) : set.add(key));
   let el;
   if ((el = hit("[data-log]"))) { logView = el.dataset.log; keep("journey.log", logView); if (state) render(); }
-  else if (e.target.id === "hidefeed") showFeed($("feedpanel").classList.contains("hidden"));
   else if (e.target.id === "prev") { view.index -= 1; showShot(); }
   else if (e.target.id === "next") { view.index += 1; showShot(); }
   else if ((el = hit(".shot"))) { view.journey = el.dataset.journey; view.index = +el.dataset.index; showShot(); }
-  else if ((el = hit("[data-view]"))) { $("run").value = el.dataset.view; reset(); }
+  else if ((el = hit("[data-look]"))) { view.look = el.dataset.look; showShot(); }
   else if ((el = hit("[data-copy]"))) copyText($(el.dataset.copy), el);
   else if ((el = hit("[data-toggle]"))) { flip(ui.open, el.dataset.toggle); renderList(); }
   else if ((el = hit("[data-section]"))) { flip(ui.closed, el.dataset.section); renderList(); }
-  else if ((el = hit("[data-filter]"))) { ui.filter = el.dataset.filter; if (state) render(); }
   else if (hit("[data-open=coverage]") && state.coverage) {
     $("covsheet").innerHTML = coverageSheet(state.coverage);
     openOverlay($("coverage"));
@@ -262,37 +287,72 @@ document.addEventListener("keydown", e => {
   if (e.key === "ArrowRight") { view.index += 1; showShot(); }
 });
 
+// Where each view was scrolled to when it was left, so that coming back to a list (from a
+// journey's page, with Back) lands where one was, not at its top.
+const scrolledTo = new Map();
+let viewNow = location.hash;
+window.addEventListener("scroll", () => scrolledTo.set(viewNow, window.scrollY), {passive: true});
+
+// The view changed: put the page where it was (a list) or at its top (a full page), and
+// move the focus to the new view, so a keyboard or a screen reader goes on from there and
+// not from a link that is no longer shown.
+function arrive() {
+  viewNow = location.hash;
+  const where = route();
+  window.scrollTo(0, where.page ? 0 : scrolledTo.get(viewNow) || 0);
+  const view = where.page ? $("page") : $("overview");
+  view.focus({preventScroll: true});
+}
+
 window.addEventListener("hashchange", () => {
-  if (!state) return;
   closeOverlays();
-  renderPage();
-  window.scrollTo(0, 0);
+  if (takeRun()) { reset(); return arrive(); } // another run: fetch it
+  if (state) { renderPage(); showNow(); }
+  arrive();
 });
 
 $("search").addEventListener("input", e => { ui.query = e.target.value; if (state) renderList(); });
 
 // ---- loading --------------------------------------------------------------------------
+// What is asked of the server: this app, this platform, this run.
+function asking() {
+  return `app=${encodeURIComponent($("app").value)}&platform=${$("platform").value}` +
+    `&run=${encodeURIComponent(picked)}`;
+}
+
 async function poll() {
-  const q = `app=${encodeURIComponent($("app").value)}&platform=${$("platform").value}` +
-    `&run=${encodeURIComponent($("run").value || "")}`;
+  const q = asking();
   let fresh = null;
   try {
     const r = await fetch(`/api/state?${q}`, {headers: etag ? {"If-None-Match": etag} : {}});
-    reachable = true; checkedAt = Date.now();
+    if (q !== asking()) return;              // another app or run was picked meanwhile: a
+    reachable = true; checkedAt = Date.now();    // late answer must not replace its picture
     if (r.status === 304) return tick();                  // nothing changed: nothing to redo
     if (!r.ok) return problem((await r.text()).slice(0, 400) || `The dashboard server answered ${r.status}.`);
-    etag = r.headers.get("ETag") || "";
+    const tag = r.headers.get("ETag") || "";
     fresh = await r.json();
+    if (q !== asking()) return;
+    etag = tag;
   } catch (err) { reachable = false; return tick(); }
-  problem("");
   state = fresh;
-  render();
+  try {
+    render();
+    problem("");
+  } catch (err) {              // say so and keep checking: one picture that cannot be drawn
+    console.error(err);        // must not end the updates while the page still says "live"
+    etag = "";
+    problem(`The latest data could not be shown (${err.message}). Still checking; reload the page if this stays.`);
+  }
 }
 
 async function loop() {                      // one check, then schedule the next
+  if (EMBEDDED) return;                      // a saved report has no server to ask
   clearTimeout(timer);
-  if (!document.hidden) await poll();
-  timer = setTimeout(loop, isRunning(state) ? POLL_MS : IDLE_POLL_MS);
+  try {
+    if (!document.hidden) await poll();
+  } finally {
+    timer = setTimeout(loop, isRunning(state) ? POLL_MS : IDLE_POLL_MS);
+  }
 }
 document.addEventListener("visibilitychange", () => { if (!document.hidden) loop(); });
 
@@ -302,7 +362,7 @@ function reset() {
 
 function start() {
   setInterval(tick, 1000);
-  showFeed(remember("journey.feed", "shown") === "shown");
+  takeRun();
   if (EMBEDDED) {
     state = EMBEDDED; checkedAt = Date.now();
     $("app").innerHTML = ""; $("app").add(new Option(EMBEDDED.app.name));
@@ -329,8 +389,12 @@ async function loadApps() {
   const withData = apps.find(a => a.platforms.length);
   const want = new URLSearchParams(location.search).get("app") || (withData && withData.id);
   if (want) $("app").value = want;
-  $("app").onchange = $("platform").onchange = () => { $("run").innerHTML = ""; $("run").dataset.html = ""; reset(); };
-  $("run").onchange = reset;
+  // another app has other runs and other journeys: back to what is going on now, with
+  // nothing typed in the search box (it may not even be shown for a short list)
+  $("app").onchange = $("platform").onchange = () => {
+    ui.query = ""; $("search").value = "";
+    if (picked) location.hash = ""; else reset();
+  };
   loop();
 }
 start();

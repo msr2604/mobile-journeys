@@ -17,10 +17,12 @@ is expected to be mirrored.
 
 import re
 
+# A placeholder stands alone. "%d0%a0" is a web address, "100%sure" a typing slip and
+# "{x}" a letter in a formula: none of them is a string nobody filled in.
 PLACEHOLDER = re.compile(
-    r"%(\d+\$)?[sd@f]"                   # %s  %1$s  %d  %@
+    r"(?<![\w%])%(\d+\$)?[sd@f](?![A-Za-z0-9])"   # %s  %1$s  %d  %@
     r"|\{\d+\}"                          # {0}
-    r"|\{\{?[a-z][A-Za-z0-9_]*\}?\}"     # {name}  {{name}}
+    r"|\{\{?[a-z][A-Za-z0-9_]+\}?\}"     # {name}  {{name}}
     r"|@string/\w+"                      # @string/app_name
     r"|\$\{[A-Za-z_]\w*\}")              # ${name}
 KEY = re.compile(r"[a-z][a-z0-9]*(_[a-z0-9]+){1,}|[a-z][a-z0-9]*(\.[a-z][a-z0-9_]*){2,}")

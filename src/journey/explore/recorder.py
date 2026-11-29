@@ -1,6 +1,7 @@
 """What a run leaves behind: screenshots, a step log, and a small record of the run itself."""
 
 import json
+import re
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
@@ -48,6 +49,11 @@ class Step:
                                      # from the model (journey.explore.replay)
     cost_usd: float = 0.0            # model calls of this step (and the second look it ended
                                      # with), at API list prices
+    # the same screen under each variant the walk captures (dark, large-text...): for each
+    # its screenshot and its elements, as files
+    variants: dict[str, dict[str, Any]] = field(default_factory=dict)
+    screen_kind: str = ""            # the screen's frame (journey.screen.frame_of): steps
+                                     # on the same screen share it, and its variants
 
 
 @dataclass(slots=True)
@@ -93,6 +99,20 @@ class Recorder:
         name = f"shots/{seq:04d}.json"
         write_json(self._space.root / name, screen_to_dict(obs))
         return name
+
+    def save_variant(self, seq: int, name: str, obs: Observation,
+                     same: bool = True, frame: str = "") -> dict[str, Any]:
+        """Save the same screen as a variant shows it ("dark", "language=fr"): its
+        screenshot and its elements, next to the step's own. `same`: it does show the
+        step's screen (a menu that closed when the phone was switched does not: such a
+        picture is kept for a person to look at, and never judged). `frame`: the frame of
+        the screen it is a picture of (journey.screen.frame_of). Returns the two files,
+        `same` and `frame`."""
+        slug = re.sub(r"[^\w.-]+", "-", name).strip("-")
+        shot, tree = f"shots/{seq:04d}.{slug}.png", f"shots/{seq:04d}.{slug}.json"
+        (self._space.root / shot).write_bytes(obs.png)
+        write_json(self._space.root / tree, screen_to_dict(obs))
+        return {"shot": shot, "tree": tree, "same": same, "frame": frame}
 
     def save_probe(self, seq: int, found: dict[str, Any]) -> str:
         """Save what the walk's probes found on this screen. Returns the file."""

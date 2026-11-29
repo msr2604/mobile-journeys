@@ -8,13 +8,14 @@ from typing import Any
 
 import pytest
 
-from fakes import PNG, FakePhone, FakeScreen, el
+from fakes import PNG, el
 from journey import doctor, modules, pipeline
 from journey.builder import _direction, _submitted, _typed
 from journey.catalog import Platform
 from journey.cli import main
 from journey.config import Settings, load_settings
 from journey.device.android import _check_snapshot_name
+from journey.device.conditions import LANGUAGE_TAG
 from journey.errors import ConfigError
 from journey.explore import Recorded, Replayer, Script, read_steps
 from journey.explore.replay import REPLAYED, locate
@@ -23,7 +24,7 @@ from journey.llm import Request
 from journey.module import Step, Walked
 from journey.screen import Element, Observation
 from journey.workspace import Workspace
-from test_builder import APP, WIKI, of, phone, walker, workspace_with_a_walked_journey
+from test_builder import APP, of, phone, walker, workspace_with_a_walked_journey
 
 A = "com.example"
 
@@ -114,6 +115,138 @@ def test_where_the_screen_differs_the_model_decides_and_the_replay_picks_up_afte
     assert replayer.next("a", home()) is None
 
 
+def tip() -> Observation:
+    return screen(el(0, "Got it", resource_id=f"{A}:id/tip_ok"),
+                  el(1, "Swipe to see more", clickable=False, resource_id=f"{A}:id/tip_text"))
+
+
+def switches(first: bool = False, second: bool = False) -> Observation:
+    return screen(el(0, "Match system", resource_id=f"{A}:id/match", checkable=True,
+                     checked=first, bounds=(0, 200, 1080, 400)),
+                  el(1, "Dark", resource_id=f"{A}:id/dark", checkable=True, checked=second,
+                     bounds=(0, 400, 1080, 600)),
+                  el(2, "Help", resource_id=f"{A}:id/help", bounds=(0, 600, 1080, 800)))
+
+
+def test_a_move_that_is_not_needed_this_time_is_skipped_not_left_to_the_model() -> None:
+    """The earlier walk dismissed a tip that is shown once. This time the app opens on the
+    screen after it: the recipe goes on from there, and the model is asked only how the
+    journey ended (not every move was made)."""
+    recipe = Script((Recorded(tip(), "Tip", "tap", 0), *RECIPE.moves), end=article(),
+                    end_name="Article", outcome="the article is open")
+    replayer = Replayer({"a": recipe})
+    first = replayer.next("a", home())                       # no tip: straight to Home
+    assert first is not None
+    assert (first.action.type, first.action.element) == (ActionType.TAP, 0)
+    for obs in (results("Jupiter", "Jupiter (god)"), results("Jupiter", "Jupiter (god)")):
+        assert replayer.next("a", obs) is not None           # and on along the recipe
+    assert replayer.replayed == 3
+    assert replayer.next("a", article()) is None             # the end is the model's to say
+
+
+def test_a_screen_with_one_more_control_is_still_the_same_screen() -> None:
+    """A search box that shows its "clear" button this time: nearly all the same ids, so
+    the same screen, as for the pictures kept of it. The recipe goes on."""
+    def field(*extra: Element) -> Observation:
+        ids = ("field", "voice", "back", "langs", "history", "title", "bar", "list")
+        base = [el(i, "", cls="android.widget.EditText" if name == "field" else
+                   "android.view.View", editable=name == "field", clickable=False,
+                   resource_id=f"{A}:id/{name}", bounds=(0, 200 * i, 1080, 200 * i + 180))
+                for i, name in enumerate(ids)]
+        return screen(*base, *extra)
+
+    recipe = Script((Recorded(field(), "Search", "type", 0, text="Jupiter"),),
+                    end=article(), end_name="Article")
+    clear = el(8, "Clear", resource_id=f"{A}:id/search_close_btn", bounds=(900, 0, 1080, 180))
+    typed = Replayer({"a": recipe}).next("a", field(clear))
+    assert typed is not None
+    assert (typed.action.type, typed.action.element, typed.action.text) == (
+        ActionType.TYPE, 0, "Jupiter")
+    assert Replayer({"a": recipe}).next("a", home()) is None         # another screen is not
+
+
+def test_a_row_is_found_again_on_a_screen_that_differs_by_one_control() -> None:
+    """A row with no id is named by its list and its screen's frame. On the same screen
+    with one control more (so: another frame, to the id), it is still that list's row."""
+    def found(*extra: Element) -> Observation:
+        ids = ("back", "voice", "langs", "title", "bar", "tabs", "hint")
+        base = [el(10 + i, "", clickable=False, resource_id=f"{A}:id/{name}",
+                   bounds=(0, 0, 10, 10)) for i, name in enumerate(ids)]
+        return screen(*results("Jupiter", "Jupiter (god)").elements, *base, *extra)
+
+    move = Recorded(found(), "Results", "tap", 3)
+    clear = el(30, "Clear", resource_id=f"{A}:id/search_close_btn", bounds=(900, 0, 1080, 180))
+    assert locate(move, found(clear)) == 3
+
+
+def test_a_move_that_did_not_hold_is_not_skipped_past() -> None:
+    """A menu closed again and the app is back where the last move was made. The moves
+    inside the menu are not jumped over to a later move on this screen: the model decides."""
+    menu = screen(el(0, "Refresh", resource_id=f"{A}:id/refresh"),
+                  el(1, "About", resource_id=f"{A}:id/about"))
+    recipe = Script((Recorded(home(), "Home", "tap", 1), Recorded(menu, "Menu", "tap", 0),
+                     Recorded(home(), "Home", "tap", 0)), end=article())
+    replayer = Replayer({"a": recipe})
+    assert replayer.next("a", home()) is not None            # open the menu
+    assert replayer.next("a", home()) is None                # it closed: the model's move
+    reopened = replayer.next("a", menu)                      # the model opened it again
+    assert reopened is not None
+    assert reopened.action.element == 0                      # the recipe's move in the menu
+
+
+def test_a_replayed_move_that_missed_has_not_been_made() -> None:
+    """The guard refused it, or the screen changed under it. It stays the move in hand:
+    the next recorded move is not made in its place."""
+    recipe = Script((Recorded(switches(), "Theme", "tap", 0),
+                     Recorded(switches(first=True), "Theme", "tap", 1)),
+                    end=switches(first=True, second=True))
+    replayer = Replayer({"a": recipe})
+    assert replayer.next("a", switches()) is not None
+    replayer.missed("a")
+    assert replayer.replayed == 0                            # it never reached the phone
+    assert replayer.next("a", switches()) is None            # the model's move
+    # the model closed a tip that had come up; the switch is still off: the move is made
+    replayer._handed["a"] = tip().elements
+    again = replayer.next("a", switches())
+    assert again is not None
+    assert again.action.element == 0                         # "Match system", not "Dark"
+
+
+def test_a_move_the_model_has_just_made_itself_is_not_made_twice() -> None:
+    """After a miss the model often makes the same move itself. On a screen that stays
+    the same, the control says whether it did: a switch that is now on is not pressed
+    again (that would switch it off). Where the control does not show it, the model goes
+    on deciding."""
+    recipe = Script((Recorded(switches(), "Theme", "tap", 0),
+                     Recorded(switches(first=True), "Theme", "tap", 1)),
+                    end=switches(first=True, second=True))
+    replayer = Replayer({"a": recipe})
+    replayer.next("a", switches())
+    replayer.missed("a")
+    assert replayer.next("a", switches()) is None            # the model switches it on itself
+    after = replayer.next("a", switches(first=True))
+    assert after is not None
+    assert after.action.element == 1                         # on to "Dark": not "Match" again
+    plain = Script((Recorded(switches(), "Theme", "tap", 2),
+                    Recorded(switches(), "Theme", "tap", 1)), end=switches(second=True))
+    unsure = Replayer({"a": plain})
+    unsure.next("a", switches())
+    unsure.missed("a")
+    assert unsure.next("a", switches()) is None              # the model's move
+    assert unsure.next("a", switches()) is None              # "Help" shows nothing: not twice
+
+
+def test_a_row_of_a_list_is_the_same_row_only_where_it_sat() -> None:
+    """A row with no id is "the second row" and nothing more. When the list came to rest
+    half a screen further on, the second row there is another row: the model decides."""
+    move = Recorded(results("Jupiter", "Jupiter (god)"), "Results", "tap", 3)
+    assert locate(move, results("Jupiter", "Jupiter (god)")) == 3
+    shifted = results("Jupiter", "Jupiter (god)")
+    for row in shifted.elements[2:]:
+        row.bounds = (0, row.bounds[1] + 150, 1080, row.bounds[3] + 150)
+    assert locate(move, shifted) == -1
+
+
 def test_a_replayed_move_that_missed_hands_the_next_one_to_the_model() -> None:
     replayer = Replayer({"a": RECIPE})
     assert replayer.next("a", home()) is not None
@@ -156,8 +289,15 @@ def test_a_journey_walked_again_starts_its_recipe_from_the_top() -> None:
 def test_a_move_that_cannot_be_made_again_as_it_was_is_left_to_the_model() -> None:
     no_text = Script((Recorded(results("x"), "Search", "type", 1),), end=article())
     assert Replayer({"a": no_text}).next("a", results("x")) is None
-    odd = Script((Recorded(home(), "Home", "wait"),), end=article())
+    odd = Script((Recorded(home(), "Home", "swim"),), end=article())    # no such move
     assert Replayer({"a": odd}).next("a", home()) is None
+    waited = Script((Recorded(home(), "Home", "wait"), Recorded(home(), "Home", "restart")),
+                    end=article())
+    again = Replayer({"a": waited})
+    first, second = again.next("a", home()), again.next("a", home())
+    assert first is not None
+    assert second is not None                                # made again as they were
+    assert (first.action.type, second.action.type) == (ActionType.WAIT, ActionType.RESTART)
     scroll = Script((Recorded(home(), "Home", "scroll", direction="up"),
                      Recorded(home(), "Home", "back")), end=article())
     replayer = Replayer({"a": scroll})
@@ -204,33 +344,21 @@ def decisions(seen: list[Request]) -> list[Request]:
     return [r for r in seen if r.schema is TURN_SCHEMA and "Getting ready" not in r.prompt]
 
 
-def test_a_walk_in_dark_mode_follows_the_plain_walk_without_asking_the_model(
+def test_dark_mode_is_judged_from_pictures_with_no_move_decided_for_it(
         tmp_path: Path) -> None:
     ctx = workspace_with_a_walked_journey(tmp_path)
     seen: list[Request] = []
     device = phone()
     found = pipeline.build(ctx, modules.picks("colours:dark"), llm=walker(seen), device=device)
     assert of(found, "search", "colours:dark")["verdict"] == "passes"
-    assert len(decisions(seen)) == 2                         # the light walk's two; dark: none
-    dark = ctx.space.walk("dark").latest_run()
-    assert dark is not None
-    steps = [s for s in read_steps(dark) if s["journey_id"]]
-    assert [(s["action"], s["replayed"]) for s in steps] == [
-        ('tap "Search"', True), ("journey completed", True)]
-    assert steps[0]["cost_usd"] == 0.0                       # a replayed move asks no model
-    # the second look runs beside the walk: its cost lands on whichever step is being
-    # recorded when it comes back, or after the last one, so only the total is fixed
-    late = json.loads(dark.meta.read_text())["extra"].get("late_cost_usd", 0)
-    assert sum(s["cost_usd"] for s in steps) + late == pytest.approx(0.01)
-    assert "taps: tapped" not in steps[0]["thinking"]
-    assert steps[0]["thinking"] == REPLAYED
-    assert json.loads(dark.meta.read_text())["extra"]["replayed_moves"] == 1
+    assert len(decisions(seen)) == 2                         # the walk's two moves, no more
+    assert ctx.space.walk("dark").latest_run() is None       # there is no dark walk
     checked = [r for r in seen if "check another agent's claim" in r.system]
-    assert len(checked) == 2                                 # a replayed walk gets its second look
+    assert len(checked) == 2                                 # the walk's, and the pass's
     assert ("night", "", "yes") in device.setting_log        # and the phone really was dark
-    plain = ctx.space.walk("light").latest_run()
-    assert plain is not None
-    assert not any(s["replayed"] for s in read_steps(plain)) # the light walk is decided, always
+    light = ctx.space.walk("light").latest_run()
+    assert light is not None
+    assert not any(s["replayed"] for s in read_steps(light)) # the walk is decided, always
 
 
 def test_a_walk_by_ear_is_never_replayed(tmp_path: Path) -> None:
@@ -245,43 +373,17 @@ def test_a_walk_by_ear_is_never_replayed(tmp_path: Path) -> None:
     assert not any(s["replayed"] for s in read_steps(run))
 
 
-def test_where_the_model_takes_over_in_another_language_the_strict_guard_holds(
-        tmp_path: Path) -> None:
-    ctx = workspace_with_a_walked_journey(tmp_path)
-    pipeline.build(ctx, modules.picks("keys"), llm=walker([]), device=phone())   # a light walk
-    changed = FakePhone([                                    # the home screen has a new banner
-        FakeScreen("home", [el(0, "Rechercher", focusable=True, package=WIKI,
-                               resource_id=f"{WIKI}:id/search"),
-                            el(1, "Paramètres", focusable=True, package=WIKI,
-                               resource_id=f"{WIKI}:id/settings"),
-                            el(2, "Nouveau", package=WIKI, resource_id=f"{WIKI}:id/banner")],
-                   showing=("MainActivity",), taps={"Paramètres": "settings"}, foreground=WIKI),
-        FakeScreen("settings", [el(0, "Thème", package=WIKI)], foreground=WIKI),
-    ], start="home", package=WIKI)
-    seen: list[Request] = []
-    pipeline.build(ctx, modules.picks("localization:fr"), llm=walker(seen, element=1),
-                   device=changed)
-    assert decisions(seen)                                   # the screen differed: it was asked
-    settings = changed.screens["home"].elements[1].center
-    assert f"tap {settings[0]},{settings[1]}" not in changed.inputs   # Settings was never tapped
-    assert "settings" not in changed.visited                 # so its screen never showed
-    assert any("only controls that the light walk already pressed" in r.prompt for r in seen)
-    assert changed.language == ""                            # the language was put back
-
-
-# ---- snapshots -----------------------------------------------------------------------------------
 def test_every_walk_starts_from_the_snapshot_that_is_set(tmp_path: Path) -> None:
     ctx = workspace_with_a_walked_journey(tmp_path)
     device = phone()
     pipeline.build(ctx, modules.picks("colours:dark"), llm=walker([]), device=device,
                    snapshot="clean")
     loads = [i for i, what in enumerate(device.inputs) if what == "load clean"]
-    assert len(loads) == 2                                   # the light walk, and the dark one
+    assert len(loads) == 2                                   # the walk, and the second pass
     assert device.inputs[loads[0] + 1] != "load clean"
-    for kind in ("light", "dark"):
-        run = ctx.space.walk(kind).latest_run()
-        assert run is not None
-        assert json.loads(run.meta.read_text())["snapshot"] == "clean"
+    run = ctx.space.walk("light").latest_run()
+    assert run is not None
+    assert json.loads(run.meta.read_text())["snapshot"] == "clean"
 
 
 def test_which_snapshot_is_used(tmp_path: Path) -> None:
@@ -343,3 +445,43 @@ def test_the_doctor_says_when_no_snapshot_is_set(tmp_path: Path, monkeypatch: An
     gone = doctor._snapshot(Settings(home=tmp_path, snapshot="other"))
     assert not gone.ok
     assert "it has: clean" in gone.detail
+
+
+def test_a_wrong_capture_or_language_is_refused_before_anything_is_spent(
+        tmp_path: Path, monkeypatch: Any, capsys: Any) -> None:
+    """Not after research has run, a walk was made for it, or every journey was reset."""
+    for wrong in ("language=french", "language=f", "drak"):
+        with pytest.raises(ConfigError):
+            pipeline.capture_names(wrong)
+    assert pipeline.capture_names("language=pt-BR") == ("language=pt-BR",)
+    with pytest.raises(ConfigError, match="not a value for localization"):
+        modules.picks("localization:french")
+    assert modules.LANGUAGE_VALUE.pattern == LANGUAGE_TAG.pattern    # one shape, said twice
+    monkeypatch.setenv("JOURNEY_HOME", str(tmp_path))
+
+    def never(*args: Any, **kwargs: Any) -> None:
+        raise AssertionError("nothing starts with a wrong --capture")
+
+    monkeypatch.setattr(pipeline, "check_phone", never)
+    monkeypatch.setattr(pipeline, "research", never)
+    assert main(["run", "wikipedia", "--capture", "drak"]) == 2
+    assert "cannot capture 'drak'" in capsys.readouterr().err
+
+
+def test_a_pass_that_follows_the_light_walk_does_not_find_out_its_theme_again(
+        tmp_path: Path) -> None:
+    """Some apps open on a screen that is dark in every theme, and a walk spends moves in
+    the app's settings to find out that its theme is fine. The light walk measured it; the
+    pass that follows it from the same start is not asked again."""
+    ctx = workspace_with_a_walked_journey(tmp_path)
+    device = phone()
+    pipeline.build(ctx, modules.picks("keys"), llm=walker([]), device=device)   # a light walk
+    light = ctx.space.walk("light").latest_run()
+    assert light is not None
+    meta = json.loads(light.meta.read_text())
+    meta["extra"]["theme"] = {"wanted": "light", "seen": "light", "switched": 0}
+    light.meta.write_text(json.dumps(meta))
+    seen: list[Request] = []
+    pipeline.build(ctx, modules.picks("colours:dark"), llm=walker(seen), device=device)
+    assert not [r for r in seen if "theme" in r.prompt.lower() and "Getting ready" in r.prompt]
+    assert not [r for r in seen if "The journey you are walking" in r.prompt]   # all replayed

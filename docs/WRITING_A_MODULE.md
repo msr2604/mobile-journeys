@@ -30,7 +30,7 @@ Module(
     reference=False,               # also wants the light walk of the same journey
     uses_model=True,               # judging calls a model
     opt_in=False,                  # True: runs only when named, never by default or in "all"
-    view=None, probe=None,         # equipment for a walk of its own (see Walks)
+    view=None, probe=None,         # a way of perceiving, or of watching (see Walks)
     rules={"contrast": ("1.4.3",)},  # WCAG 2.2 rules each kind of finding bears on
 )
 ```
@@ -73,6 +73,7 @@ Three rules keep modules independent, and tests hold them
 | `done` | the move reached the phone |
 | `replayed` | the move followed the light walk's recipe instead of being decided by the model |
 | `probed` | what the walk's probes found on this kind of screen |
+| `missing` | the control this move used, by name, when this way of seeing its screen no longer shows it (found by its id, never by its words) |
 
 **One screenshot** (`Shot`): `png`, optionally `screen` (its elements), a `name`, and
 `options` (`{"language": "fr"}`, `{"want": "my open tabs"}`).
@@ -115,30 +116,31 @@ report what it sees and how serious it is; set the verdict in code.
 How the builder turns picks into walks and results is in [Modules](MODULES.md) (for
 users) and [Architecture](ARCHITECTURE.md) (for the code). What a module needs to know:
 
-A module judges what a walk saved. The walk is named by a string:
+A module judges what a walk saved. What it judges is named by a string:
 
-| Walk | How it is made |
+| Name | What the module is given |
 |---|---|
-| `light` | by sight, with the phone and the app in light mode. The ordinary run that walked the journey is used when it saved its screens |
-| `dark` | the same in dark mode |
-| `large-text` | the phone's text is set to its largest for the walk, and put back |
-| `language=CODE` | the app is set to that language for the walk, and put back |
-| `by-ear`, `motion` | a module brings equipment: a way of perceiving, or a probe |
+| `light` | the journey as it was walked: by sight, with the phone and the app in light mode |
+| `dark`, `large-text`, `language=CODE` | the same steps, each with its screen as it looked in dark mode, with the largest text, or in that language. A second pass along the saved route keeps these pictures; no journey is walked that way |
+| `motion` (a module's `probe`) | the same steps, each with what the probe found while it watched the screen |
+| `by-ear` (a module's `view`) | a walk of its own, made with the module's way of perceiving |
 
-Every walk names its theme: dark for `dark`, light for every other one. The phone is set
-to it for the walk and put back. An app with a theme setting of its own may still show
-the other theme; code sees that from the screenshots, and the agent switches the app's
-theme before a journey starts (not in a walk by ear or in another language, where it
-cannot see the screen or may not press what it needs).
+A module does not have to care how its `Walked` was made: a step of a `dark` walk has a
+`screen` and a `picture` like any other. A screen that could not be kept another way (an
+open menu that closed when the phone was switched) is a step with no `screen`.
 
-Every walk starts from the emulator snapshot that is set. A walk other than `light` is
-made after the light walk of the same journey and follows its moves where the screens
-still match (`explore/replay.py`); the model decides only the moves that do not. A walk
-with a `view` of its own (by ear) is never replayed. A module does not have to care: a
-replayed step looks like any other, and says so in `Step.replayed`.
+Every walk starts from the emulator snapshot that is set, and is made in light mode. An
+app with a theme setting of its own may still show its dark theme; code sees that from
+the screenshots, and the agent switches the app's theme before a journey starts (not in
+a walk by ear, where it cannot see the screen). `Walked.wrong_theme` says when that
+failed.
+
+A walk made again only to keep more of each screen follows the saved walk's moves where
+the screens still match (`explore/replay.py`) and says so in `Step.replayed`.
 
 Which modules run when nothing is named: those whose `walk` is `light` and that are not
-`opt_in`. `all` adds every other walk of every module that is not `opt_in`.
+`opt_in`. `all` adds every other way of seeing that a module which is not `opt_in` can
+judge (`colours:dark`, `layout`, `motion`).
 
 A module names its usual walk (`walk`) and every walk it can judge (`walks`). A name
 ending in `=` takes a value from the pick: `walks=("language=",)` and the pick

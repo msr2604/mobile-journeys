@@ -245,7 +245,7 @@ So any part can be lifted into a repository of its own with exactly the parts it
 | Scorecard | `scorecard/` | findings laid against the WCAG 2.2 rules | nothing | **yes**, alone |
 | Module list | `modules.py` | every module, and how one is picked by name | the modules | no: it is the list |
 | Builder | `builder.py` | runs the picked modules: finds or asks for each walk, files results in `results.json` | kernel, `explore`, `module`, `scorecard` | no |
-| Activity | `activity.py` | what a running command is doing, written by the command itself: its steps, the step in hand, how it ended (`activity.json`) | `book`, `workspace` | with the kernel |
+| Activity | `activity.py` | what a running command is doing, written by the command itself: its steps, the step in hand, how it ended (`activity.json`). It is alive for as long as it holds the lock next to it (`activity.lock`), so a command that was killed is never taken for one that runs | `book`, `errors`, `workspace` | with the kernel |
 | Lessons | `lessons/` | counted facts from a run, suggested changes for a person | `book`, `llm` | with the kernel and `llm` |
 | Phone | `device/` | reading the screen and touching it (adb today) | `screen`, `errors` | **yes** |
 | Models | `llm/` | one structured answer per request (Claude plan or API) | `errors`, `imaging` | **yes** |
@@ -300,13 +300,36 @@ judged again without a phone; a walk can be given a `ScreenView` (how the agent 
 by sight, or by ear); and a walk can be given probes that look at each new screen and
 cannot touch the phone.
 
-**Walks for modules** run on a scratch copy of the journey list under `walks/<walk>/`,
-start from the emulator snapshot that is set, and put back every phone setting they
-change. A walk that sees a journey another way **replays** the light walk's moves
-(`explore/replay.py`): a move is replayed only on the same kind of screen, on a control
-found again without its words; elsewhere the model decides. A replayed move goes through
-the guard like any other, and the walk still gets its second look. A walk in another
-language may press only what the light walk pressed ([Safety](SAFETY.md)).
+**One walk, one second pass.** The light walk only walks. A second pass (`walks/capture/`)
+follows its saved moves and is given `Variant`s (`explore/view.py`): other ways to show a
+screen for a moment (dark mode, larger text, another language). The first time it reaches
+a screen, it shows it under each variant, saves the picture and the elements next to the
+step's own, and puts the phone back; nothing is pressed meanwhile. The builder then reads
+"the journey in dark mode" out of those pictures (`builder._from_capture`), so no journey
+is walked for a setting, and none in a language the guard cannot read
+([Safety](SAFETY.md)).
+
+"The same screen" means the same frame (`screen.frame_of`): the ids the app itself gave
+its controls, without what a web page inside it shows. Each picture records whether the
+variant showed the same frame; one that did not is never judged. When a screen is gone
+after it was photographed, code presses nothing: the agent is told and decides (it may
+have been a menu the switch closed, or a message that went away by itself). A way of
+seeing with no picture of a journey's screens is "not checked"; the light screens are
+never judged in its place. And code checks that a setting took: the theme of the dark
+pictures is measured, and at the largest text the two saved screens say whether any text
+grew.
+
+A walk made for modules runs on a scratch copy of the journey list under `walks/<walk>/`,
+starts from the emulator snapshot that is set, and puts back every phone setting it
+changes. The second pass **replays** the saved walk's moves (`explore/replay.py`): a move
+is replayed only on the same frame, on a control found again without its words; elsewhere
+the model decides. A replayed move goes through the guard like any other. After the model
+stepped in, the replay finds its place again from the screen in front: the screen of one
+of the next few moves means the moves before it are done or were not needed (a tip that
+did not show); the screen the last move was made on means that move did not hold, and
+nothing is skipped. A move that did not reach the phone stays the move in hand, and a
+move the model may just have made itself is not made again unless the control shows it
+was not (a switch that is still off).
 
 The rule everywhere: **code measures and compares, the model only perceives.** The model
 picks an item by ear or reports what it sees and how serious it is; code compares, measures

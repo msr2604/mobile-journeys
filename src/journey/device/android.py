@@ -53,6 +53,8 @@ class Adb:
             done = subprocess.run(cmd, capture_output=True, timeout=timeout, check=False)
         except subprocess.TimeoutExpired:
             raise DeviceError(f"adb {' '.join(args)[:80]}: no answer in {timeout:g} s") from None
+        except OSError as gone:                  # adb itself is gone or cannot start
+            raise DeviceError(f"adb could not be run: {gone}") from None
         if done.returncode:
             err = done.stderr.decode(errors="ignore").strip()[:200]
             raise DeviceError(f"adb {' '.join(args)[:80]}: {err}")
@@ -138,8 +140,9 @@ class AndroidDevice:
 
     # ---- looking -------------------------------------------------------------------
     def observe(self, screenshot: bool = True) -> Observation:
-        """One look at the phone. `screenshot=False` is a quick glance: the elements and
-        who is in front, without the picture (enough to re-check a screen before a tap)."""
+        """One look at the phone. `screenshot=False` is a quick glance: the elements, who
+        is in front and where the keyboard is, without the picture (enough to re-check a
+        screen before a tap)."""
         xml = self.reader.tree()
         png = b""
         if screenshot:
@@ -148,9 +151,9 @@ class AndroidDevice:
                 raise DeviceError("the device returned no screenshot")
         foreground = self.foreground()
         elements = uitree.in_front(uitree.parse(xml), foreground) if xml else []
+        shown, top = self._keyboard()
         return Observation(png=png, elements=tuple(elements), foreground=foreground,
-                           size=self.screen_size(),
-                           keyboard=self.keyboard_shown() if screenshot else False)
+                           size=self.screen_size(), keyboard=shown, keyboard_top=top)
 
     def close(self) -> None:
         self.reader.close()
@@ -182,12 +185,20 @@ class AndroidDevice:
         return self._size
 
     def keyboard_shown(self) -> bool:
+        return self._keyboard()[0]
+
+    def _keyboard(self) -> tuple[bool, int]:
+        """Whether the on-screen keyboard is up, and where it begins: the top of the part
+        of its window that takes touches, in pixels (0 when the phone does not say)."""
         try:
-            out = self._adb.text("shell", "dumpsys window InputMethod | grep -m2 -E "
-                                 "'isVisible=|isOnScreen=' || true", timeout=10)
+            out = self._adb.text("shell", "dumpsys window InputMethod | grep -m3 -E "
+                                 "'touchable region=|isVisible=|isOnScreen=' || true",
+                                 timeout=10)
         except DeviceError:
-            return False
-        return "isVisible=true" in out or "isOnScreen=true" in out
+            return False, 0
+        shown = "isVisible=true" in out or "isOnScreen=true" in out
+        m = re.search(r"touchable region=SkRegion\(\((\d+),(\d+),(\d+),(\d+)\)", out)
+        return shown, int(m.group(2)) if shown and m else 0
 
     # ---- raw input (the executor asks the guard before calling any of these) ---------
     def _input(self, *args: str) -> None:
@@ -227,6 +238,8 @@ class AndroidDevice:
         """Set a system setting; "" puts it back to "not set"."""
         if value == "":
             self._adb.text("shell", "settings", "delete", namespace, key)
+            if self.get_setting(namespace, key):         # some settings cannot be deleted
+                raise DeviceError(f"{namespace} {key} could not be unset")
         else:
             self._adb.text("shell", "settings", "put", namespace, key, value)
 
@@ -273,7 +286,9 @@ class AndroidDevice:
         self._adb.text("shell", "am", "force-stop", package)
 
     def installed(self, package: str) -> bool:
-        return f"package:{package}" in self._adb.text("shell", "pm", "list", "packages", package)
+        """The package itself is installed: not one whose name merely begins with it."""
+        listed = self._adb.text("shell", "pm", "list", "packages", package)
+        return f"package:{package}" in listed.split()
 
     def app_version(self, package: str) -> str:
         out = self._adb.text("shell", "dumpsys", "package", package)

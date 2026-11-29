@@ -3,6 +3,7 @@
 import argparse
 import json
 import logging
+import signal
 import sys
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
@@ -10,12 +11,12 @@ from pathlib import Path
 from typing import Any
 
 from journey import __version__, builder, modules, pipeline, score, scorecard
-from journey.activity import FAILED, PAUSED, how_ended, running
+from journey.activity import DONE, FAILED, PAUSED, STOPPED, how_ended, running
 from journey.book import read_book, read_events
 from journey.catalog import Platform, all_apps, find_app
 from journey.config import Settings, load_settings
 from journey.doctor import run_checks
-from journey.errors import JourneyError
+from journey.errors import JourneyError, PlanLimitError
 from journey.lessons import Decision, LessonBook
 from journey.live import app_state
 from journey.live.server import serve
@@ -57,6 +58,11 @@ def build_parser() -> argparse.ArgumentParser:
                             "apps.toml, else JOURNEY_SNAPSHOT)")
         p.add_argument("--rewalk", action="store_true",
                        help="walk every journey again, not only the new ones")
+        p.add_argument("--capture", default="", metavar="LIST",
+                       help="what else is kept of each new screen during the walk, so the "
+                            "modules need no second pass: dark, large-text, motion, "
+                            "language=CODE (default: nothing; `journey build` makes a "
+                            "second pass for what its modules need)")
         if p is not explore:
             p.add_argument("--source", type=Path, default=None)
     app_command("status", "print the journey list once")
@@ -132,12 +138,32 @@ def _module_commands(sub: Any, app_command: Callable[[str, str],
     one.add_argument("--json", action="store_true", help="print the result as JSON")
 
 
+def _end_like_ctrl_c() -> None:
+    """A closed terminal or a plain `kill` ends a command the way Ctrl-C does, so what it
+    was in the middle of is undone on the way out: a setting switched on the phone is put
+    back, and the record of the command says it was stopped."""
+    def interrupt(signum: int, frame: object) -> None:
+        raise KeyboardInterrupt
+
+    for name in ("SIGTERM", "SIGHUP"):
+        number = getattr(signal, name, None)             # SIGHUP is not on every system
+        if number is not None:
+            try:
+                signal.signal(number, interrupt)
+            except ValueError:                           # not the main thread: leave it
+                return
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    _end_like_ctrl_c()
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
                         format="%(asctime)s %(levelname)s %(message)s", datefmt="%H:%M:%S")
     try:
         return _dispatch(args)
+    except PlanLimitError as err:            # paused, not broken: run it again later
+        print(f"journey: paused: {err}", file=sys.stderr)
+        return 3
     except JourneyError as err:
         print(f"journey: {err}", file=sys.stderr)
         return 2
@@ -161,6 +187,17 @@ def exit_code(stopped: str) -> int:
     (or a person stopped it), 3 it paused at the plan's limit and can be run again later,
     1 it gave up because the model or the phone kept failing."""
     return {PAUSED: 3, FAILED: 1}.get(how_ended(stopped), 0)
+
+
+def ran_its_course(stopped: str) -> bool:
+    """The stage finished, so the stage after it may start. A stage a person stopped is
+    not a failure (exit code 0), and it is not a go-ahead either: `journey stop` ends the
+    command, not just the stage it happened to be in."""
+    return how_ended(stopped) == DONE
+
+
+def _why_not(stopped: str) -> str:
+    return "was stopped" if how_ended(stopped) == STOPPED else "did not finish"
 
 
 # ---- commands about the whole workspace --------------------------------------------
@@ -188,10 +225,15 @@ def _serve(settings: Settings, workspace: Workspace, args: argparse.Namespace) -
 
 # ---- commands about one app ----------------------------------------------------------
 def _research(ctx: pipeline.Context, args: argparse.Namespace) -> int:
+    return exit_code(_researched(ctx))
+
+
+def _researched(ctx: pipeline.Context) -> str:
+    """Run research, say how it went, and return its own account of how it ended."""
     done = pipeline.research(ctx)
     print(f"research: {done.journeys} journeys after {done.rounds} rounds "
           f"({done.probes} probes); {done.stopped}")
-    return exit_code(done.stopped)
+    return str(done.stopped)
 
 
 def _analyze(ctx: pipeline.Context, args: argparse.Namespace) -> None:
@@ -202,9 +244,15 @@ def _analyze(ctx: pipeline.Context, args: argparse.Namespace) -> None:
 
 
 def _explore(ctx: pipeline.Context, args: argparse.Namespace) -> int:
-    result = pipeline.explore(ctx, args.serial, args.snapshot, args.rewalk)
+    result = pipeline.explore(ctx, args.serial, args.snapshot, args.rewalk,
+                              capture=_capture(args))
     print(f"explore: {result.moves} moves; {result.stopped}")
     return exit_code(result.stopped)
+
+
+def _capture(args: argparse.Namespace) -> tuple[str, ...]:
+    """What `--capture` names. A wrong name is refused here, by whoever asks first."""
+    return pipeline.capture_names(getattr(args, "capture", ""))
 
 
 def _snapshot(settings: Settings, workspace: Workspace, args: argparse.Namespace) -> int:
@@ -226,6 +274,7 @@ def _run(ctx: pipeline.Context, args: argparse.Namespace) -> int:
     walk drives Android only."""
     walks = ctx.platform is Platform.ANDROID
     if walks:                            # before research, which is the part that costs
+        _capture(args)                   # a wrong --capture ends the command here
         pipeline.check_phone(ctx, args.serial, args.snapshot)
     source = args.source is not None or bool(ctx.app.repo(ctx.platform))
     steps = [pipeline.RESEARCH, *([pipeline.SOURCE] if source else []),
@@ -238,8 +287,8 @@ def _run(ctx: pipeline.Context, args: argparse.Namespace) -> int:
         else:
             activity.step(pipeline.SOURCE[0])
             print(_source_line(pipeline.analyze_source(ctx, args.source).summary()))
-        if exit_code(done.stopped):
-            print("walk: not started, because research did not finish")
+        if not ran_its_course(done.stopped):
+            print(f"walk: not started, because research {_why_not(done.stopped)}")
             return exit_code(done.stopped)
         if not walks:
             print("walk: skipped (the explorer drives Android today; iOS is counted from "
@@ -297,29 +346,31 @@ def _build(ctx: pipeline.Context, args: argparse.Namespace) -> int:
     rest = ",".join(n for n in names if n not in STAGES)
     # a wrong name fails before any stage; stages alone run no module
     picked = modules.picks(rest) if rest or not stages else []
-    code = 0
+    ended = ""                           # how the last stage ended, in its own words
     named = {"research": pipeline.RESEARCH, "source": pipeline.SOURCE, "walk": pipeline.EXPLORE}
     steps = [named[stage] for stage in STAGES if stage in stages]
     with running(ctx.space, "build", "Modules run" if picked else "Stages",
                  steps) as activity:
         if "research" in stages:
-            code = _research(ctx, args)
+            ended = _researched(ctx)
         if "source" in stages:
             activity.step(pipeline.SOURCE[0])
             print(_source_line(pipeline.analyze_source(ctx).summary()))
-        if "walk" in stages and not code:
+        if "walk" in stages and ran_its_course(ended):
             result = pipeline.explore(ctx, args.serial, args.snapshot)
             print(f"explore: {result.moves} moves; {result.stopped}")
-            code = exit_code(result.stopped)
-        if code:
-            print("build: stopped here, because a stage before the modules did not finish")
-        if not picked or code:
-            return code
+            ended = result.stopped
+        if not ran_its_course(ended):
+            print(f"build: stopped here, because a stage before the modules "
+                  f"{_why_not(ended)}")
+        if not picked or not ran_its_course(ended):
+            return exit_code(ended)
         results = pipeline.build(ctx, picked, tuple(args.journey), args.serial, args.rewalk,
                                  walk=not args.no_walk, snapshot=args.snapshot, say=print)
     counts = results["scorecard"]["counts"]
     print(f"build: {len(results['journeys'])} journeys have results; accessibility "
           f"scorecard: {counts['fails']} rules with evidence against them, "
+          f"{counts.get('to look at', 0)} with something to look at, "
           f"{counts['no problem found']} with no problem found, "
           f"{counts['not checked']} not checked. Saved to {ctx.space.results}")
     return 0
@@ -472,8 +523,8 @@ def _lessons(settings: Settings, workspace: Workspace, args: argparse.Namespace)
         print(f"    test:     {lesson.test}")
         if lesson.beyond:
             print(f"    beyond this app: {lesson.beyond}")
-        for signal in lesson.signals:
-            print(f"    fact:     {signal['fact']}")
+        for sign in lesson.signals:
+            print(f"    fact:     {sign['fact']}")
     return 0
 
 

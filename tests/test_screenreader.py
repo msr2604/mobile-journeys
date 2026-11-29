@@ -59,7 +59,7 @@ def test_a_small_target_is_measured_in_points() -> None:
     # on a 1080-pixel-wide phone a point is about 2.7 pixels: 54 pixels is about 20 points,
     # 80 pixels about 30
     report = audit(screen(el(0, "Close", bounds=(0, 0, 54, 54)),
-                          el(1, "Help", bounds=(0, 100, 80, 180)),
+                          el(1, "Help", bounds=(56, 0, 136, 80)),      # right beside it
                           el(2, "Open", bounds=(0, 200, 400, 400))))
     small = [f for f in report.findings if f.kind == "small_target"]
     tight = [f for f in report.findings if f.kind == "tight_target"]
@@ -68,6 +68,37 @@ def test_a_small_target_is_measured_in_points() -> None:
     assert "20 by 20 points; the rule asks for at least 24 by 24" in small[0].detail
     assert [f.index for f in tight] == [1]
     assert "30 by 30 points; the platforms advise at least 44 by 44" in tight[0].detail
+
+
+def test_a_small_target_with_room_around_it_does_not_break_the_rule() -> None:
+    """WCAG 2.5.8 lets a target under 24 points be when a circle 24 points across at its
+    middle touches no other target. It is still less than the platforms advise."""
+    alone = audit(screen(el(0, "Close", bounds=(500, 500, 554, 554)),
+                         el(1, "Open", bounds=(0, 1200, 400, 1400))))
+    kinds = {f.index: f.kind for f in alone.findings if "target" in f.kind}
+    assert kinds == {0: "tight_target"}
+
+
+def test_a_tiny_control_is_small_unless_an_edge_cut_it_off() -> None:
+    """Eight points across in the middle of the screen is a target nobody can hit, not a
+    sliver of something scrolled away. At the edge of the screen or of its list, it is."""
+    wide = (0, 0, 1080, 2400)
+    tiny = audit(screen(el(0, "", cls="android.widget.FrameLayout", clickable=False, bounds=wide),
+                        el(1, "Dot", bounds=(500, 500, 522, 522)),
+                        el(2, "Next", bounds=(524, 500, 624, 600))))
+    assert [f.index for f in tiny.findings if f.kind == "small_target"] == [1]
+    listed = el(0, "", cls="RecyclerView", clickable=False, scrollable=True,
+                bounds=(0, 300, 1080, 2000))
+    cut = audit(screen(listed, el(1, "Last row", bounds=(0, 1990, 1080, 2000)),
+                       el(2, "Row", bounds=(0, 1700, 1080, 1990))))
+    assert [f for f in cut.findings if "target" in f.kind] == []
+
+
+def test_points_are_worked_out_from_the_shorter_side_whichever_way_the_phone_is_held() -> None:
+    button = el(0, "Play", bounds=(100, 100, 230, 230))      # 48 points on a 1080-wide phone
+    sideways = Observation(png=b"", elements=(button,), foreground="com.example",
+                           size=(2400, 1080))
+    assert [f for f in audit(sideways).findings if "target" in f.kind] == []
     assert audit(screen(el(0, "Close", bounds=(0, 0, 80, 80))), points_per_pixel=1.0).findings == []
 
 

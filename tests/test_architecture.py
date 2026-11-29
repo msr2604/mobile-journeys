@@ -177,7 +177,7 @@ def test_the_dashboard_takes_only_the_journey_lists_read_functions() -> None:
 def test_the_dashboard_reads_a_commands_record_and_never_writes_one() -> None:
     """journey.activity holds the writer (Activity, running) next to the reader. The
     dashboard may name the reader and the words of the record, nothing that writes."""
-    reading = {"read", "alive", "RUNNING", "DONE", "NOW", "TODO", "PAUSED", "FAILED", "STOPPED"}
+    reading = {"read", "live", "RUNNING", "DONE", "NOW", "TODO", "PAUSED", "FAILED", "STOPPED"}
     for module, wanted in IMPORTS.items():
         if package(module) != "live":
             continue
@@ -211,7 +211,7 @@ ALLOWED: dict[str, set[str]] = {
     "catalog": {"errors"}, "workspace": {"catalog"}, "book": {"errors", "workspace"},
     "config": {"errors"},
     # what a running command says it is doing: a small file next to the journey list
-    "activity": {"book", "workspace"},
+    "activity": {"book", "errors", "workspace"},
     # ports and their adapters
     "llm": {"errors", "imaging"},
     "device": {"errors", "screen"},
@@ -236,7 +236,7 @@ ALLOWED: dict[str, set[str]] = {
     "scorecard": set(),
     # the one list of every module, and the builder that feeds picked modules their walks
     "modules": MODULES | {"errors", "module"},
-    "builder": KERNEL | {"explore", "module", "scorecard", "screen"},
+    "builder": KERNEL | {"explore", "imaging", "module", "scorecard", "screen"},
     # the views and the program around them
     "live": KERNEL | {"activity", "coverage", "explore", "imaging", "lessons", "research",
              "source"},

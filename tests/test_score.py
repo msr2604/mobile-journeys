@@ -9,6 +9,7 @@ from journey.score import (
     add_missed,
     answer,
     init_key,
+    lines,
     questions,
     read_key,
     score,
@@ -195,6 +196,35 @@ def test_a_second_look_that_could_not_look_is_not_graded() -> None:
                         "gallery": {"name": "Gallery", "real": True, "shown": True}}}
     s = score(key, book(("search", "unverified"), ("gallery", "unverified")), looks)
     assert (s.checks, s.shown_but_rejected) == (1, 1)    # only the one it really looked at
+
+
+def test_the_second_look_is_read_as_the_journey_list_really_writes_it() -> None:
+    """The list marks a second look with "check": true and gives its reason as the outcome
+    (Book.set_verdict). One that could not look ("not checked: ...") is no decision."""
+    events = [{"actor": "verifier", "kind": "status", "journey_id": "search",
+               "data": {"status": "unverified", "outcome": "not checked: plan limit",
+                        "check": True}},
+              {"actor": "verifier", "kind": "status", "journey_id": "gallery",
+               "data": {"status": "unverified", "outcome": "the result is not on screen",
+                        "check": True}},
+              {"actor": "verifier", "kind": "status", "journey_id": "save",
+               "data": {"status": "completed", "outcome": "the list shows it", "check": True}}]
+    assert second_looks(events) == {"search": None, "gallery": False, "save": True}
+
+
+def test_only_true_and_false_are_answers() -> None:
+    """A person who writes "no" in the key has not written false: it is not read as true
+    (nor as anything). It counts as not answered, and is asked for again."""
+    key = {"journeys": {"a": {"name": "A", "real": "no", "shown": None},
+                        "b": {"name": "B", "real": "", "shown": True},
+                        "c": {"name": "C", "real": True, "shown": True}}}
+    listed = book(("a", "completed"), ("b", "completed"), ("c", "completed"), ("d", "proposed"))
+    s = score(key, listed)
+    assert (s.judged, s.real, s.to_judge) == (1, 1, 3)       # a.real, a.shown, b.real
+    assert s.not_in_key == 1                                 # d is on the list, not in the key
+    assert any("not in the answer key yet" in line for line in lines(s))
+    assert [(q.journey_id, q.field) for q in questions(key, listed)] == [
+        ("a", "real"), ("a", "shown"), ("b", "real")]
 
 
 def test_an_answer_typed_at_the_missed_prompt_is_not_a_journeys_name(

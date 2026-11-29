@@ -138,6 +138,48 @@ def test_content_that_keeps_changing_for_more_than_five_seconds_needs_a_pause() 
     assert watch(look, sleep, now, seconds=8, interval=0.5).findings == []
 
 
+def test_how_long_a_screen_moved_is_read_off_the_clock() -> None:
+    """A carousel that turns every three seconds shows two changes in eight seconds: it is
+    watched on until it can be said that it moves. And a look that takes a second (a real
+    phone) does not make a moving screen look still."""
+    slow = [frame for n in range(12) for frame in frames((f"Slide {n}",)) * 6]   # every 3 s
+    look, sleep, now = watcher(slow)
+    carousel = watch(look, sleep, now, seconds=8, interval=0.5)
+    assert carousel.moving_for > 5
+    assert carousel.watched < 12                             # only as long as it takes to say
+    assert [f.kind for f in carousel.findings] == ["moves"]
+
+    clock = FakeClock()
+    slides = iter(frames(*[(f"Slide {n}",) for n in range(40)]))
+
+    def costly() -> Observation:
+        clock.advance(1.0)                                   # the look itself takes a second
+        return next(slides)
+
+    busy = watch(costly, clock.advance, lambda: float(clock.t), seconds=8, interval=0.5)
+    assert busy.moving_for > 5
+    assert [f.kind for f in busy.findings] == ["moves"]
+
+    twice = frames(("Home",), ("Home", "A"), ("Home", "A"), ("Home", "A"), ("Home", "A"),
+                   ("Home", "A"), ("Home", "A"), ("Home", "A", "B"))
+    look, sleep, now = watcher(twice)
+    updated = watch(look, sleep, now, seconds=8, interval=0.5)
+    assert (updated.changes, updated.moving_for) == (2, 0.0)   # updated twice: not moving
+    assert watch(*watcher(frames(("Home",))), seconds=8, interval=0.5).watched == 8.0
+
+
+@pytest.mark.parametrize(("name", "pauses"), [
+    ("Pause", True), ("Stop", True), ("Pause animation", True), ("Play/Pause", True),
+    ("Close", True), ("Close search", False), ("Playlists", False), ("Play Store", False),
+    ("Skip to content", False), ("Stopwatch", False),
+])
+def test_only_a_control_that_says_so_counts_as_a_way_to_pause(name: str, pauses: bool) -> None:
+    slides = [screen(*o.elements, el(9, name, bounds=(0, 2000, 300, 2200)))
+              for o in frames(*[(f"Slide {n}",) for n in range(30)])]
+    found = watch(*watcher(slides), seconds=8, interval=0.5).findings
+    assert (found == []) is pauses
+
+
 def test_a_message_that_goes_away_by_itself_is_reported_with_how_long_it_stayed() -> None:
     home, saved = ("Home",), ("Home", "Saved to list. Undo")
     look, sleep, now = watcher(frames(home, saved, saved, saved, saved, home))
@@ -164,13 +206,26 @@ def test_a_control_that_cannot_take_focus_blocks_a_keyboard_user() -> None:
     assert "\"Menu\" cannot take focus" in stuck.steps[1].why
 
 
-def test_a_long_press_or_a_sideways_swipe_needs_another_way() -> None:
+def test_a_long_press_or_a_sideways_swipe_only_a_finger_can_make_needs_another_way() -> None:
     home = screen(focusable(0, "Moon"))
     result = check_keys([KeyStep(home, "tap", 0, "List"), KeyStep(home, "long_press", 0, "List"),
                          KeyStep(home, "scroll", name="Gallery", direction="left"),
                          KeyStep(home, "scroll", name="List", direction="down")])
     assert result.verdict == "hard"
-    assert [s.outcome for s in result.steps] == ["ok", "gesture", "gesture", "skipped"]
+    assert [s.outcome for s in result.steps] == ["ok", "held", "gesture", "skipped"]
+
+
+def test_a_gesture_the_screen_offers_to_keys_and_switches_is_fine() -> None:
+    """A control that says it takes a long press can be long-pressed with a held Enter key
+    or from a switch's menu; something that says it scrolls can be scrolled with keys."""
+    row = focusable(0, "Moon", long_clickable=True)
+    pager = el(1, "", clickable=False, scrollable=True, bounds=(0, 300, 1080, 2000))
+    home = screen(row, pager)
+    result = check_keys([KeyStep(home, "long_press", 0, "List"),
+                         KeyStep(home, "scroll", name="Gallery", direction="left"),
+                         KeyStep(home, "scroll", 1, "Gallery", direction="right")])
+    assert result.verdict == "can be done"
+    assert [s.outcome for s in result.steps] == ["ok", "ok", "ok"]
 
 
 def test_a_screen_that_does_not_say_what_takes_focus_is_not_judged() -> None:
@@ -216,6 +271,29 @@ def test_each_rule_fails_is_clear_or_was_not_checked() -> None:
     assert by_id["2.1.1"].status == "not checked"           # the keyboard check did not run
     assert card.counts["fails"] == 3
     assert sum(card.counts.values()) == len(CRITERIA)
+
+
+def test_a_rule_fails_only_on_a_finding_that_breaks_it() -> None:
+    """A module says which of its findings break a rule and which are a place for a person
+    to look. One of the second kind does not turn a rule red."""
+    faint_edge = Evidence("field_contrast", "colours", "Search", "Home", "edge 1.2 to 1",
+                          breaks=False)
+    weak_icon = Evidence("icon_contrast", "colours", "Search", "Home", "icon 2.0 to 1")
+    look = {r.id: r for r in build([faint_edge], modules.rules(), {"colours"}).rows}
+    assert (look["1.4.11"].status, look["1.4.11"].findings) == ("to look at", 1)
+    both = {r.id: r for r in build([faint_edge, weak_icon], modules.rules(), {"colours"}).rows}
+    assert both["1.4.11"].status == "fails"                 # one that breaks it is enough
+    assert build([faint_edge], modules.rules(), {"colours"}).counts["to look at"] == 1
+
+
+def test_a_finding_is_laid_against_the_rule_it_is_really_about() -> None:
+    rules = modules.rules()
+    assert rules["keys"]["gesture"] == ("2.5.1",)           # a swipe only a finger can make
+    assert rules["keys"]["held"] == ("2.1.1",)              # a long press is no pointer gesture
+    # a message that goes away is about time; whether a screen reader hears of it (4.1.3)
+    # is not something watching the screen can tell
+    assert rules["motion"]["vanishing_message"] == ("2.2.1",)
+    assert "4.1.3" not in {c.id for c in CRITERIA}
 
 
 def test_nothing_is_called_met_and_the_table_can_be_pasted() -> None:

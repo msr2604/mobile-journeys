@@ -4,12 +4,16 @@ Some people cannot use a touch screen: they use a keyboard, a switch (one or two
 that step through the screen and select), or voice control. All of these work the same
 way underneath: focus moves from one control to the next, and the focused control is
 activated. WCAG 2.2 asks for it in 2.1.1 Keyboard, and in 2.5.1 Pointer Gestures that
-nothing needs a gesture a single press cannot replace.
+nothing needs a swipe along a path with no other way.
 
 For each step of a journey, with the screen's elements and the control that was used:
 
 - the control must be able to take focus. If it cannot, no key or switch gets to it.
-- a long press, a drag or a sideways swipe needs another way to do the same thing.
+- a long press is fine on a control that says it takes one: a held Enter key, a switch's
+  menu and a screen reader can all make it. On a control that does not say so, only a
+  finger can (2.1.1).
+- a sideways swipe is fine on something that says it scrolls: keys and switches scroll
+  it. Anywhere else it is a gesture only a finger can make (2.5.1).
 
 The check reads what each screen says about itself, so it finds controls that cannot take
 focus at all. It does not press keys on a live phone: stepping through a screen with
@@ -24,7 +28,8 @@ from typing import Any
 from journey.screen import Element, Observation
 
 CAN, HARD, BLOCKED, UNKNOWN = "can be done", "hard", "blocked", "not checked"
-OK, UNREACHABLE, GESTURE, SKIPPED = "ok", "unreachable", "gesture", "skipped"
+OK, UNREACHABLE, GESTURE, HELD, SKIPPED = "ok", "unreachable", "gesture", "held", "skipped"
+MIDDLE = 0.525               # of the screen's height: where a scroll with no target swipes
 PRESSES = ("tap", "type")
 
 
@@ -70,7 +75,7 @@ def check(steps: list[Step]) -> KeysResult:
         return KeysResult(UNKNOWN, "the screens of this walk do not say which controls can "
                                    "take focus, so nothing could be checked", results)
     stuck = [r for r in judged if r.outcome == UNREACHABLE]
-    gestures = [r for r in judged if r.outcome == GESTURE]
+    gestures = [r for r in judged if r.outcome in (GESTURE, HELD)]
     if stuck:
         first = stuck[0]
         return KeysResult(BLOCKED, f"blocked at step {first.number} "
@@ -88,13 +93,21 @@ def _step(number: int, step: Step) -> StepResult:
         return StepResult(number=number, screen=step.name, outcome=outcome, control=control,
                           why=why)
 
-    if step.kind == "long_press":
-        return result(GESTURE, _control(step), "it was done with a long press; a keyboard "
-                      "or a switch needs another way to do the same")
-    if step.kind == "scroll" and step.direction in ("left", "right"):
-        return result(GESTURE, "", "it was done with a sideways swipe; there must be "
-                      "buttons or another way to move the same content")
     target = next((e for e in step.screen.elements if e.index == step.target), None)
+    if step.kind == "long_press":
+        if target is not None and target.long_clickable:
+            return result(OK, _name(target), "")     # it says so: keys and switches can
+        return result(HELD, _control(step), "it was done with a long press on a control "
+                      "that does not say it takes one, so a keyboard or a switch cannot "
+                      "make it; it needs another way to do the same")
+    if step.kind == "scroll" and step.direction in ("left", "right"):
+        width, height = step.screen.size
+        at = target.center if target is not None else (width // 2, int(height * MIDDLE))
+        if any(e.scrollable and e.area > 0 and e.contains(*at) for e in step.screen.elements):
+            return result(OK, "", "")                # it says it scrolls: keys can scroll it
+        return result(GESTURE, "", "it was done with a sideways swipe on something that "
+                      "does not say it scrolls; there must be buttons or another way to "
+                      "move the same content")
     if step.kind not in PRESSES or target is None:
         return result(SKIPPED, "", "this step needs no single control")
     name = _name(target)

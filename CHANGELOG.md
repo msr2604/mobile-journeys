@@ -13,6 +13,8 @@ First public version, created by Mayuresh Raut.
 - Coverage: screens reached and paths taken, measured by the phone itself, never by the
   model.
 - Live dashboard, terminal view and a one-file report per run, with each run's model cost.
+  The dashboard has three views: Now (what is running, the phone's latest screen), Runs
+  (every run so far, any of which can be opened) and Issues (one row per kind of problem).
   While a command runs, the dashboard and `journey status` show its steps (done, now, to
   come), how far the step in hand is, and how it ended, from a record the command keeps.
 - Lessons: counted facts from a run turned into suggested changes for a person to decide.
@@ -30,17 +32,52 @@ First public version, created by Mayuresh Raut.
   words; and a scorecard against the WCAG 2.2 rules.
 - Colours measures, besides text, the contrast of every icon and every text field's edge
   against WCAG's 3 to 1 for the parts of a control, from the pixels.
-- Every walk names its theme. The ordinary walk is the light walk: the phone is set to
-  light mode (dark for the dark walk), code measures what the app really shows, and the
-  agent switches an app that keeps a theme of its own before a journey starts.
+- Largest text says, from code alone, when a control the journey used is no longer on
+  the screen at 200%. The scorecard says it is evidence on its rules, not a claim of
+  conformance.
+- The guard never taps the on-screen keyboard, reads labels in one form (full-width
+  letters, hidden characters, accents), reads a button drawn in pieces and an id that
+  says money or accounts, knows prices with the currency on either side, refuses long
+  numbers however they are spaced, and knows a field for a password or a code by what
+  it calls itself. Code never presses a control a second time after a capture; a phone
+  that cannot be put back ends the walk; `journey stop` ends the whole command.
+- The scorecard tells "fails" (a finding that breaks a rule) from "to look at" (one a
+  person should judge). A long press is no longer laid against 2.5.1, nor a message that
+  goes away against 4.1.3.
+- Motion reads how long a screen moved off the clock and watches a slow carousel long
+  enough to say. Contrast is compared as measured, large text is told by the font's size
+  whatever the letters, and a small target with room around it does not break 2.5.8.
+- The dashboard shows a command as running only while it is: by a lock the command
+  holds, never by a file that changed lately or a process id another process may get.
+  A run is "running" only when the running command is making it, a run that never
+  finished no longer counts its hours, a saved report asks no server, one picture that
+  cannot be drawn does not end the updates, and coming back to a list lands where one
+  was.
+- The second pass keeps to its recipe: after the model stepped in it finds its place
+  again from the screen in front, a move that missed stays the move in hand, a move the
+  model made itself is not made twice, and a wait or a restart is made again as it was.
+  Looking around has a budget for the run, and a wrong `--capture` or language is
+  refused before anything is spent. A screen is the same screen with nearly all the same
+  ids, as for the pictures kept of it; the pass does not find out again the theme the
+  light walk measured; and a replayed move is not made sooner than four seconds after
+  the move before it.
+- Code checks that a setting took: dark pictures that are light are "not checked", and
+  a screen where no text grew at the largest size is a finding.
+- The walk is a light walk: the phone is set to light mode, code measures what the app
+  really shows, and the agent switches an app that keeps a dark theme of its own before a
+  journey starts.
+- One walk and one second pass: the agent walks each journey once, in light mode. A
+  second pass follows the saved route and keeps each screen in dark mode, with the largest
+  text and in any language asked for, and watches it for motion. Nothing is pressed while
+  the phone is switched, so no journey is walked for a setting, and none in a language the
+  guard cannot read.
 - Every walk can start from an emulator snapshot (`journey snapshot save NAME`,
-  `JOURNEY_SNAPSHOT`), and a walk made for a module follows the light walk's moves
-  instead of asking the model for each one; every replayed move still passes the guard.
+  `JOURNEY_SNAPSHOT`), and a walk made again follows the saved walk's moves instead of
+  asking the model for each one; every replayed move still passes the guard.
 - `journey score APP --fill` asks the answer key's open questions one at a time.
 - iOS is source-count only: journeys are researched and screens counted from source;
   walking an app is Android only.
-- Localization module: the journey walked with the app in another language
+- Localization module: each screen of a journey shown in another language
   (`localization:fr`): untranslated words, translations that do not fit, placeholders
-  shown raw, formats, mirroring for right-to-left languages. Such a walk may press only
-  controls the light walk already pressed.
+  shown raw, formats, mirroring for right-to-left languages.
 - Your own apps (`apps.toml`) with source from any git repository or folder.

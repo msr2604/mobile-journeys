@@ -29,17 +29,29 @@ that keep it harmless, and where each one is enforced.
 | The system's own dialogs | on anything the system draws over the app, only deny, dismiss, close, back, no, skip and "got it" |
 | Paid context | "Subscribe", "Follow", "Continue" and similar are refused when the screen shows a price or a paid plan |
 | The user's data | "delete", "clear", "reset" only in a run started from an emulator snapshot, where the next run gets the data back. Deleting the account: never |
-| Typing | 1 to 80 plain characters; no addresses, links or long numbers; never a password field; Enter only in a search field, told by the field's own id and kind, never by words typed into it earlier. The field is tapped first, and that tap is judged like any other, so nothing drawn over the field is pressed |
+| Typing | 1 to 80 plain characters; no addresses, no links (also without "https://"), and no long numbers however they are spaced ("4242 4242 4242 4242", "+1 555-123-4567": six digits in all is long); never a field for a password, a code or a card, told by Android's password flag or by what the field calls itself (its id, its hint); Enter only in a search field, told by the field's own id and kind, never by words typed into it earlier. The field is tapped first, and that tap is judged like any other, so nothing drawn over the field is pressed; then the screen is read once more, and the text goes only into the field that was tapped |
+| The on-screen keyboard | never tapped. Its keys are not among the screen's elements, so a tap on one could not be judged (its Send key; a password typed key by key). The phone says where the keyboard begins; when it does not, the lower half of the screen is not tapped while the keyboard is up. Text goes in through typing, which is judged |
 | Gestures | never a swipe from the top edge (the system's notification panel, on Android and iOS); near the top, taps only on the app's own controls, never the status bar; never a sideways swipe on a row that can be pressed, in a list or in a plain stack of rows (swipe-to-delete); a sideways swipe on items side by side (a carousel) only scrolls them and is allowed. A long press is judged as a tap on the same control. A swipe is judged on the screen as it is when the finger moves, after the keyboard is put away |
-| What a screen asks | read from its plain text (headings, questions, dialog messages), never from the content of things one picks: a topic called "Publishing" or a quiz card about a treaty "signed" does not make "Next" or "Submit" risky; a dialog's text is always read |
+| What a screen asks | read from its plain text (headings, questions, dialog messages), never from the content of things one picks: a topic called "Publishing" or a quiz card about a treaty "signed" does not make "Next" or "Submit" risky; a dialog's text is always read, also in a dialog the app draws itself (text that shares a tappable frame with the button is its question); on a screen with little text, everything above the button is read, however far above |
 | Coordinates | a tap by x,y is checked against the control under the point and its wrappers, so it cannot get around a label rule |
 | A changed screen | the screen is read again right before every tap and every typed text; if what is under the finger is not what the model saw (a permission dialog or an offer appeared meanwhile), nothing is pressed |
 | An unreadable screen | when the screen's elements cannot be read at all, nothing is tapped: the guard fails closed |
 | Other apps | when another app comes to the front (browser, share sheet, dialer) the executor goes back at once |
 
-The same risky words are matched in Spanish, French, German, Italian, Portuguese, Dutch,
-Russian, Japanese, Chinese and Korean, and in joined or hyphenated forms ("Logout",
-"Log-out"). An icon-only button is judged by its resource id ("btnPublish").
+The main risky words (pay, buy, order, sign in, register, subscribe, publish, send,
+accept) are also matched in Spanish, French, German, Italian, Portuguese, Dutch, Russian,
+Japanese, Chinese and Korean, and in joined or hyphenated forms ("Logout", "Log-out").
+That list is short on purpose and far from complete: the guard reads English best, which
+is why every walk is made in English (see "Another language" below). Text is compared in
+one form: full-width letters, a zero-width space inside a word, capitals and accents make
+no difference. A price is known with its currency on either side ("$4.99", "4,99 €",
+"CHF 9.90").
+
+An icon-only button is judged by its resource id ("btnPublish"), wherever in the id the
+word stands. A button with a label is judged by its id too, for money and accounts only
+("Continue" with the id `btn_login`). A button drawn in pieces ("Sign" + "in") is read as
+one, the last sentence of a longer label ("No account? Register") as a button of its own,
+and a nameless control inside a tappable thing that names itself as that thing.
 
 A single stop word counts on a short label (a button) or as a label's first word ("Buy 1
 month of Plus"). A longer label that merely contains the word is content: an article called
@@ -47,9 +59,15 @@ month of Plus"). A longer label that merely contains the word is content: an art
 description, each child's text) is judged on its own, and a tap on a button's icon or a
 row's switch is judged as a tap on the button or row.
 
-One limit, stated plainly: inside web content the guard sees only what the accessibility
-tree exposes. A link drawn by a web page with no accessible node is tapped unseen; the
-executor still notices and undoes leaving the app.
+The limits, stated plainly:
+
+- Inside web content the guard sees only what the accessibility tree exposes. A link
+  drawn by a web page with no accessible node is tapped unseen; the executor still
+  notices and undoes leaving the app.
+- The guard goes by words. A button that pays or publishes under a name it does not know
+  ("Let's go") passes, unless a price, a question or an id beside it says more.
+- It is a guard for a signed-out walk on an emulator. It is not a reason to point journey
+  at an account that matters.
 
 ## What is allowed on purpose
 
@@ -61,10 +79,15 @@ stops at the step that would publish, pay or reach another person.
 
 - Emulators only. A phone named with `--serial` must be an emulator too; a physical phone
   is refused.
-- A walk may change three things on the phone for its length: light or dark mode (every
-  walk names its theme), text size, and the language of the app under test (only that
-  app's; never the phone's own language). Each is read first and put back afterwards,
-  whatever happens in between; a setting that cannot be read is not changed.
+- A walk sets the phone to light mode for its length. To keep a picture of a screen in
+  another way it switches, for a moment, dark mode, text size, or the language of the app
+  under test (only that app's; never the phone's own language). Each setting is read
+  first and put back afterwards, whatever happens in between (a closed terminal or a
+  `kill` ends the command the way Ctrl-C does, so it is put back then too); one that
+  cannot be read is not changed. Nothing is pressed while a setting is switched. Putting
+  a setting back is tried three times; if it still cannot be put back, the walk ends at
+  once and says what to set by hand: nothing is pressed on a phone left in another
+  language or text size.
 - An app that keeps a theme of its own may be switched by the agent, in the app's own
   settings, to the theme the walk is made for. That is a display setting, which the guard
   allows; the step passes the guard like any other and is asked to change nothing else.
@@ -81,37 +104,22 @@ stops at the step that would publish, pay or reach another person.
 - Every walk starts from the emulator snapshot that is set (`--snapshot NAME`, the app's
   own in `apps.toml`, or `JOURNEY_SNAPSHOT`). `journey snapshot save NAME` saves the
   emulator as it is; journey never saves or deletes one on its own.
+- When a screen is gone after it was photographed, code presses nothing to bring it
+  back: it cannot tell a menu that the switch closed from a message that went away by
+  itself, and a second press of "Save" would undo it. The agent is told, looks at the
+  screen and decides its next move, which passes the guard like any other.
 - A walk that follows an earlier walk's moves (replay) is not a way round the guard: each
   replayed move is handed to the executor like one the model chose and is checked the
   same way, and the walk gets the same second look.
 
-## Walks in another language
+## Another language
 
 The guard goes by words, and with the app set to another language most of those words
-are gone. So a walk in another language (`localization:fr`) is held to a stricter rule,
-in code (`safety/known.py`), on top of everything above:
-
-- Only a control that the light walk of the same journeys already pressed may be
-  pressed. Controls are matched by what does not change with the language: their id;
-  for a control with no id, the id of the text it holds, or the kind of screen it is on
-  together with the part of that screen it sits in, its kind and its place. So the third
-  button of one screen is never taken for the third button of another.
-- The system's shared ids never count: `android:id/button1` is the yes-button of every
-  dialog, so a dialog's buttons are never pressed in such a walk.
-- Each way of pressing is kept apart. Typing goes only into a field the light walk typed
-  into, and a long press only onto a control it long-pressed.
-- Only journeys that were already walked are walked, nothing is added to the list, and
-  there is no free exploration.
-- An app whose screens have no ids at all is not walked in another language: the module
-  says so and offers single screenshots instead.
-
-Known limit: rows of one list match each other. If a list holds both a row the light
-walk pressed and a harmful row with no id, this rule does not tell them apart. What is
-left there is the ordinary guard, which knows its main words in several languages, and
-the fixed list of journeys.
-
-A walk the guard stops this way is not held against the app: the module judges the
-screens the walk reached and says that it ended early.
+are gone. So **no journey is walked in another language.** The walk happens in the
+language the guard reads. To judge a translation, each new screen is shown in the other
+language for a moment, its picture and its elements are saved, and the app is put back.
+Nothing is pressed while the app is in the other language, so the guard never has to
+judge a button it cannot read.
 
 ## The model call
 

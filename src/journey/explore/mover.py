@@ -27,7 +27,7 @@ from journey.catalog import App, Platform
 from journey.device import uitree
 from journey.device.port import Device
 from journey.device.showing import parse_showing
-from journey.errors import DeviceError, LLMError, PlanLimitError
+from journey.errors import DeviceError, LLMError, NotRestoredError, PlanLimitError
 from journey.explore import prompts
 from journey.explore.executor import Executor, Outcome
 from journey.explore.recorder import Recorder, RunRecord, Step
@@ -36,10 +36,10 @@ from journey.explore.second_look import SecondLooks
 from journey.explore.settle import settled_look
 from journey.explore.turn import TURN_SCHEMA, ActionType, JourneyState, Turn, Worked
 from journey.explore.verifier import Verifier
-from journey.explore.view import Probe, ScreenView, Sighted
+from journey.explore.view import Probe, ScreenView, Sighted, Variant
 from journey.llm import LLM, Request, ask_with_retry
 from journey.safety import Guard
-from journey.screen import Observation
+from journey.screen import Observation, frame_of, same_frame
 from journey.stopping import QuietWindow
 
 log = logging.getLogger(__name__)
@@ -63,6 +63,26 @@ class Spent:
     cost_usd: float = 0.0
 
 
+CAPTURE_TRIES = 2            # times a variant may fail to show before the walk stops asking
+# A replayed move comes as fast as the phone answers, and an app that has just opened a
+# panel may show it before it is ready to be used (a tap two seconds after a contents
+# list opened did nothing; the same tap at the model's pace worked). So a replayed move
+# is not made sooner than this after the move before it.
+REPLAY_PACE_S = 4.0
+CLOSED = ("the screen changed while it was being photographed in other settings: a menu "
+          "or sheet may have closed, or a short message may have gone away by itself. "
+          "Look at the screenshot. Open it again only if the journey still needs it, and "
+          "do not repeat a move that has already done its work (saved, switched, added)")
+
+
+@dataclass(frozen=True, slots=True)
+class LastMove:
+    """The move that led to the screen now showing."""
+
+    kind: str                    # the kind of screen it was made on
+    said: str                    # the move in words: 'tap "Contents"'
+
+
 @dataclass(frozen=True, slots=True)
 class Moved:
     """What one move came to."""
@@ -79,7 +99,8 @@ class Mover:
                  settle_seconds: float = SETTLE_SECONDS,
                  background_checks: bool = True, view: ScreenView | None = None,
                  probes: tuple[Probe, ...] = (), fixed_list: bool = False,
-                 replayer: Replayer | None = None) -> None:
+                 replayer: Replayer | None = None,
+                 variants: tuple[Variant, ...] = ()) -> None:
         self._llm = llm
         self._device = device
         self._guard = guard
@@ -98,7 +119,19 @@ class Mover:
         self._fixed_list = fixed_list               # walk only what is listed: add nothing
         self._replayer = replayer                   # moves an earlier walk already made
         self._replaying = False                     # this move came from the replayer
+        self._acted_at = 0.0                        # when the last move was made
         self._probed: dict[str, Any] = {}           # what the probes found on this screen
+        self._variants = variants                   # other ways to show each new screen
+        # each frame, and the variants it has a picture under (or will not get one)
+        self._captured: dict[str, set[str]] = {}
+        self._capture_failed: Counter[str] = Counter()   # per variant: could not be shown
+        self._watched: set[str] = set()             # kinds of screen the probes have seen
+        self._last_move: LastMove | None = None     # the move that led to this screen
+        self._fragile: set[tuple[str, str]] = set() # moves that open what does not survive
+                                                    # a switch of setting
+        # the screen just captured: its frame, and under each variant what was seen and
+        # whether that was the same screen
+        self._variant_shots: tuple[str, dict[str, tuple[Observation, bool]]] = ("", {})
         self._settled = True
         self._visited: Counter[str] = Counter()     # the agent's names for screens seen
         self._structures: set[str] = set()          # kinds of screen seen (no model)
@@ -151,6 +184,7 @@ class Mover:
             notices.append(f"the app could not be reopened: {err}")
         self._last_acted = False
         self._fresh_start = True
+        self._last_move = None
 
     @property
     def last_screen(self) -> bytes:
@@ -177,8 +211,7 @@ class Mover:
             obs = self._observe(notices)
             kind = uitree.structure(obs.elements)
             new_screen = int(bool(obs.elements) and kind not in self._structures)
-            if new_screen and self._probes and not self._probed:
-                obs = self._probe(obs, notices)
+            obs, kind = self._look_closer(obs, kind, bool(focus_id) and not setup, notices)
             showing = self._showing()        # read with the screenshot, before any action
             looked = time.monotonic()
             fresh_start, self._fresh_start = self._fresh_start, False
@@ -189,8 +222,8 @@ class Mover:
                 turn, spent = self._decide(obs, focus_id, move, moves_max, history,
                                            notices, setup, goal)
         except (LLMError, DeviceError, ValueError) as err:
-            if isinstance(err, PlanLimitError):
-                raise
+            if isinstance(err, PlanLimitError | NotRestoredError):
+                raise                        # no more moves: the run ends
             self._failures += 1
             log.warning("turn failed (%d in a row): %s", self._failures, err)
             notices.append(f"the last turn failed ({str(err)[:120]}); try again")
@@ -228,6 +261,9 @@ class Mover:
 
     def _act(self, turn: Turn, obs: Observation, notices: list[str]) -> tuple[Outcome, str]:
         """Hand the chosen action to the executor; what did not happen becomes a notice."""
+        wait = REPLAY_PACE_S - (time.monotonic() - self._acted_at) if self._replaying else 0
+        if wait > 0:
+            self._sleep(wait)                    # see REPLAY_PACE_S
         pointed = (turn.action.type in (ActionType.TAP, ActionType.LONG_PRESS)
                    and not 0 <= turn.action.element < len(obs.elements))
         if pointed and not self._view.points:
@@ -235,10 +271,14 @@ class Mover:
                                      "used, not a point on the screen")
         else:
             outcome = self._executor.run(turn.action, obs)
+        self._acted_at = time.monotonic()
         if not outcome.done:
             notices.append(outcome.detail)
         self._after_action(notices)
-        return outcome, turn.action.describe(outcome.label)
+        said = turn.action.describe(outcome.label)
+        self._last_move = (LastMove(uitree.structure(obs.elements), said)
+                           if outcome.done else None)
+        return outcome, said
 
     def _observe(self, notices: list[str]) -> Observation:
         obs = self._look()
@@ -273,6 +313,89 @@ class Mover:
                 log.warning("a probe failed: %s", err)
         self._probed = found
         return self._observe(notices) if found else obs
+
+    def _look_closer(self, obs: Observation, kind: str, in_journey: bool,
+                     notices: list[str]) -> tuple[Observation, str]:
+        """What each kind of screen gets the first time a journey reaches it, before the
+        move is decided: the walk's probes, and a capture under each variant. Not while the
+        app is being got ready, nor while looking around: those screens are in no journey.
+        Returns the screen as it is afterwards, and its kind."""
+        if not in_journey or not obs.elements:
+            return obs, kind
+        if self._probes and not self._probed and kind not in self._watched:
+            self._watched.add(kind)
+            obs = self._probe(obs, notices)
+        if self._to_capture(frame_of(obs.elements)):
+            obs = self._capture(obs, notices)
+            kind = uitree.structure(obs.elements)
+        return obs, kind
+
+    def _to_capture(self, frame: str) -> list[Variant]:
+        """The variants this frame has no picture under yet. One that the phone has
+        failed to show `CAPTURE_TRIES` times is not tried again in this walk."""
+        have = self._captured.get(frame, set())
+        return [v for v in self._variants or ()
+                if v.name not in have and self._capture_failed[v.name] < CAPTURE_TRIES]
+
+    def _capture(self, obs: Observation, notices: list[str]) -> Observation:
+        """Keep a picture of this screen under every variant (dark mode, larger text,
+        another language). Nothing is pressed while a variant shows. A screen is taken once
+        per frame: an article is not taken again each time it has scrolled.
+
+        Switching a setting makes an app draw its screen again, and some screens do not
+        come back: an open menu or drawer closes. Each picture says whether it shows the
+        same screen; one that does not is kept for a person to look at and never judged.
+
+        When the screen is gone afterwards, nothing is pressed to bring it back. Code
+        cannot tell a menu that the switch closed from a short message that went away by
+        itself, and pressing "Save" a second time would undo it. The agent is told, and
+        decides its next move as ever, looking at the screen. What the same move opens is
+        not captured again, in this walk.
+
+        A variant the phone could not show is tried again the next time this screen is
+        seen. A setting that could not be put back ends the walk (`NotRestoredError`):
+        nothing is pressed on a phone that is still switched."""
+        came_by = self._last_move
+        opened_by = (came_by.kind, came_by.said) if came_by else None
+        frame = frame_of(obs.elements)
+        wanted = self._to_capture(frame)
+        have = self._captured.setdefault(frame, set())
+        if opened_by in self._fragile:
+            have.update(v.name for v in wanted)
+            return obs
+        taken: dict[str, tuple[Observation, bool]] = {}
+        counts = self._record.extra.setdefault("captures", {})
+        for variant in wanted:
+            tally = counts.setdefault(variant.name, {"taken": 0, "lost": 0})
+            try:
+                with variant.shown():
+                    seen = self._look()
+            except NotRestoredError:
+                raise
+            except DeviceError as err:
+                self._capture_failed[variant.name] += 1
+                tally["failed"] = tally.get("failed", 0) + 1
+                log.warning("could not show a screen as %s: %s", variant.name, err)
+                continue
+            have.add(variant.name)
+            same = same_frame(seen.elements, obs.elements)
+            tally["taken" if same else "lost"] += 1
+            taken[variant.name] = (seen, same)
+        waiting, _ = self._variant_shots
+        if waiting and waiting != frame:
+            # pictures of another screen that no step has kept yet are dropped here, so
+            # that screen is taken again the next time it is seen
+            self._captured.pop(waiting, None)
+        # the pictures are of the screen as it was before the phone was switched: they are
+        # saved with its frame, whatever the screen has become since
+        self._variant_shots = (frame, taken)
+        back = self._observe(notices)
+        if not same_frame(back.elements, obs.elements):
+            if opened_by:
+                self._fragile.add(opened_by)
+            counts["closed"] = counts.get("closed", 0) + 1
+            notices.append(CLOSED)
+        return back
 
     def _replay(self, focus_id: str, obs: Observation, setup: bool) -> Turn | None:
         """The next move of an earlier walk of this journey, when the screen matches it
@@ -341,6 +464,9 @@ class Mover:
         tree_file = self._recorder.save_tree(self._seq, obs)
         probed, self._probed = self._probed, {}
         probe_file = self._recorder.save_probe(self._seq, probed) if probed else ""
+        (frame, shown), self._variant_shots = self._variant_shots, ("", {})
+        variants = {name: self._recorder.save_variant(self._seq, name, seen, same, frame)
+                    for name, (seen, same) in shown.items()}
         if focus_id:
             self._book.add_shot(focus_id, shot_file, turn.screen, action, turn.note, ACTOR,
                                 thumb)
@@ -362,7 +488,8 @@ class Mover:
             direction="" if ending else turn.action.direction,
             replayed=self._replaying,
             seconds=spent.seconds, tokens_in=spent.tokens_in, tokens_out=spent.tokens_out,
-            cost_usd=round(spent.cost_usd + self.late_cost(), 4)))
+            cost_usd=round(spent.cost_usd + self.late_cost(), 4), variants=variants,
+            screen_kind=frame_of(obs.elements)))
         self._last_signature = signature
         self._last_png = obs.png
         self._last_refused = "refused by the guard" in outcome.detail

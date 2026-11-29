@@ -25,24 +25,23 @@ print(leftovers(["Bonjour %1$s", "settings_title", "Rechercher"]))
 print(same_as(["Rechercher", "Settings"], {"Settings", "Search"}))   # ['Settings']
 ```
 
-## A walk in another language
+## Another language, without walking in it
 
 ```mermaid
 sequenceDiagram
-    participant B as Builder
+    participant W as Second pass (in a language the guard reads)
     participant P as Phone
-    participant G as Guard
-    B->>P: set only this app's language (never the phone's)
-    loop each move of the light walk
-        B->>G: the same control, found without its words
-        G-->>B: allowed only if the light walk pressed it
-        B->>P: press it, save the screenshot
-    end
-    B->>P: put the app's language back
+    W->>P: the saved route reaches a new screen
+    W->>P: set only this app's language (never the phone's)
+    P-->>W: the screen in that language: picture and elements
+    W->>P: put the app's language back
+    Note over W,P: nothing is pressed while the app is in the other language
+    W->>P: the next move, as before
 ```
 
-The guard reads words, and in another language it cannot. So such a walk may press only
-what the light walk already pressed ([Safety](../../../docs/SAFETY.md)).
+The guard reads words, and in another language it cannot. So no journey is walked in
+another language: each screen is shown in it for a moment and photographed
+([Safety](../../../docs/SAFETY.md)).
 
 ## Inside
 

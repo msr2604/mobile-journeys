@@ -56,8 +56,9 @@ def settled_look(device: Device, sleep: Callable[[float], None], limit: float,
 def _layout(obs: Observation) -> tuple[object, ...]:
     """What is where. Stricter than `uitree.signature`: a list that is still scrolling has
     the same elements in other places, and a tap aimed at it would miss. The keyboard is
-    left out on purpose: a glance does not read it (only a full look does), so counting it
-    would make every screen with the keyboard up look as if it never came to rest."""
+    left out on purpose: it is not part of the app's layout. When it moves the app's
+    elements move with it, and that is seen here; when they do not, a tap aimed at them
+    still lands."""
     return (obs.foreground,
             tuple((e.cls, e.resource_id, e.label, e.bounds, e.checked, e.enabled)
                   for e in obs.elements))

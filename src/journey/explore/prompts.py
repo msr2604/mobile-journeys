@@ -210,11 +210,16 @@ def screen_block(obs: Observation) -> str:
     if len(lines) > MAX_ELEMENTS:
         more = f"\n(+{len(lines) - MAX_ELEMENTS} more elements not listed; scroll to reach them)"
         lines = lines[:MAX_ELEMENTS]
+    keys = "shown (its keys are never tapped: enter text with type)"
     head = (f"== This screen ==\nIn front: {obs.foreground or 'unknown'}. Keyboard: "
-            f"{'shown' if obs.keyboard else 'hidden'}.")
+            f"{keys if obs.keyboard else 'hidden'}.")
+    if not obs.elements:
+        # the guard cannot judge a tap on a screen it cannot read, so it refuses them all
+        return (head + "\nNo elements could be read (an animated or custom-drawn screen), "
+                "so nothing can be tapped here: wait, scroll, go back or restart.")
     if not lines:
-        return (head + "\nNo elements could be read (an animated or custom-drawn screen): "
-                "use the screenshot and x,y.")
+        return (head + "\nNo element here has a name or can be pressed: use the "
+                "screenshot and x,y.")
     return head + "\nElements (index, kind, label, what you can do):\n" + "\n".join(lines) + more
 
 

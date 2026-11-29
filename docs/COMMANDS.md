@@ -15,10 +15,10 @@ counted from source, and every command that walks an app is Android only.
 | `journey apps` | list the apps journey knows: built-in and yours |
 | `journey doctor` | check that this machine is ready |
 | `journey snapshot save NAME` / `journey snapshot list` | save the emulator as it is now, for walks to start from; list its snapshots |
-| `journey run APP [--snapshot NAME] [--rewalk] [--serial ID] [--source FOLDER]` | all three stages, then coverage and the report. The emulator and the app are checked first, before research spends anything. With `--platform ios`: research and the source count, no walk |
+| `journey run APP [--snapshot NAME] [--rewalk] [--capture LIST] [--serial ID] [--source FOLDER]` | all three stages, then coverage and the report. The emulator and the app are checked first, before research spends anything. With `--platform ios`: research and the source count, no walk |
 | `journey research APP` | stage 1: journeys from public information |
 | `journey analyze APP [--platform ios] [--source FOLDER] [--version-tag V]` | stage 2: screens and paths from the source code (cloned, or a folder you name; with `--version-tag`, at the tag for that app version: a clone that is already there is moved to it, and when no tag matches, that is said) |
-| `journey explore APP [--snapshot NAME] [--rewalk] [--serial ID]` | stage 3: the agent walks the journeys (Android only); `--rewalk` walks every journey again, not only new ones. `--snapshot` names the starting point for this run instead of the one that is set |
+| `journey explore APP [--snapshot NAME] [--rewalk] [--capture LIST] [--serial ID]` | stage 3: the agent walks the journeys (Android only); `--rewalk` walks every journey again, not only new ones. `--snapshot` names the starting point for this run instead of the one that is set. `--capture` also keeps each new screen another way during this walk: `dark`, `large-text`, `motion`, `language=CODE` (default: nothing; `journey build` makes one second pass for what its modules need) |
 | `journey serve [--port 8787]` | the live dashboard |
 | `journey status APP` / `journey watch APP` | the journey list in the terminal, once or live |
 | `journey stop APP` | ask the running stage to stop after its current step |
@@ -57,7 +57,7 @@ All optional, as environment variables:
 | `JOURNEY_QUIET_SECONDS` | `120` | the stop rule: how long "nothing new" lasts |
 | `JOURNEY_RESEARCH_PARALLEL` | `4` | research searches run at once |
 | `JOURNEY_MAX_MOVES` | `30` | most moves for one journey (a safety valve, not a goal) |
-| `JOURNEY_MAX_FREE_MOVES` | `40` | most moves in a row while looking around freely |
+| `JOURNEY_MAX_FREE_MOVES` | `40` | most moves spent looking around freely; the count starts again only after a journey was walked |
 | `JOURNEY_IMAGE_SIDE` | `1200` | longest side of the model's copy of a screenshot (0 = full size) |
 | `JOURNEY_SETTLE_SECONDS` | `3` | longest wait for the screen to stop changing (0 = no wait) |
 | `JOURNEY_CLAUDE` | found on `PATH` | where the `claude` program is |
@@ -76,12 +76,13 @@ workspace/apps/wikipedia/android/
   results.json         what the modules said, per journey, and the scorecard
   activity.json        what the running command is doing: its steps and how far it is
                        (what the dashboard's "now" card and `journey status` show)
-  walks/<walk>/        walks made for modules (light, dark, by-ear, language-fr...): their
-                       own copy of the list and their own runs
+  walks/<walk>/        walks made for modules (light, capture: the second pass, by-ear):
+                       their own copy of the list and their own runs
   runs/<run>/
     report.html        the dashboard frozen at the end of the run: open it, no server needed
     shots/  thumbs/    every screenshot, full size and small; shots/0001.json is the same
-                       screen as a screen reader gets it
+                       screen as a screen reader gets it; shots/0001.dark.png (and .json)
+                       the same screen in dark mode, and so on for what was kept
     steps.jsonl        every move: what the agent saw, thought and did, timing, cost
     coverage.json      which in-scope screens were reached and which paths were taken
     run.json           the run's settings and how it ended
@@ -90,17 +91,19 @@ workspace/apps.toml    your own apps (optional)
 workspace/sources/     source checkouts, one folder per repository
 ```
 
-On the dashboard you see, live:
+The dashboard has three views:
 
-- **What is running now**, in a card at the top: the command, each of its steps (done,
-  now, to come), how far the step in hand is, which journey it is on and roughly how long
-  that step still needs. When the command is over the card says how it ended; if it paused,
-  failed or its process died, it says where it stopped. The card goes away after an hour.
-- how many journeys are walked and how each ended, coverage (click "see which" for the
-  screens), moves, time and model cost
-- the journey being walked, with its screenshot strip
-- a log: what changed, or the agent's moves as they happen
+- **Now**: what is running, in one card (the command, its steps: done, now, to come; how
+  far the step in hand is and roughly how long it still needs). While a journey is being
+  walked, the phone's latest screen and the agent's last moves are next to it. Under that,
+  the run being made (or the latest one): journeys walked and how each ended, a few
+  numbers (coverage, time, cost), and the journeys with their screenshots. "More numbers"
+  and the log (the agent's moves, what changed, every event) are one click away.
+- **Runs**: every run so far, newest first: the runs of the whole list and every walk made
+  for modules (the light walk, the second pass, a walk by ear). Open one to see its
+  journeys and screenshots as they were in that run.
+- **Issues**: what the modules found, one row per kind of problem with the journeys it was
+  found in. The rule-by-rule scorecard and the page to pick modules are linked from it.
 
-While `journey build` makes a walk, the list shows that walk's own copy of the journeys,
-and says so above the list. The picker in the header switches between that walk, the
-whole list and its earlier runs, and the other walks made for modules.
+In a second pass's run, the screenshot viewer can show each screen as it was kept in dark
+mode, with the largest text, or in another language.

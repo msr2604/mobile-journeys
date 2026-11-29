@@ -9,15 +9,23 @@
 // Each page shows the short answer first and folds the rest: a verdict and one sentence
 // before the findings, the rules that fail before the ones that do not. `ui.open` is the
 // set of folds a person has opened, so a fold stays open when the page is drawn again.
-import { esc, plural } from "./format.js";
+import { dayTime, esc, plural } from "./format.js";
 import { STOPPED, journeysOf } from "./model.js";
 import { statusPill, shotStrip, sourceLinks, evidenceChips } from "./render.js";
 
-const VERDICT_TONE = {"passes": "ok", "no problem found": "ok", "check": "warn", "fails": "stop"};
+const VERDICT_TONE = {"passes": "ok", "no problem found": "ok", "check": "warn", "to look at": "warn", "fails": "stop"};
 const VERDICT_ORDER = {"fails": 0, "check": 1, "passes": 2};      // anything else comes last
 const SEVERITY_ORDER = {blocks: 0, serious: 1, minor: 2, hint: 3};
 const DEFAULT_VALUE = "fr";          // shown for a pick that takes a value (a language)
-const BACK = `<p class="back"><a href="#">← All journeys</a></p>`;
+const BACK = `<p class="back"><a href="#issues">← Issues</a></p>`;
+const EXAMPLES = 5;                  // the most repeated findings shown under an issue
+const SEVERITY_WORDS = {blocks: "blocks people", serious: "serious", minor: "minor", hint: "worth a look"};
+const SEVERITY_TONE = {blocks: "stop", serious: "warn"};
+
+// The way back from one journey: to the list it was opened from (`ui.back`).
+function backToList(ui) {
+  return `<p class="back"><a href="${esc((ui && ui.back) || "#")}">← Back to the list</a></p>`;
+}
 
 export function verdictChip(label, verdict) {
   const text = label ? `${label}: ${verdict}` : verdict;
@@ -95,7 +103,7 @@ function about(found) {
     .filter(([, v]) => typeof v !== "object").map(([k, v]) => `${esc(words(k))}: ${esc(v)}`);
   if (found.cost_usd) bits.push(`model cost $${esc(Number(found.cost_usd).toFixed(2))}`);
   if (found.walk) bits.push(`walk: ${esc(found.walk)}`);
-  if (found.at) bits.push(`judged ${esc(String(found.at).slice(0, 16).replace("T", " "))}`);
+  if (found.at) bits.push(`judged ${esc(dayTime(found.at) || found.at)}`);     // local time, like every other
   return bits.length ? `<p class="fine">${bits.join(" · ")}</p>` : "";
 }
 
@@ -134,7 +142,7 @@ function inOrder(results) {
 // ui = {picks, value, open}: what is ticked in the builder, and which folds are open
 export function journeyPage(state, journeyId, embedded, ui) {
   const j = journeysOf(state).find(x => x.id === journeyId);
-  if (!j) return `${BACK}<div class="empty">This journey is not on the list (any more).</div>`;
+  if (!j) return `${backToList(ui)}<div class="empty">This journey is not on the list (any more).</div>`;
   const entry = (state.results && state.results.journeys[journeyId]) || {};
   const steps = (j.steps || []).map(s => `<li>${esc(s)}</li>`).join("");
   const links = sourceLinks(j), pictures = shotStrip(state, j, embedded);
@@ -158,7 +166,7 @@ export function journeyPage(state, journeyId, embedded, ui) {
   const results = found.length ? found.map(([key, r]) => resultBlock(key, r, ui, j.id)).join("")
     : `<p class="fine">No module has been run on this journey yet.</p>`;
   const builder = builderPanel(state, ui, j.id);
-  return BACK + `<div class="pagehead">${statusPill(j.status)}<h2>${esc(j.name)}</h2></div>` +
+  return backToList(ui) + `<div class="pagehead">${statusPill(j.status)}<h2>${esc(j.name)}</h2></div>` +
     `<p class="goal">${esc(j.goal)}</p>` + walk +
     `<section class="panel"><h2>What the modules found <a class="link" href="#scorecard">scorecard →</a></h2>${glance}${results}</section>` +
     (builder ? `<section class="panel">${fold(`builder:${j.id}`, "<h2>Run more modules on this journey</h2>", builder, ui, "section")}</section>` : "");
@@ -178,6 +186,76 @@ function byJourney(results) {
     `${keys.map(k => `<th>${esc(labels[k])}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></div></section>`;
 }
 
+// Issues, not findings: one row per kind of problem a module found, with the journeys
+// it was found in. The same problem seen in twelve journeys is one issue, not twelve.
+// Each row: {pick, label, kind, severity, worse, findings, journeys: [[id, name]], examples:
+// [[text, journeys]]}. `severity` is how bad its findings mostly are; `worse` names a
+// worse one and how many findings have it ([severity, count]), or is null. The worst and
+// the most widespread come first.
+export function issues(results) {
+  const rows = new Map();
+  for (const [id, entry] of Object.entries((results && results.journeys) || {})) {
+    for (const [pick, r] of Object.entries(entry.results || {})) {
+      for (const f of r.findings || []) {
+        const key = `${pick}\n${f.kind}`;
+        if (!rows.has(key)) {
+          rows.set(key, {pick, label: r.label || pick, kind: f.kind, by: new Map(),
+                         findings: 0, seen: new Map(), texts: new Map()});
+        }
+        const row = rows.get(key);
+        row.findings += 1;
+        row.seen.set(id, entry.name || id);
+        row.by.set(f.severity, (row.by.get(f.severity) || 0) + 1);
+        if (!row.texts.has(f.detail)) row.texts.set(f.detail, new Set());
+        row.texts.get(f.detail).add(id);
+      }
+    }
+  }
+  const rank = severity => SEVERITY_ORDER[severity] ?? 9;
+  return [...rows.values()].map(row => {
+    const worstFirst = [...row.by.entries()].sort((a, b) => rank(a[0]) - rank(b[0]));
+    const usual = worstFirst.reduce((best, each) => (each[1] > best[1] ? each : best));
+    return {...row, severity: usual[0], worse: worstFirst[0][0] === usual[0] ? null : worstFirst[0]};
+  }).map(row => ({
+    pick: row.pick, label: row.label, kind: row.kind, severity: row.severity, worse: row.worse,
+    findings: row.findings,
+    journeys: [...row.seen.entries()],
+    examples: [...row.texts.entries()].map(([text, ids]) => [text, ids.size])
+      .sort((a, b) => b[1] - a[1]).slice(0, EXAMPLES),
+  })).sort((a, b) => (SEVERITY_ORDER[a.severity] ?? 9) - (SEVERITY_ORDER[b.severity] ?? 9)
+    || b.journeys.length - a.journeys.length);
+}
+
+function issueRow(row, ui) {
+  const inside = list(row.examples.map(([text, n]) =>
+      `${esc(text)}${n > 1 ? ` <b>(${plural(n, "journey")})</b>` : ""}`)) +
+    `<h4>Journeys</h4>` + list(row.journeys.map(([id, name]) =>
+      `<a href="#journey/${encodeURIComponent(id)}">${esc(name)}</a>`));
+  return `<tr><td><span class="chip tone-${SEVERITY_TONE[row.severity] || "idle"}">${esc(SEVERITY_WORDS[row.severity] || row.severity)}</span></td>` +
+    `<td>${esc(words(row.kind))}<br><span class="fine">${esc(row.label)}` +
+    (row.worse ? ` · ${esc(row.worse[1])} of ${esc(row.findings)} ${esc(SEVERITY_WORDS[row.worse[0]] || row.worse[0])}` : "") + `</span>` +
+    fold(`issue:${row.pick}:${row.kind}`, "examples", inside, ui) + `</td>` +
+    `<td>${plural(row.journeys.length, "journey")}</td></tr>`;
+}
+
+// What the modules found, as issues. The rule-by-rule table and the modules are a link away.
+export function issuesPage(state, ui) {
+  const found = issues(state.results);
+  const head = `<div class="pagehead"><h2>Issues</h2></div>`;
+  if (!state.results) {
+    return head + `<div class="empty">No module has been run yet. After a walk: <code>journey build ${esc(state.app.id)}</code></div>` +
+      `<p class="goal"><a class="link" href="#build">Pick modules</a></p>`;
+  }
+  const judged = Object.keys(state.results.journeys).length;
+  return head + `<p class="goal"><b>${found.length}</b> ${found.length === 1 ? "kind of problem" : "kinds of problem"} in ` +
+    `<b>${esc(judged)}</b> ${judged === 1 ? "journey" : "journeys"} judged. ` +
+    `<a class="link" href="#scorecard">Rule by rule</a> · <a class="link" href="#build">Modules</a></p>` +
+    (found.length
+      ? `<table class="card issues"><thead><tr><th>How bad</th><th>Problem</th><th>Found in</th></tr></thead>` +
+        `<tbody>${found.map(row => issueRow(row, ui)).join("")}</tbody></table>`
+      : `<div class="empty">The modules that ran found no problem.</div>`);
+}
+
 // The builder for the whole app: pick modules, then every journey against what was run.
 export function buildPage(state, ui) {
   const builder = builderPanel(state, ui, "");
@@ -190,8 +268,9 @@ export function buildPage(state, ui) {
 
 // One rule: what it asks in plain words first, its number and name after.
 function ruleRow(r, ui) {
+  const found = `${esc(r.findings)} in ${plural(r.journeys, "journey")}`;
   return `<tr class="${r.status === "fails" ? "bad" : ""}"><td>${esc(r.means)}<br><span class="fine">${esc(r.id)} ${esc(r.name)} · level ${esc(r.level)}</span></td>` +
-    `<td>${r.status === "fails" ? `${esc(r.findings)} in ${plural(r.journeys, "journey")}` : verdictChip("", r.status)}` +
+    `<td>${r.status === "fails" ? found : r.status === "to look at" ? `${verdictChip("", r.status)} ${found}` : verdictChip("", r.status)}` +
     (r.examples.length ? fold(`card:examples:${r.id}`, "examples", list(r.examples.map(esc)), ui) : "") +
     (r.status === "not checked" ? `<br><span class="fine">run: ${esc((r.covered_by || []).join(", "))}</span>` : "") + `</td></tr>`;
 }
@@ -200,7 +279,8 @@ function ruleTable(rows, second, ui) {
   return `<table class="card"><thead><tr><th>The rule asks that</th><th>${esc(second)}</th></tr></thead><tbody>${rows.map(r => ruleRow(r, ui)).join("")}</tbody></table>`;
 }
 
-// The whole app against the WCAG 2.2 rules: the rules with findings first, the rest folded.
+// The whole app against the WCAG 2.2 rules: the rules a finding breaks first, then the
+// ones with something for a person to look at; the rest folded.
 export function scorecardPage(state, ui) {
   const results = state.results, card = results && results.scorecard;
   if (!card) {
@@ -208,12 +288,13 @@ export function scorecardPage(state, ui) {
       `<code>journey build ${esc(state.app.id)}</code> after a walk, or <a href="#build">pick modules</a>.</div>`;
   }
   const of = status => card.rows.filter(r => r.status === status);
-  const failing = of("fails"), clear = of("no problem found"), unchecked = of("not checked");
+  const failing = of("fails"), look = of("to look at"), clear = of("no problem found"), unchecked = of("not checked");
   return BACK + `<div class="pagehead"><h2>Accessibility scorecard: ${esc(state.app.name)}</h2></div>` +
-    `<p class="goal"><b>${failing.length}</b> rules with findings · <b>${clear.length}</b> with no problem found · ` +
+    `<p class="goal"><b>${failing.length}</b> rules with findings · <b>${look.length}</b> to look at · <b>${clear.length}</b> with no problem found · ` +
     `<b>${unchecked.length}</b> not checked</p>` +
     `<section class="panel"><h2>Rules with findings</h2>` +
-    (failing.length ? ruleTable(failing, "Findings", ui) : `<p class="fine">None of the rules that were checked has a finding.</p>`) +
+    (failing.length ? ruleTable(failing, "Findings", ui) : `<p class="fine">None of the rules that were checked has a finding that breaks it.</p>`) +
+    (look.length ? `<h2>To look at</h2><p class="fine">Something a person should judge: it does not by itself show the rule is broken.</p>` + ruleTable(look, "Found", ui) : "") +
     (clear.length ? fold("card:clear", `${plural(clear.length, "rule")} with no problem found`, ruleTable(clear, "Result", ui), ui) : "") +
     (unchecked.length ? fold("card:unchecked", `${plural(unchecked.length, "rule")} not checked yet`, ruleTable(unchecked, "Result", ui), ui) : "") +
     `<p class="fine">${esc(card.note)}</p></section>` + byJourney(results);

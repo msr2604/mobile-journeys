@@ -14,10 +14,12 @@ effects what is going on.
         activity.progress(3, 30, "Save an article")
         activity.note("paused: the plan's limit was reached")     # how a stage ended
 
-The record carries the process id, so a reader can tell a command that is still running
-from one that died without saying so. One command runs per app at a time; a second one
-that starts while the first is alive does not write over its record (it fails a moment
-later on the app's lock anyway).
+A reader can tell a command that is still running from one that died without saying so:
+for as long as it runs, the command holds a lock on a file next to the record
+(`activity.lock`), and the system lets go of it the moment the process is gone, however
+it went. The record carries the process id too, but that is not what liveness goes by:
+a dead command's id may be given to another process. One command keeps the record per
+app at a time; a second one that starts while the first is alive does not write over it.
 
 Steps are named by a key: "research", "source", "explore" (the walk of the whole list),
 "wrap" (coverage, report and lessons), "walk:<walk>" (a walk made for modules) and "judge".
@@ -25,15 +27,18 @@ Steps are named by a key: "research", "source", "explore" (the walk of the whole
 Depends on: journey.book (its atomic file write) and journey.workspace only.
 """
 
+import fcntl
 import json
 import os
+import time
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
 
 from journey.book import write_json
+from journey.errors import PlanLimitError
 from journey.workspace import AppSpace
 
 SCHEMA = 1
@@ -69,6 +74,41 @@ def alive(pid: int) -> bool:
     return True
 
 
+LOCK_TRIES = 3               # a reader holds the lock for an instant to ask: try again
+
+
+def lock_of(path: Path) -> Path:
+    """The file a command holds a lock on for as long as it keeps the record at `path`."""
+    return path.with_suffix(".lock")
+
+
+def held(lock: Path) -> bool:
+    """Does a running command hold this lock? Asked by trying to share it for an instant."""
+    try:
+        with lock.open("rb") as handle:
+            try:
+                fcntl.flock(handle, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            except OSError:
+                return True
+            fcntl.flock(handle, fcntl.LOCK_UN)
+    except OSError:
+        return False
+    return False
+
+
+def live(path: Path, record: dict[str, Any] | None) -> bool:
+    """Is the command that wrote `record` still running? By its lock, when the record says
+    it holds one; a record from before commands held a lock goes by its process id."""
+    if record is None or record.get("ended_at"):
+        return False
+    if record.get("lock"):
+        return held(lock_of(path))
+    try:
+        return alive(int(record.get("pid") or 0))
+    except (TypeError, ValueError):
+        return False
+
+
 def read(path: Path) -> dict[str, Any] | None:
     """The record as plain data, or None when there is none (or it cannot be read)."""
     try:
@@ -94,18 +134,47 @@ class Activity:
         self._data: dict[str, Any] = {}
         self._mute = False                     # another command's record is there: hands off
         self._worst = DONE                     # the worst a stage has ended so far
+        self._lock: IO[str] | None = None      # held for as long as this command runs
 
     def begin(self, command: str, title: str, steps: Sequence[tuple[str, str]] = ()) -> None:
-        there = read(self._path)
-        if (there is not None and not there.get("ended_at") and there.get("pid") != self._pid
-                and alive(int(there.get("pid") or 0))):
+        if not self._take_lock():              # another command is alive and keeps the record
             self._mute = True
             return
         now = _stamp(self._clock)
         self._data = {"schema": SCHEMA, "command": command, "title": title, "pid": self._pid,
-                      "state": RUNNING, "outcome": "", "started_at": now, "updated_at": now,
-                      "ended_at": "", "steps": []}
+                      "lock": True, "state": RUNNING, "outcome": "", "started_at": now,
+                      "updated_at": now, "ended_at": "", "steps": []}
         self.plan(steps)
+
+    def _take_lock(self) -> bool:
+        """Take the lock that says "this command is running". False when another command
+        holds it. A folder that cannot be written is no reason to fail the work: then the
+        record is simply not kept."""
+        try:
+            self._path.parent.mkdir(parents=True, exist_ok=True)
+            handle = lock_of(self._path).open("a", encoding="utf-8")
+        except OSError:
+            return False
+        for attempt in range(LOCK_TRIES):
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                if attempt + 1 < LOCK_TRIES:
+                    time.sleep(0.05)           # a reader asking, for an instant
+                continue
+            self._lock = handle
+            return True
+        handle.close()
+        return False
+
+    def _let_go(self) -> None:
+        if self._lock is not None:
+            try:
+                fcntl.flock(self._lock, fcntl.LOCK_UN)
+                self._lock.close()
+            except OSError:
+                pass
+            self._lock = None
 
     def plan(self, steps: Sequence[tuple[str, str]]) -> None:
         """Add steps still to come, in order (a step already known keeps its place)."""
@@ -148,6 +217,7 @@ class Activity:
 
     def end(self, state: str = "", outcome: str = "") -> None:
         if not self._data or self._data.get("ended_at"):
+            self._let_go()
             return
         now = _stamp(self._clock)
         state = state or self._worst
@@ -157,6 +227,7 @@ class Activity:
         self._data.update(state=state, ended_at=now,
                           outcome=(outcome or self._data.get("outcome", ""))[:300])
         self._write()
+        self._let_go()
 
     def _steps(self) -> list[dict[str, Any]]:
         steps: list[dict[str, Any]] = self._data.setdefault("steps", [])
@@ -194,6 +265,9 @@ def running(space: AppSpace, command: str, title: str,
         yield activity
     except KeyboardInterrupt:
         activity.end(STOPPED, "interrupted")
+        raise
+    except PlanLimitError as err:            # the plan's limit: paused, not failed
+        activity.end(PAUSED, f"paused: {err}")
         raise
     except BaseException as err:
         activity.end(FAILED, f"failed: {err}")

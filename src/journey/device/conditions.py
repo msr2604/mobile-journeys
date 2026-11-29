@@ -13,12 +13,13 @@ them (Android: `settings put`, `cmd uimode`, `cmd locale`).
 """
 
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
+from functools import partial
 from typing import Protocol
 
-from journey.errors import DeviceError
+from journey.errors import DeviceError, NotRestoredError
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,21 +82,36 @@ def applied(device: Adjustable, condition: Condition) -> Iterator[None]:
     finally:
         failed: list[str] = []
         for ns, key, value in before:            # each on its own: one failure must not
-            try:                                 # leave the others changed
-                device.put_setting(ns, key, value)
-            except DeviceError as err:
+            err = _put_back(partial(device.put_setting, ns, key, value))  # leave the others
+            if err:
                 failed.append(f"{ns} {key} back to {value or 'not set'} ({err})")
         if condition.night:
-            try:
-                device.set_night_mode(night_before)
-            except DeviceError as err:
+            err = _put_back(partial(device.set_night_mode, night_before))
+            if err:
                 failed.append(f"dark mode back to {night_before} ({err})")
         if condition.language:
-            try:
-                device.set_app_language(condition.package, language_before or "")
-            except DeviceError as err:
+            err = _put_back(partial(device.set_app_language, condition.package,
+                                    language_before or ""))
+            if err:
                 was = language_before or "following the phone"
                 failed.append(f"the language of {condition.package} back to {was} ({err})")
         if failed:
-            raise DeviceError("the phone could not be put back as it was; set by hand: "
-                              + "; ".join(failed))
+            raise NotRestoredError("the phone could not be put back as it was; set by "
+                                   "hand: " + "; ".join(failed))
+
+
+RESTORE_TRIES = 3
+
+
+def _put_back(restore: Callable[[], None]) -> str:
+    """Put one setting back, trying again when the phone does not answer. "" when it
+    worked, else what went wrong the last time. Any error counts, not only the phone's
+    own: whatever happens, the next setting is still put back."""
+    said = ""
+    for _ in range(RESTORE_TRIES):
+        try:
+            restore()
+            return ""
+        except Exception as err:
+            said = str(err) or type(err).__name__
+    return said

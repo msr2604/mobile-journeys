@@ -29,6 +29,7 @@ list, so the real list, its statuses and its runs are never touched.
 import fcntl
 import json
 import re
+from collections import Counter
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
@@ -38,10 +39,13 @@ from typing import Any, Protocol
 
 from journey.book import read_book, write_json
 from journey.errors import ConfigError
-from journey.explore import read_probe, read_steps, read_tree
+from journey.explore import missing_from, read_probe, read_steps, read_tree
+from journey.imaging import theme_of
 from journey.module import (
+    BLOCKS,
     HINT,
     LIGHT,
+    SERIOUS,
     UNKNOWN,
     Module,
     Result,
@@ -53,7 +57,7 @@ from journey.module import (
 )
 from journey.scorecard import Evidence, Scorecard
 from journey.scorecard import build as lay_out
-from journey.screen import Observation, kind_of, screen_from_dict
+from journey.screen import Observation, frame_of, kind_of, screen_from_dict, text_grew
 from journey.workspace import AppSpace, RunSpace
 
 Say = Callable[[str], None]
@@ -111,6 +115,7 @@ class Material:
     walked: Walked
     run: str                     # the run's id
     usable: bool                 # it saved the screens, so modules have something to judge
+    folder: Path | None = None   # the run's folder
 
 
 # ---- the results file ---------------------------------------------------------------------
@@ -155,11 +160,16 @@ def _save(space: AppSpace, results: dict[str, Any], rules: Rules) -> None:
 # ---- a walk's saved material, as a module's input ------------------------------------------
 def material(space: AppSpace, walk: str, journey: dict[str, Any]) -> Material | None:
     """The newest saved walk of `journey` of the kind `walk`, or None when there is none.
+
     The light walk is the ordinary run that walked the journey, or a newer light walk made
-    for the modules; every other kind lives under `walks/<walk>/`."""
+    for the modules. Every other way of seeing a journey is either a walk of its own under
+    `walks/<walk>/` (by ear), or what the light walk captured of each screen that way (dark
+    mode, larger text, another language, what moved): whichever is newer."""
     found = _from_scratch(space.walk(walk), walk, journey)
     if walk != LIGHT:
-        return found
+        captured = _from_capture(space, walk, journey)
+        newer = captured is not None and (found is None or captured.run > found.run)
+        return captured if newer else found
     ordinary = _from_run(space, walk, journey)
     if ordinary is None:
         return found
@@ -169,6 +179,57 @@ def material(space: AppSpace, walk: str, journey: dict[str, Any]) -> Material | 
             and found.walked.finished:
         return found
     return ordinary
+
+
+CAPTURED = "captured"        # in a run's record: the ways of seeing its walk captured
+# Ways of seeing that are kept by a probe and not as pictures: they are read on the walk's
+# own screens. Every other way has pictures of its own, and without them nothing to judge.
+NO_PICTURES = ("motion",)
+
+
+def _from_capture(space: AppSpace, walk: str, journey: dict[str, Any]) -> Material | None:
+    """The journey seen another way, from pictures kept of each of its screens: the same
+    steps, each with the screen as that way showed it. They are kept by the second pass
+    along the saved route (`walks/capture/`), or by a light walk that was asked to capture
+    as it went: whichever is newer. None when neither captured this way."""
+    passes = []
+    for run in _runs(space.captures):            # newest first
+        steps = [s for s in read_steps(run) if s.get("journey_id") == journey["id"]]
+        ended = _read(run.root / WALK_FILE).get("journeys", {}).get(journey["id"])
+        if steps and ended is not None and _captured(run, walk):
+            passes.append(lambda run=run, ended=ended, steps=steps: _material(
+                run, walk, journey, ended, steps, variant=walk))
+    found = _newest_whole(passes)
+    light = material(space, LIGHT, journey)
+    if light is not None and light.folder is not None and (found is None or light.run > found.run):
+        run = RunSpace(light.folder)
+        steps = [s for s in read_steps(run) if s.get("journey_id") == journey["id"]]
+        if steps and _captured(run, walk):
+            ended = {"status": light.walked.ended, "outcome": light.walked.outcome,
+                     "stopped_by": light.walked.stopped_by}
+            found = _material(run, walk, journey, ended, steps, variant=walk)
+    return found
+
+
+def _captured(run: RunSpace, walk: str) -> bool:
+    return walk in ((_read(run.meta).get("extra") or {}).get(CAPTURED) or ())
+
+
+def _shown(run: RunSpace, variant: str) -> dict[str, dict[str, str]]:
+    """The files of each screen (by its frame) as `variant` showed it. A screen is
+    captured the first time a journey reaches it, which may be in another journey's steps."""
+    found: dict[str, dict[str, str]] = {}
+    for s in read_steps(run):
+        files = (s.get("variants") or {}).get(variant)
+        if not files or files.get("same") is False:
+            continue                             # it showed another screen: not this one's
+        frame = files.get("frame") or ""
+        if not frame:                            # saved before pictures named their frame
+            tree = read_tree(run, s.get("tree", ""))
+            frame = frame_of(tree.elements) if tree is not None else ""
+        if frame:
+            found.setdefault(frame, files)
+    return found
 
 
 def _from_run(space: AppSpace, walk: str, journey: dict[str, Any]) -> Material | None:
@@ -189,12 +250,27 @@ def _from_scratch(scratch: AppSpace, walk: str, journey: dict[str, Any]) -> Mate
     """From the newest walk under `walks/<walk>/` that walked this journey. How it ended is
     kept with the run (`walk.json`); the scratch list only knows the latest walk."""
     listed = {j["id"]: j for j in (read_book(scratch) or {}).get("journeys", [])}
+    walks = []
     for run in _runs(scratch):
         ended = _read(run.root / WALK_FILE).get("journeys", listed).get(journey["id"])
         steps = [s for s in read_steps(run) if s.get("journey_id") == journey["id"]]
         if ended is not None and steps:
-            return _material(run, walk, journey, ended, steps)
-    return None
+            walks.append(lambda run=run, ended=ended, steps=steps: _material(
+                run, walk, journey, ended, steps))
+    return _newest_whole(walks)
+
+
+def _newest_whole(newest_first: Sequence[Callable[[], Material]]) -> Material | None:
+    """The newest of these walks that is whole: it got to an end and kept its screens. A
+    walk a person stopped halfway must not hide the finished one made before it. When
+    none is whole, the newest of all (it says why there is nothing to judge)."""
+    first: Material | None = None
+    for read in newest_first:
+        found = read()
+        if found.usable and found.walked.finished:
+            return found
+        first = first or found
+    return first
 
 
 def _runs(space: AppSpace) -> list[RunSpace]:
@@ -214,12 +290,36 @@ def _read(path: Path) -> dict[str, Any]:
 
 
 def _material(run: RunSpace, walk: str, journey: dict[str, Any], ended: dict[str, Any],
-              steps: list[dict[str, Any]]) -> Material:
+              steps: list[dict[str, Any]], variant: str = "") -> Material:
+    """`variant`: read each step's screen as the walk captured it that way ("dark"), not
+    as the walk itself saw it. A way that keeps no pictures of its own (what moved, found
+    by a probe) reads the walk's own screens. When no screen of the journey was captured
+    that way (the phone could not show it), the material has no screens and is not usable."""
     probed = _probed(run)
+    own = bool(variant) and variant not in NO_PICTURES   # it has pictures of its own
+    shown = _shown(run, variant) if own else {}
     out = []
     for s in steps:
         screen = read_tree(run, s.get("tree", ""))
         shot = run.root / s["shot"] if s.get("shot") else None
+        if own:                                  # this kind of screen, as the variant shows
+            # it. A screen with no picture kept this way has nothing to judge here: the
+            # light screen is never put in its place.
+            files = shown.get(frame_of(screen.elements)) if screen is not None else None
+            probes = probed.get(kind_of(screen.elements), {}) if screen is not None else {}
+            light = screen
+            screen = read_tree(run, files["tree"]) if files else None
+            shot = run.root / files["shot"] if files else None
+            out.append(Step(
+                name=s.get("screen", ""), screen=screen,
+                picture=shot.read_bytes if shot is not None and shot.exists() else None,
+                kind=s.get("kind", ""), action=str(s.get("action", "")),
+                done=bool(s.get("done")), replayed=bool(s.get("replayed")), probed=probes,
+                missing=_missing(light, screen, s, variant),
+                grew=text_grew(light, screen)
+                if variant == LARGE_TEXT and light is not None and screen is not None
+                else None))
+            continue
         out.append(Step(
             name=s.get("screen", ""), screen=screen,
             picture=shot.read_bytes if shot is not None and shot.exists() else None,
@@ -229,14 +329,44 @@ def _material(run: RunSpace, walk: str, journey: dict[str, Any], ended: dict[str
             replayed=bool(s.get("replayed")),
             probed=probed.get(kind_of(screen.elements), {}) if screen is not None else {}))
     theme = (_read(run.meta).get("extra") or {}).get("theme") or {}
+    wanted, seen = str(theme.get("wanted", "")), str(theme.get("seen", ""))
+    if own:
+        # a captured way of seeing has its own theme. For dark mode it is measured from
+        # the pictures: an app that keeps a theme of its own stays light when the phone
+        # goes dark, and light pictures must not be judged as dark ones
+        wanted, seen = (DARK, _theme_shown(out)) if variant == DARK else ("", "")
     walked = Walked(
         id=journey["id"], name=journey.get("name", journey["id"]),
         goal=journey.get("goal", ""), done_when=journey.get("done_when", ""),
         steps=tuple(out), ended=ended.get("status", ""),
         outcome=ended.get("check") or ended.get("outcome", ""),
         stopped_by=ended.get("stopped_by", ""), walk=walk,
-        theme=str(theme.get("wanted", "")), theme_seen=str(theme.get("seen", "")))
-    return Material(walked, run.root.name, any(step.screen is not None for step in out))
+        theme=wanted, theme_seen=seen, captured=bool(variant))
+    return Material(walked, run.root.name, any(step.screen is not None for step in out),
+                    run.root)
+
+
+DARK, LARGE_TEXT = "dark", "large-text"      # captured ways of seeing that code can check
+
+
+def _theme_shown(steps: list[Step]) -> str:
+    """The theme most of these pictures plainly show ("light" or "dark"; "" when none
+    plainly shows either)."""
+    themes = Counter(theme_of(step.picture()) for step in steps if step.picture is not None)
+    themes.pop("", None)
+    return themes.most_common(1)[0][0] if themes else ""
+
+
+def _missing(light: Observation | None, shown: Observation | None, step: dict[str, Any],
+             variant: str) -> str:
+    """The name of the control this move used, when the same screen seen another way
+    (`shown`) does not have it. "" when it is there, and "" when that cannot be told.
+    Only a picture taken at this very move is of the screen the move was made on: a later
+    move on the same screen may use something that was scrolled to since."""
+    own = (step.get("variants") or {}).get(variant)
+    if not own or own.get("same") is False or light is None or shown is None:
+        return ""
+    return missing_from(light, int(step.get("target", -1)), shown)
 
 
 # Runs made before a step kept what it typed say it only in the step's words:
@@ -326,11 +456,19 @@ def _build(space: AppSpace, journeys: list[dict[str, Any]], picked: Sequence[Pic
                len(journeys))
     have: dict[tuple[str, str], Material | None] = {}
     why_not: dict[tuple[str, str], str] = {}
+    # the run each journey has of each walk before anything is walked: one walk can make
+    # several of them at once (the light walk captures dark mode, larger text...)
+    earlier = {(walk, j["id"]): found.run for walk in walks for j in journeys
+               if (found := material(space, walk, j)) is not None}
     for walk in walks:                           # the light walk first: others build on it
         missing = [j for j in journeys
                    if rewalk or not _usable(material(space, walk, j))]
-        before = {j["id"]: found.run for j in missing
-                  if (found := material(space, walk, j)) is not None}
+        before = {j["id"]: earlier[walk, j["id"]] for j in missing
+                  if (walk, j["id"]) in earlier}
+        if rewalk:                               # a walk made earlier in this build counts
+            missing = [j for j in missing
+                       if (found := material(space, walk, j)) is None
+                       or not _usable(found) or found.run == before.get(j["id"])]
         if missing and walker is not None:
             if walk != LIGHT:
                 # a walk that sees a journey another way follows its light walk, so that
@@ -451,7 +589,9 @@ def scorecard(results: dict[str, Any], rules: Rules) -> Scorecard:
             evidence += [Evidence(kind=f["kind"], check=found["module"],
                                   journey=entry.get("name", ""),
                                   where=" · ".join(x for x in (variant, f.get("where")) if x),
-                                  detail=f.get("detail", ""))
+                                  detail=f.get("detail", ""),
+                                  # as a module's own verdict goes: serious or worse fails
+                                  breaks=f.get("severity", SERIOUS) in (BLOCKS, SERIOUS))
                          for f in found.get("findings", [])
                          if isinstance(f, dict) and f.get("kind") and f.get("severity") != HINT]
     return lay_out(evidence, rules, ran)

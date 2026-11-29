@@ -21,14 +21,18 @@ journey report wikipedia        # report.html: the dashboard frozen, no server n
 
 ## What it shows
 
-- the journeys and how each ended, with a screenshot strip per journey
-- coverage, moves, time and model cost, and a log: what changed, the agent's moves live, or every event
+Three views, each with the short answer first:
+
+- **Now**: what is running (the command's steps: done, now, to come; how far the step in
+  hand is; how the command ended), read from the record the command keeps
+  (`activity.json`). While a journey is walked: the phone's latest screen and the agent's
+  last moves. Then the run being made, or the latest: journeys and how each ended,
+  coverage, time and cost, a screenshot strip per journey, and a log one click away
+- **Runs**: every run so far (`history` in the state): the whole list's runs and each walk
+  made for modules. Any of them can be opened
+- **Issues**: what the modules found, one row per kind of problem; from there the
+  scorecard, and a page to pick modules, which writes the `journey build` command to copy
 - a page per journey with what every module found
-- a page to pick modules, which writes the `journey build` command for you to copy
-- what is running now: the command's steps (done, now, to come), how far the step in hand
-  is, and how the command ended. Read from the record the command keeps (`activity.json`)
-- while `journey build` walks, that walk live: its list, screenshots and moves. The run
-  picker also offers the whole list and every earlier walk for modules
 
 It starts nothing and changes nothing: it binds to 127.0.0.1, answers only to a local
 host name, handles only GET, and serves only the page, the state and screenshots from

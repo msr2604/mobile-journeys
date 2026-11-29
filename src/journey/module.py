@@ -90,6 +90,10 @@ class Step:
     replayed: bool = False                       # the move was replayed, not decided
     done: bool = True                            # the move reached the phone
     probed: Mapping[str, Any] = field(default_factory=dict)  # what the walk's probes found here
+    missing: str = ""                            # the control this move used, by name, when
+    #                                              this way of seeing its screen lacks it
+    grew: bool | None = None                     # with the largest text: did any text on
+    #                                              this screen get bigger (None: not known)
 
 
 @dataclass(frozen=True, slots=True)
@@ -112,6 +116,8 @@ class Walked:
     #                                              "dark" ("" when it was not recorded)
     theme_seen: str = ""                         # the theme the app really showed, measured
     #                                              from its screens ("" when not known)
+    captured: bool = False                       # not walked this way: these are pictures
+    #                                              kept of each screen along the light route
 
     @property
     def wrong_theme(self) -> str:
@@ -168,9 +174,11 @@ def stuck(walked: Walked, kind: str) -> Finding | None:
 
     That can only be said when the light walk is known and did get through. A walk that
     journey's own guard stopped, or that needs an account or money, is not one: that says
-    nothing about the setting (see `cut_short`)."""
+    nothing about the setting (see `cut_short`). Nor do pictures kept along the light
+    route (`captured`): nothing was walked under the setting, so where the pass that took
+    them ended says nothing about it."""
     plain = walked.reference
-    if (walked.walk == LIGHT or walked.ended in ("completed", "unverified")
+    if (walked.walk == LIGHT or walked.captured or walked.ended in ("completed", "unverified")
             or walked.stopped_by in NOT_THE_SETTING
             or plain is None or plain.ended not in ("completed", "unverified")):
         return None
@@ -187,6 +195,9 @@ def cut_short(walked: Walked) -> str:
     why = ("journey's safety guard stopped it" if walked.stopped_by == GUARD
            else f"it stopped: {walked.stopped_by.replace('_', ' ')}" if walked.stopped_by
            else "it could not go on")
+    if walked.captured:
+        return (f"; the pass that photographed the screens ended early ({why}), so the "
+                "screens after that were not seen")
     return f"; the walk ended early ({why}), so the screens after that were not seen"
 
 

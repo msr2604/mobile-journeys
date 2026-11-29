@@ -28,6 +28,10 @@ from journey.screenreader import BY_EAR, READER
 from journey.words import WORDS
 
 VALUE = re.compile(r"[A-Za-z0-9]+(-[A-Za-z0-9]+)*")       # what may follow a colon: fr, pt-BR
+# ...and for a language, a language tag: the same shape the phone is asked with
+# (journey.device.conditions.LANGUAGE_TAG), so that "french" is refused when it is typed,
+# not after a walk was made for it
+LANGUAGE_VALUE = re.compile(r"[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*")
 
 ALL: tuple[Module, ...] = (READER, BY_EAR, KEYS, COLOURS, LAYOUT, MOTION, WORDS, LOCALIZATION)
 
@@ -79,7 +83,8 @@ def pick(text: str) -> Pick:
     if variant in module.walks:
         return Pick(module, variant)
     if takes_value:
-        if not VALUE.fullmatch(variant):
+        shape = LANGUAGE_VALUE if takes_value[0] == "language=" else VALUE
+        if not shape.fullmatch(variant):
             raise ConfigError(f"{variant!r} is not a value for {key}; use one like "
                               f"{key}:fr or {key}:pt-BR")
         return Pick(module, takes_value[0] + variant)
