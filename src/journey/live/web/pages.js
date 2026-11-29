@@ -9,7 +9,7 @@
 // Each page shows the short answer first and folds the rest: a verdict and one sentence
 // before the findings, the rules that fail before the ones that do not. `ui.open` is the
 // set of folds a person has opened, so a fold stays open when the page is drawn again.
-import { dayTime, esc, plural } from "./format.js";
+import { dayTime, esc, plural, runStarted } from "./format.js";
 import { STOPPED, journeysOf } from "./model.js";
 import { statusPill, shotStrip, sourceLinks, evidenceChips } from "./render.js";
 
@@ -102,9 +102,22 @@ function about(found) {
   const bits = Object.entries(found.facts || {})
     .filter(([, v]) => typeof v !== "object").map(([k, v]) => `${esc(words(k))}: ${esc(v)}`);
   if (found.cost_usd) bits.push(`model cost $${esc(Number(found.cost_usd).toFixed(2))}`);
-  if (found.walk) bits.push(`walk: ${esc(found.walk)}`);
   if (found.at) bits.push(`judged ${esc(dayTime(found.at) || found.at)}`);     // local time, like every other
   return bits.length ? `<p class="fine">${bits.join(" · ")}</p>` : "";
+}
+
+// Which walk a result was judged on, and when that walk was made: "Judged on the second
+// pass of Nov 29, 10:26 AM". The server names the kind of walk (`judged_on`) and says when
+// a newer walk would be judged now (`out_of_date`). "" when the result names no run: it was
+// not judged on any walk.
+export function judgedOn(found) {
+  if (!found.run) return "";
+  const when = dayTime(runStarted(found.run));
+  const what = found.judged_on || (found.walk ? `the ${found.walk} walk` : "");
+  if (!what) return "";
+  const stale = found.out_of_date
+    ? ` · <span class="stale" title="${esc(found.out_of_date_why || "")}">out of date: build again</span>` : "";
+  return `<p class="fine">Judged on ${esc(what)}${when ? ` of ${esc(when)}` : ""}${stale}</p>`;
 }
 
 // Findings of one kind together, the kinds that matter most first: {kind, severity, items}.
@@ -129,7 +142,7 @@ export function resultBlock(key, found, ui, where) {
     `<h4>${esc(words(g.kind))} <small>${esc(g.severity === "hint" ? "a place to look" : g.severity)}</small></h4>` +
     list(g.items.map(f => `${f.where ? `<b>${esc(f.where)}</b>: ` : ""}${esc(f.detail)}`))).join("");
   return `<div class="check"><h3>${esc(found.label || key)} ${verdictChip("", found.verdict)}</h3>` +
-    (found.summary ? `<p>${esc(found.summary)}</p>` : "") +
+    (found.summary ? `<p>${esc(found.summary)}</p>` : "") + judgedOn(found) +
     (groups.length ? fold(`result:${where || ""}:${key}`, counted, detail + about(found), ui) : "") + `</div>`;
 }
 
@@ -189,7 +202,8 @@ function byJourney(results) {
 // Issues, not findings: one row per kind of problem a module found, with the journeys
 // it was found in. The same problem seen in twelve journeys is one issue, not twelve.
 // Each row: {pick, label, kind, severity, worse, findings, journeys: [[id, name]], examples:
-// [[text, journeys]]}. `severity` is how bad its findings mostly are; `worse` names a
+// [[text, journeys]], stale}. `stale`: how many of those journeys have this result out of
+// date (judged on an older walk than a build would judge now). `severity` is how bad its findings mostly are; `worse` names a
 // worse one and how many findings have it ([severity, count]), or is null. The worst and
 // the most widespread come first.
 export function issues(results) {
@@ -200,11 +214,12 @@ export function issues(results) {
         const key = `${pick}\n${f.kind}`;
         if (!rows.has(key)) {
           rows.set(key, {pick, label: r.label || pick, kind: f.kind, by: new Map(),
-                         findings: 0, seen: new Map(), texts: new Map()});
+                         findings: 0, seen: new Map(), texts: new Map(), stale: new Set()});
         }
         const row = rows.get(key);
         row.findings += 1;
         row.seen.set(id, entry.name || id);
+        if (r.out_of_date) row.stale.add(id);
         row.by.set(f.severity, (row.by.get(f.severity) || 0) + 1);
         if (!row.texts.has(f.detail)) row.texts.set(f.detail, new Set());
         row.texts.get(f.detail).add(id);
@@ -220,6 +235,7 @@ export function issues(results) {
     pick: row.pick, label: row.label, kind: row.kind, severity: row.severity, worse: row.worse,
     findings: row.findings,
     journeys: [...row.seen.entries()],
+    stale: row.stale.size,
     examples: [...row.texts.entries()].map(([text, ids]) => [text, ids.size])
       .sort((a, b) => b[1] - a[1]).slice(0, EXAMPLES),
   })).sort((a, b) => (SEVERITY_ORDER[a.severity] ?? 9) - (SEVERITY_ORDER[b.severity] ?? 9)
@@ -233,7 +249,8 @@ function issueRow(row, ui) {
       `<a href="#journey/${encodeURIComponent(id)}">${esc(name)}</a>`));
   return `<tr><td><span class="chip tone-${SEVERITY_TONE[row.severity] || "idle"}">${esc(SEVERITY_WORDS[row.severity] || row.severity)}</span></td>` +
     `<td>${esc(words(row.kind))}<br><span class="fine">${esc(row.label)}` +
-    (row.worse ? ` · ${esc(row.worse[1])} of ${esc(row.findings)} ${esc(SEVERITY_WORDS[row.worse[0]] || row.worse[0])}` : "") + `</span>` +
+    (row.worse ? ` · ${esc(row.worse[1])} of ${esc(row.findings)} ${esc(SEVERITY_WORDS[row.worse[0]] || row.worse[0])}` : "") +
+    (row.stale ? ` · <span class="stale">out of date in ${esc(plural(row.stale, "journey"))}: build again</span>` : "") + `</span>` +
     fold(`issue:${row.pick}:${row.kind}`, "examples", inside, ui) + `</td>` +
     `<td>${plural(row.journeys.length, "journey")}</td></tr>`;
 }
@@ -247,8 +264,10 @@ export function issuesPage(state, ui) {
       `<p class="goal"><a class="link" href="#build">Pick modules</a></p>`;
   }
   const judged = Object.keys(state.results.journeys).length;
+  const stale = Number(state.results.out_of_date) || 0;
   return head + `<p class="goal"><b>${found.length}</b> ${found.length === 1 ? "kind of problem" : "kinds of problem"} in ` +
     `<b>${esc(judged)}</b> ${judged === 1 ? "journey" : "journeys"} judged. ` +
+    (stale ? `<span class="stale">${esc(plural(stale, "result"))} out of date: build again.</span> ` : "") +
     `<a class="link" href="#scorecard">Rule by rule</a> · <a class="link" href="#build">Modules</a></p>` +
     (found.length
       ? `<table class="card issues"><thead><tr><th>How bad</th><th>Problem</th><th>Found in</th></tr></thead>` +

@@ -48,6 +48,11 @@ First public version, created by Mayuresh Raut.
   walk of the build is made.
 - After the look in Settings and menus, a run that started from a snapshot loads it
   again, so a setting switched in that look cannot carry into the walks.
+- Each module result says which walk it was judged on, and when: "Judged on the second
+  pass of Nov 29, 10:26 AM". A result judged on a walk older than the journey's light
+  walk, or with a newer walk of its kind saved, is out of date: the journey page and Issues
+  say "out of date: build again", and `journey build` and `journey scorecard` end with a
+  one-line warning on stderr.
 - The README works as the package's page on PyPI too: its links are full addresses and
   its diagram is a picture. Research's blocked sites are blocked with their subdomains.
 - The guard never taps the on-screen keyboard, reads labels in one form (full-width

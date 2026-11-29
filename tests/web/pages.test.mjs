@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildCommand, buildPage, builderPanel, byKind, choices, issues, issuesPage, journeyPage, resultBlock, scorecardPage } from "../../src/journey/live/web/pages.js";
+import { buildCommand, buildPage, builderPanel, byKind, choices, issues, issuesPage, journeyPage, judgedOn, resultBlock, scorecardPage } from "../../src/journey/live/web/pages.js";
 import { journeyRow, tiles } from "../../src/journey/live/web/render.js";
 import { journey, state } from "./fixtures.mjs";
 
@@ -60,7 +60,7 @@ test("a journey's page gives the short answer first and folds the rest", () => {
   assert.match(html, /<h4>lost <small>blocks<\/small><\/h4>.*<b>step 2 · Home<\/b>: nothing mentions &lt;b&gt;tabs&lt;\/b&gt;/s);
   assert.match(html, /<h4>may look <small>a place to look<\/small><\/h4>/);
   assert.ok(html.includes("a button with no &lt;name&gt;"));
-  assert.ok(html.includes("steps: 2") && html.includes("model cost $0.12") && html.includes("walk: light"));
+  assert.ok(html.includes("steps: 2") && html.includes("model cost $0.12") && html.includes("Judged on the light walk"));
   assert.ok(!html.includes("stops:"), "facts that are lists are not shown");
   // the plan and the builder are folded too
   assert.match(html, /<details data-key="plan:a"><summary>Expected steps and sources<\/summary>/);
@@ -207,4 +207,35 @@ test("a rule with only something to look at is shown apart from the rules a find
     assert.ok(html.includes(text), `missing: ${text}`);
   assert.ok(html.indexOf("<h2>To look at</h2>") > html.indexOf("Rules with findings"));
   assert.match(tiles(s, 0), /<b>1<\/b><span><a class="link" href="#issues">see them<\/a> · 1 more to look at/);
+});
+
+test("each result says which walk it was judged on, and when that walk is out of date", () => {
+  const when = new Date("2026-11-29T10:26:29Z").toLocaleString([], {month: "short", day: "numeric", hour: "numeric", minute: "2-digit"});
+  const fresh = {verdict: "passes", summary: "ok", findings: [], walk: "dark", run: "20261129T102629Z",
+                 judged_on: "the second pass", out_of_date: false, out_of_date_why: ""};
+  // said even when nothing was found, so there is no fold to open
+  const html = resultBlock("colours:dark", fresh);
+  assert.ok(html.includes(`Judged on the second pass of ${when}`), html);
+  assert.ok(!html.includes("out of date"));
+  const stale = judgedOn({...fresh, out_of_date: true, out_of_date_why: "the journey was walked <again> since"});
+  assert.ok(stale.includes(`<span class="stale" title="the journey was walked &lt;again&gt; since">out of date: build again</span>`), stale);
+  // the server's words and anything else are escaped; a run that is no timestamp has no date
+  assert.equal(judgedOn({walk: "light", run: "odd", judged_on: "the <b>light</b> walk"}),
+               `<p class="fine">Judged on the &lt;b&gt;light&lt;/b&gt; walk</p>`);
+  assert.equal(judgedOn({walk: "by-ear", run: "r1"}), `<p class="fine">Judged on the by-ear walk</p>`);   // an older server
+  assert.equal(judgedOn({verdict: "not checked", walk: "by-ear", run: ""}), "");     // judged on no walk
+});
+
+test("issues say quietly how many of their journeys were judged on an older walk", () => {
+  const f = {kind: "unlabeled", severity: "minor", where: "Home", detail: "no name"};
+  const results = {out_of_date: 1, journeys: {
+    a: {name: "A", results: {reader: {label: "Reader", verdict: "fails", findings: [f], out_of_date: true}}},
+    b: {name: "B", results: {reader: {label: "Reader", verdict: "fails", findings: [f], out_of_date: false}}}}};
+  assert.equal(issues(results)[0].stale, 1);
+  const html = issuesPage(state([journey("a", "completed")], {results}), OPEN);
+  assert.ok(html.includes(`<span class="stale">1 result out of date: build again.</span>`), html);
+  assert.ok(html.includes(`<span class="stale">out of date in 1 journey: build again</span>`), html);
+  const current = issuesPage(state([journey("a", "completed")], {results: {...results, out_of_date: 0,
+    journeys: {b: results.journeys.b}}}), OPEN);
+  assert.ok(!current.includes("out of date"));
 });

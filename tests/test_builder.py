@@ -3,6 +3,9 @@ results file and the commands around it."""
 
 import json
 import shutil
+import threading
+import urllib.request
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +21,8 @@ from journey.device.android import Adb, AndroidDevice
 from journey.device.conditions import DARK, LARGE_TEXT, Condition, applied, language
 from journey.errors import ConfigError, DeviceError, NotRestoredError
 from journey.explore import Recorder, read_probe, read_steps, read_tree
+from journey.live import app_state
+from journey.live.server import make_handler
 from journey.llm import Request
 from journey.module import LIGHT, Module, Result, Tools, Walked, cut_short, stuck
 from journey.screen import Observation, screen_from_dict, screen_to_dict
@@ -742,6 +747,24 @@ def test_the_build_and_scorecard_commands(tmp_path: Path, monkeypatch: Any,
     assert json.loads(capsys.readouterr().out)["counts"]["fails"] >= 1
 
 
+def test_build_and_scorecard_end_with_a_warning_when_a_result_is_out_of_date(
+        tmp_path: Path, monkeypatch: Any, capsys: Any) -> None:
+    monkeypatch.setenv("JOURNEY_HOME", str(tmp_path))
+    space = Workspace(tmp_path).app(APP, Platform.ANDROID)
+    app_with_run(space.root)
+    write_json(space.book, {"app": APP.id, "platform": "android", **BOOK})
+    assert main(["build", "wikipedia", "--with", "keys", "--no-walk"]) == 0
+    assert "older walk" not in capsys.readouterr().err
+    scratch_walk(space, "light", "run-2", {"search": {"status": "completed"}}, ("search",))
+    assert main(["scorecard", "wikipedia", "--json"]) == 0
+    out, err = capsys.readouterr()
+    json.loads(out)                                          # the JSON is left clean
+    assert err.strip() == ("1 result was judged on an older walk: run `journey build "
+                           "wikipedia` again")
+    assert main(["build", "wikipedia", "--with", "keys", "--no-walk"]) == 0
+    assert "older walk" not in capsys.readouterr().err       # built again: current
+
+
 # ---- which walk is judged ---------------------------------------------------------------------
 def scratch_walk(space: AppSpace, kind: str, run_id: str, statuses: dict[str, dict[str, str]],
                  steps_of: tuple[str, ...]) -> RunSpace:
@@ -1002,3 +1025,65 @@ def test_a_walk_left_over_from_before_second_passes_is_never_judged_in_place_of_
     again = builder.material(ctx.space, "dark", {"id": "search"})
     assert again is not None
     assert again.run == second.root.name
+
+
+# ---- which walk each result was judged on -----------------------------------------------------
+def test_each_result_says_which_walk_it_was_judged_on_and_whether_that_is_out_of_date(
+        tmp_path: Path) -> None:
+    space, _ = app_with_run(tmp_path)
+    results = run_modules(space, "keys")
+    assert builder.mark_judged_on(space, results, BOOK) == 0
+    keys = of(results, "search", "keys")
+    assert (keys["run"], keys["judged_on"], keys["out_of_date"], keys["out_of_date_why"]) == (
+        "run-1", "the light walk", False, "")
+    # the journey is walked again: what was judged on the walk before is out of date
+    scratch_walk(space, "light", "run-2", {"search": {"status": "completed"}}, ("search",))
+    assert builder.mark_judged_on(space, results, BOOK) == 1
+    assert of(results, "search", "keys")["out_of_date_why"] == "the journey was walked again since"
+    assert of(results, "menu", "keys")["out_of_date"] is False           # not walked again
+    assert "out_of_date" not in builder.read_results(space)["journeys"]["search"]["results"]["keys"]
+    # a newer walk of the result's own kind is saved
+    scratch_walk(space, "dark", "run-3", {"search": {"status": "completed"}}, ("search",))
+    results["journeys"]["search"]["results"]["colours:dark"] = {"walk": "dark", "run": "run-3"}
+    assert builder.mark_judged_on(space, results, BOOK) == 1
+    assert of(results, "search", "colours:dark")["judged_on"] == "the dark walk"
+    scratch_walk(space, "dark", "run-4", {"search": {"status": "completed"}}, ("search",))
+    assert builder.mark_judged_on(space, results, BOOK) == 2
+    assert of(results, "search", "colours:dark")["out_of_date_why"] == \
+        "a newer walk of this kind is saved"
+    # a journey no longer on the list cannot be told: it counts as current
+    results["journeys"]["gone"] = {"results": {"keys": {"walk": "light", "run": "run-0"}}}
+    assert builder.mark_judged_on(space, results, BOOK) == 2
+    assert of(results, "gone", "keys")["out_of_date"] is False
+    # a run named by hand never reaches another folder; it is not the walk to judge
+    results["journeys"]["menu"]["results"]["keys"]["run"] = "../run-1"
+    assert builder.mark_judged_on(space, results, BOOK) == 3
+    assert of(results, "menu", "keys")["judged_on"] == ""
+    assert builder.out_of_date_line(0, "wikipedia") == ""
+    assert builder.out_of_date_line(2, "wikipedia") == (
+        "2 results were judged on an older walk: run `journey build wikipedia` again")
+
+
+def test_the_dashboard_is_told_which_results_are_out_of_date(tmp_path: Path) -> None:
+    """The dashboard knows no builder: whoever starts it hands it `mark_judged_on`."""
+    space = Workspace(tmp_path).app(APP, Platform.ANDROID)
+    app_with_run(space.root)
+    write_json(space.book, {"app": APP.id, "platform": "android", **BOOK})
+    run_modules(space, "keys")
+    scratch_walk(space, "light", "run-2", {"search": {"status": "completed"}}, ("search",))
+    plain = app_state(Workspace(tmp_path), APP, Platform.ANDROID)["results"]
+    assert plain["out_of_date"] is None
+    assert "out_of_date" not in plain["journeys"]["search"]["results"]["keys"]
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(
+        Workspace(tmp_path), judged_on=builder.mark_judged_on))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    try:
+        url = f"http://127.0.0.1:{httpd.server_port}/api/state?app=wikipedia&platform=android"
+        with urllib.request.urlopen(url, timeout=5) as answer:
+            shown = json.loads(answer.read())["results"]
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+    assert shown["out_of_date"] == 1
+    keys = shown["journeys"]["search"]["results"]["keys"]
+    assert (keys["judged_on"], keys["out_of_date"]) == ("the light walk", True)

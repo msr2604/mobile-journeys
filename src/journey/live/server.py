@@ -33,7 +33,7 @@ from journey.catalog import Platform, find_app
 from journey.errors import JourneyError
 from journey.imaging import shrink_to_jpeg
 from journey.live.page import build_page
-from journey.live.state import app_state, list_apps, state_token
+from journey.live.state import JudgedOn, app_state, list_apps, state_token
 from journey.workspace import Workspace
 
 log = logging.getLogger(__name__)
@@ -56,6 +56,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
     workspace: Workspace                    # set by `make_handler`
     modules: Sequence[dict[str, Any]] = ()  # the modules there are to pick from
     walks: Mapping[str, str] = {}           # what each walk is, in a sentence, by its name
+    judged_on: JudgedOn | None = None       # marks the walk each result was judged on
 
     def do_GET(self) -> None:
         url = urlsplit(self.path)
@@ -96,7 +97,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
             return
         try:
             picture = app_state(self.workspace, app, platform, run_id, self.modules,
-                                self.walks)
+                                self.walks, self.judged_on)
         except (ValueError, KeyError, TypeError, OSError) as err:
             # a saved file that is damaged or was edited by hand: say which app and why
             where = self.workspace.app(app, platform).root
@@ -146,22 +147,28 @@ class DashboardHandler(BaseHTTPRequestHandler):
 
 
 def make_handler(ws: Workspace, catalogue: Sequence[dict[str, Any]] = (),
-                 walks_about: Mapping[str, str] | None = None
-                 ) -> type[BaseHTTPRequestHandler]:
+                 walks_about: Mapping[str, str] | None = None,
+                 judged_on: JudgedOn | None = None) -> type[BaseHTTPRequestHandler]:
     """The handler class for one workspace (the server makes one object per request).
     `catalogue`: the modules there are, described for a person choosing. `walks_about`:
-    what each walk is, in a sentence."""
+    what each walk is, in a sentence. `judged_on`: marks which walk each module result was
+    judged on, and which are out of date."""
     class Handler(DashboardHandler):
         workspace = ws
         modules = catalogue
         walks = walks_about or {}
 
+    if judged_on is not None:            # a plain function on a class would be a method
+        Handler.judged_on = staticmethod(judged_on)
+
     return Handler
 
 
 def serve(ws: Workspace, port: int = 8787, catalogue: Sequence[dict[str, Any]] = (),
-          walks_about: Mapping[str, str] | None = None) -> None:
-    server = ThreadingHTTPServer(("127.0.0.1", port), make_handler(ws, catalogue, walks_about))
+          walks_about: Mapping[str, str] | None = None,
+          judged_on: JudgedOn | None = None) -> None:
+    server = ThreadingHTTPServer(("127.0.0.1", port),
+                                 make_handler(ws, catalogue, walks_about, judged_on))
     print(f"journey dashboard: http://127.0.0.1:{port}  (Ctrl-C to stop)", flush=True)
     try:
         server.serve_forever()

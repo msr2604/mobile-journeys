@@ -220,7 +220,8 @@ def _doctor(settings: Settings, workspace: Workspace, args: argparse.Namespace) 
 
 
 def _serve(settings: Settings, workspace: Workspace, args: argparse.Namespace) -> int:
-    serve(workspace, args.port, modules.catalogue(), pipeline.WALKS_ABOUT)
+    serve(workspace, args.port, modules.catalogue(), pipeline.WALKS_ABOUT,
+          builder.mark_judged_on)
     return 0
 
 
@@ -374,7 +375,16 @@ def _build(ctx: pipeline.Context, args: argparse.Namespace) -> int:
           f"{counts.get('to look at', 0)} with something to look at, "
           f"{counts['no problem found']} with no problem found, "
           f"{counts['not checked']} not checked. Saved to {ctx.space.results}")
+    _say_out_of_date(ctx, results)
     return 0
+
+
+def _say_out_of_date(ctx: pipeline.Context, results: dict[str, Any]) -> None:
+    """One line on stderr when some result was judged on an older walk than the one a
+    build would now judge (it keeps `--json` output clean)."""
+    line = builder.out_of_date_line(builder.mark_judged_on(ctx.space, results), ctx.app.id)
+    if line:
+        print(line, file=sys.stderr)
 
 
 def _scorecard(ctx: pipeline.Context, args: argparse.Namespace) -> None:
@@ -388,6 +398,7 @@ def _scorecard(ctx: pipeline.Context, args: argparse.Namespace) -> None:
         print(f"scorecard: {args.save}")
     else:
         print(json.dumps(card.to_dict(), indent=2) if args.json else text)
+    _say_out_of_date(ctx, results)
 
 
 def _use(settings: Settings, workspace: Workspace, args: argparse.Namespace) -> int:

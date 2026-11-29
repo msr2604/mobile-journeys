@@ -119,6 +119,16 @@ flowchart LR
     result --> file["results.json · dashboard · scorecard"]
 ```
 
+**Which walk a result was judged on.** Each result in `results.json` names its walk (`walk`)
+and the run it came from (`run`, a UTC timestamp). The journey page says it in words: "Judged
+on the second pass of Nov 29, 10:26 AM". A result is **out of date** when that walk is older
+than the journey's light walk (the route every other way of seeing is compared with), or
+when a newer walk of its own kind is now saved. Nothing is wrong with the file then, but the
+result no longer describes the journey as last walked: the journey page and Issues say "out of
+date: build again", and `journey build` and `journey scorecard` end with a one-line warning
+("3 results were judged on an older walk: run `journey build wikipedia` again"). This is
+worked out each time the file is read, never saved into it.
+
 Walks made for modules run on a scratch copy of the journey list under `walks/<walk>/`, so
 your real list, its statuses and its runs are never touched. Phone settings (text size,
 dark mode, the app's language) are set for the walk and always put back.

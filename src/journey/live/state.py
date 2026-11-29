@@ -23,7 +23,7 @@ and the runs of each walk made for modules, each with the `run=` that asks for i
 
 import hashlib
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -62,13 +62,21 @@ def list_apps(ws: Workspace) -> list[dict[str, Any]]:
             for app in all_apps(ws.catalog)]
 
 
+# Marks each module result with the walk it was judged on and whether it is out of date;
+# returns how many are (builder.mark_judged_on). Given by whoever starts the view.
+JudgedOn = Callable[[AppSpace, dict[str, Any]], int]
+
+
 def app_state(ws: Workspace, app: App, platform: Platform, run_id: str = "",
               modules: Sequence[dict[str, Any]] = (),
-              walks_about: Mapping[str, str] | None = None) -> dict[str, Any]:
+              walks_about: Mapping[str, str] | None = None,
+              judged_on: JudgedOn | None = None) -> dict[str, Any]:
     """The picture for one run: `run_id`, or the latest run when it is empty or unknown.
     `modules`: the modules there are to pick from, as whoever starts the view describes
     them; this part shows them and knows none of them. `walks_about`: what each walk is,
-    in a sentence, by its name ("language" stands for every language walk)."""
+    in a sentence, by its name ("language" stands for every language walk). `judged_on`:
+    marks which walk each result was judged on, and which are out of date (the builder
+    knows which walk a build would judge; this part does not)."""
     space = ws.app(app, platform)
     activity = progress(space)
     walk = activity["walk"] if activity else ""      # the walk made for modules going on
@@ -98,7 +106,7 @@ def app_state(ws: Workspace, app: App, platform: Platform, run_id: str = "",
         "book": book,
         "estimate": _estimate(book),
         "lessons": _lessons(ws),
-        "results": _results(space),
+        "results": _results(space, judged_on),
         "modules": list(modules),
         "feed": digest(events),
         "events": read_events(shown, EVENT_LIMIT),
@@ -425,14 +433,18 @@ def _run(run_space: RunSpace | None, steps: list[dict[str, Any]],
     }
 
 
-def _results(space: AppSpace) -> dict[str, Any] | None:
+def _results(space: AppSpace, judged_on: JudgedOn | None = None) -> dict[str, Any] | None:
     """What the modules have said about this app's journeys, and the scorecard made from
-    it (None when no module has been run)."""
+    it (None when no module has been run). With `judged_on`, each result also says which
+    walk it was judged on and whether it is out of date, and `out_of_date` counts those
+    (None without it). It reads the app's own list as saved: not the one shown, which may
+    have been made to show an earlier run."""
     found = _read_json(space.results)
     if not found.get("journeys"):
         return None
+    stale = judged_on(space, found) if judged_on is not None else None
     return {"at": found.get("at", ""), "journeys": found["journeys"],
-            "scorecard": found.get("scorecard")}
+            "scorecard": found.get("scorecard"), "out_of_date": stale}
 
 
 def _spent(steps: list[dict[str, Any]], late: float = 0.0) -> dict[str, Any] | None:

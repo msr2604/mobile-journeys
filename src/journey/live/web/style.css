@@ -274,6 +274,7 @@ main.onpage > .now, main.onpage > .phone, main.onpage > .run { display: none; }
 .page h3 { font-size: var(--t-body); font-weight: 600; margin-top: 14px; }
 .page p { margin: 8px 0 0; } .page ol { margin: 6px 0 0; padding-left: 20px; }
 .page .fine { color: var(--muted); font-size: var(--t-meta); margin-top: 3px; }
+.page .stale { color: var(--warn); }
 .check { border-top: 1px solid var(--line); padding: 2px 0 12px; }
 .check:first-of-type { border-top: 0; }
 .check h3 { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }

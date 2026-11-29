@@ -32,7 +32,16 @@ Three views, each with the short answer first:
   made for modules. Any of them can be opened
 - **Issues**: what the modules found, one row per kind of problem; from there the
   scorecard, and a page to pick modules, which writes the `journey build` command to copy
-- a page per journey with what every module found
+- a page per journey with what every module found, and for each result the walk it was
+  judged on and when ("Judged on the second pass of Nov 29, 10:26 AM")
+
+A result judged on an older walk than a build would judge now (one older than the
+journey's light walk, or with a newer walk of its kind saved) is marked "out of date: build
+again" on the journey page and in Issues. The server works this out (`out_of_date` and
+`out_of_date_why` on each result, `judged_on` naming its kind of walk, and a count in
+`results.out_of_date`); the page only shows it. Only the builder knows which walk a build
+would judge, and the dashboard knows no builder: `journey serve` hands it
+`builder.mark_judged_on`, as it hands it the list of modules.
 
 It starts nothing and changes nothing: it binds to 127.0.0.1, answers only to a local
 host name, handles only GET, and serves only the page, the state and screenshots from

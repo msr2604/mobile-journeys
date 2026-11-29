@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { esc, pct, plural, span, webAddress } from "../../src/journey/live/web/format.js";
+import { esc, pct, plural, runStarted, span, webAddress } from "../../src/journey/live/web/format.js";
 
 test("text from a model can never become markup", () => {
   assert.equal(esc(`<img src=x onerror="alert('x')">`),
@@ -29,4 +29,9 @@ test("only http and https addresses count as links", () => {
   assert.equal(webAddress("javascript:alert(1)"), null);
   assert.equal(webAddress("https://support.example.com (Help Center)"), null);
   assert.equal(webAddress("not a link"), null);
+});
+
+test("a run's id is when it began, in UTC", () => {
+  assert.equal(runStarted("20261129T102629Z"), "2026-11-29T10:26:29Z");
+  for (const odd of ["", null, "run-1", "20261129T102629Z/x", "<b>"]) assert.equal(runStarted(odd), "");
 });

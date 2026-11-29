@@ -51,3 +51,10 @@ export function dayTime(at) {
   return !at || isNaN(when) ? ""
     : when.toLocaleString([], {month: "short", day: "numeric", hour: "numeric", minute: "2-digit"});
 }
+
+// A run's id is when it began, in UTC: "20261129T102629Z" -> "2026-11-29T10:26:29Z".
+// "" when it is not one.
+export function runStarted(run) {
+  const m = /^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z$/.exec(String(run || ""));
+  return m ? `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}Z` : "";
+}
