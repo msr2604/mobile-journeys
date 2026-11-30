@@ -136,10 +136,11 @@ class Guard:
         return ALLOW
 
     def _names_of(self, el: Element) -> str:
-        """What says which field this is: its id, its kind and its hint. Not what was
-        typed into it: a field does not become a search field because the agent wrote
-        "find" in it."""
-        own = [t for t in (el.text, el.desc)
+        """What says which field this is: its id, its kind and its hint, also a hint drawn
+        inside it as text of its own (a Compose field's placeholder, "Search stop or route
+        IDs"). Not what was typed into it: a field does not become a search field because
+        the agent wrote "find" in it."""
+        own = [t for t in (el.text, el.desc, *el.child_text)
                if t and not any(typed and typed in normalise(t) for typed in self._typed)]
         return " ".join([*own, el.resource_id, el.cls])
 

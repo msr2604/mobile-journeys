@@ -425,6 +425,26 @@ def test_a_field_does_not_become_a_search_field_by_what_is_typed_into_it() -> No
     assert guard.check_type(field("Search Wikipedia", "input"), "moon", True).ok   # by its hint
 
 
+def test_a_field_named_by_a_placeholder_drawn_inside_it_is_known_by_it() -> None:
+    """A Compose search bar's field has no words or id of its own: its hint is text drawn
+    inside it ("Search stop or route IDs"). Enter may be pressed there, never in a field
+    whose own placeholder says it is for a comment, and never because of what was typed."""
+    guard = Guard(APP)
+    search = el(0, "", cls="android.widget.EditText", clickable=False, editable=True,
+                child_text=["Search stop or route IDs"])
+    comment = el(1, "", cls="android.widget.EditText", clickable=False, editable=True,
+                 child_text=["Add a comment"])
+    assert guard.check_type(search, "40", True).ok
+    assert not guard.check_type(comment, "hello", True).ok
+    assert guard.check_type(comment, "find it", False).ok
+    typed = el(1, "", cls="android.widget.EditText", clickable=False, editable=True,
+               child_text=["find it"])
+    assert not guard.check_type(typed, "x", True).ok
+    secret = el(2, "", cls="android.widget.EditText", clickable=False, editable=True,
+                child_text=["Enter your password"])
+    assert not guard.check_type(secret, "abc", False).ok
+
+
 # ---- a row that can be swiped away -------------------------------------------------------------
 def test_a_sideways_swipe_on_a_row_is_refused_whether_or_not_the_list_scrolls() -> None:
     """A short list that fits the screen does not say it scrolls; its rows still delete."""

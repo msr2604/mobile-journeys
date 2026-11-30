@@ -29,6 +29,9 @@ First public version, created by Mayuresh Raut.
   sites too: a hook of journey's own adds them to every search's blocked sites, and a
   search is refused if the hook cannot run (Claude Code 2.1.295 or later). Sites that copy
   a code host (a mirror of the repository) are blocked like the host itself.
+- The guard knows a text field by a hint drawn inside it as text of its own, as a Compose
+  search bar draws one, so Enter may be pressed in such a search field; never in one whose
+  hint says it is for something else, and never because of what was typed.
 - Every walk is made in English, the language the safety guard reads: before a walk
   starts (and before `journey run` spends anything on research), a phone or app set to
   another language is refused, with what to change.
