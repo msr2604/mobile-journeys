@@ -43,12 +43,20 @@ The stage logic depends on two small interfaces and nothing else from the outsid
 | Interface | What it promises | Adapter today |
 |---|---|---|
 | `journey.llm.LLM` | one structured answer for a request (optionally with web tools or screenshots) | `ClaudeCodeLLM`: headless Claude Code on a Claude plan (default); `AnthropicAPILLM`: the Anthropic API, opt-in with `JOURNEY_BACKEND=api` |
-| `journey.device.Device` | look at the screen; perform raw input | `AndroidDevice`: adb, nothing installed on the device |
+| `journey.device.Device` | look at the screen, say which code screens are in front, as plain data; perform raw input | `AndroidDevice` (`device/android/`): adb, nothing installed on the device |
 
 `pipeline.py` is the composition root: the only module that constructs real adapters. The
 tests construct fakes instead (`tests/fakes.py`: a scripted model, a hand-moved clock, a
 phone that is a small state machine), so the whole pipeline runs in milliseconds with no
 network, no emulator and no model.
+
+The device adapter reads its own output. The Android adapter turns UiAutomator XML into
+elements (`device/android/uitree.py`) and `dumpsys` into the names of the code screens in
+front (`device/android/showing.py`) before anything leaves it, so the explorer imports the
+port only and never a platform's parser; a test fails if it imports `device/android/`. A
+walk's settings are named by what they mean (`device/conditions.py`: text scale, theme,
+one app's language), and each adapter knows how its phone sets them
+(`device/android/settings.py`: `settings put`, `cmd uimode`, `cmd locale`).
 
 Inside the Android adapter the element tree is read through a third small interface,
 `TreeReader`: plain `uiautomator dump`, or a helper that keeps one connection open on the
@@ -61,7 +69,8 @@ when the explorer imports the source map, when anything but `pipeline.py` picks 
 tool, or when the dashboard imports more than each stage's records.
 
 iOS is source-count only today: research and the source reader work for iOS, and nothing
-walks an iOS app. Adding iOS driving means one new `Device` adapter. Adding another model provider means one
+walks an iOS app. Adding iOS driving means one new `Device` adapter in `device/ios/` (empty
+today, with a README saying what it would bring). Adding another model provider means one
 new `LLM` adapter. Neither touches research, exploration or the book.
 
 ## The book
@@ -148,7 +157,7 @@ second run starts from what the first one learned.
 Both loops stop by `journey.stopping.QuietWindow`: two minutes since the last new thing
 **and** at least one whole attempt started and finished since. For research the new thing
 is a journey; for exploration, a journey or a kind of screen not seen before in the run
-(`uitree.structure`: which controls and ids are on screen, ignoring texts, so two articles
+(`screen.structure`: which controls and ids are on screen, ignoring texts, so two articles
 are one kind and the settings another; no model and no source map are involved). The second half matters
 because one model call can take longer than the window; without it, a slow call would end
 the loop before anything had a chance to find more. The clock is injected, so the rule is
@@ -242,7 +251,7 @@ So any part can be lifted into a repository of its own with exactly the parts it
 | Part | Folder | Its job | Uses | Stands alone? |
 |---|---|---|---|---|
 | Screen types | `screen.py` | what is on a phone screen, as plain data | nothing | shared |
-| Journey list | `book/`, `workspace.py`, `catalog.py`, `errors.py` | the list, its rules, where it is saved, the known apps | itself | the shared kernel |
+| Journey list | `book/`, `workspace.py`, `catalog.py`, `errors.py` | the list, its rules, where it is saved (only `workspace.py` knows the folder layout), the known apps | itself | the shared kernel |
 | Safety guard | `safety/` | may this action touch the phone? | `screen` | **yes**, with `screen.py` |
 | Research | `research/` | journeys from public information, quotes checked, "found N of about M" | kernel, `llm`, `stopping` | **yes**, with the kernel and `llm` |
 | Source | `source/` | screens and paths from Android and iOS source code, with scope | `catalog`, `errors` | **yes** |
@@ -262,7 +271,7 @@ So any part can be lifted into a repository of its own with exactly the parts it
 | Builder | `builder.py` | runs the picked modules: finds or asks for each walk, files results in `results.json` | kernel, `explore`, `module`, `scorecard` | no |
 | Activity | `activity.py` | what a running command is doing, written by the command itself: its steps, the step in hand, how it ended (`activity.json`). It is alive for as long as it holds the lock next to it (`activity.lock`), so a command that was killed is never taken for one that runs | `book`, `errors`, `workspace` | with the kernel |
 | Lessons | `lessons/` | counted facts from a run, suggested changes for a person | `book`, `llm` | with the kernel and `llm` |
-| Phone | `device/` | reading the screen and touching it (adb today) | `screen`, `errors` | **yes** |
+| Phone | `device/` | the `Device` port and the conditions a walk is made under; one adapter a platform (`android/`, `ios/` empty) | `screen`, `errors` | **yes** |
 | Models | `llm/` | one structured answer per request (Claude plan or API) | `errors`, `imaging` | **yes** |
 | Views | `live/`, `report.py` | dashboard, terminal view, the run report (read only) | the other parts' records | no |
 | Program | `pipeline.py`, `cli.py`, `doctor.py`, `config.py` | builds the real tools and runs the stages | everything | no |

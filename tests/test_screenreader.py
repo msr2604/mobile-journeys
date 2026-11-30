@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from fakes import PNG, FakeLLM, el
-from journey.device import uitree
+from journey.device.android import uitree
 from journey.llm import Request
 from journey.screen import Element, Observation
 from journey.screenreader import StepView, announce, audit, find, stop_for, walk

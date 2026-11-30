@@ -19,6 +19,7 @@ import logging
 from collections.abc import Callable
 from typing import Any, Protocol
 
+from journey.device.android.adb import AdbRunner
 from journey.errors import DeviceError
 
 log = logging.getLogger(__name__)
@@ -26,12 +27,6 @@ log = logging.getLogger(__name__)
 DUMP_PATH = "/sdcard/journey_window.xml"
 DUMP_TRIES = 3
 HELPER_FILES = ("/data/local/tmp/u2.jar", "/data/local/tmp/u2")
-
-
-class AdbRunner(Protocol):
-    serial: str
-
-    def text(self, *args: str, timeout: float = 30) -> str: ...
 
 
 class TreeReader(Protocol):

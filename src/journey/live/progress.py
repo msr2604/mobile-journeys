@@ -174,8 +174,7 @@ def module_walk(space: AppSpace, now: datetime | None = None) -> dict[str, Any] 
 
 
 def walk_books(space: AppSpace) -> list[Path]:
-    folder = space.root / "walks"
-    return sorted(folder.glob("*/book.json")) if folder.is_dir() else []
+    return space.walk_books()
 
 
 def _lately(book: dict[str, Any], now: datetime) -> bool:

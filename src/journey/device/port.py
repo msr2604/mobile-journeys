@@ -1,5 +1,9 @@
 """What journey needs from a phone, whatever drives it (adb today, a simulator later).
 
+Everything here is plain data: the screen as elements, the names of the code screens in
+front. How a platform reads them is its adapter's business (journey.device.android), so
+the explorer never parses a platform's own output.
+
 The device adapter is deliberately dumb: it reads the screen and performs raw input. It
 never decides whether an action is allowed; the explorer's executor asks the guard first
 (journey.safety), and nothing else calls these input methods.
@@ -32,6 +36,7 @@ class Device(Protocol):
     def launch(self, package: str) -> None: ...
     def stop(self, package: str) -> None: ...
     def foreground(self) -> str: ...
-    def showing(self, package: str) -> str:
-        """Raw text describing which of the app's screens is in front (for coverage)."""
+    def showing(self, package: str) -> tuple[str, ...]:
+        """The class names of the app's code screens in front, outermost first; () when
+        none can be told. For coverage only: the explorer's model never sees them."""
         ...

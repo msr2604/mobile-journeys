@@ -11,7 +11,7 @@ from journey.coverage import (
     seen_by_text,
     seen_from_steps,
 )
-from journey.device.showing import parse_showing
+from journey.device.android.showing import parse_showing
 from journey.source.model import Scope, SourceMap, SourcePath, SourceScreen
 
 DUMP = """TASK 12:

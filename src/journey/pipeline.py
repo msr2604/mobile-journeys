@@ -24,16 +24,15 @@ from journey.book import BookStore, read_book, read_events, write_json
 from journey.catalog import App, Platform
 from journey.config import Settings
 from journey.coverage import Coverage, measure, seen_from_steps
-from journey.device import AndroidDevice
+from journey.device.android import AndroidDevice
+from journey.device.android.settings import applied, for_android, not_english
 from journey.device.conditions import (
     DARK,
     LANGUAGE_TAG,
     LARGE_TEXT,
     LIGHT_MODE,
     Condition,
-    applied,
     language,
-    not_english,
 )
 from journey.errors import ConfigError, DeviceError, JourneyError, PlanLimitError
 from journey.explore import (
@@ -571,7 +570,7 @@ def _fresh(phone: AndroidDevice, snapshot: str) -> Callable[[], None]:
     the walk is made in set again (a snapshot carries the mode it was saved in)."""
     def put_back() -> None:
         phone.load_snapshot(snapshot)
-        phone.set_night_mode(LIGHT_MODE.night)
+        phone.set_night_mode(for_android(LIGHT_MODE).night)
     return put_back
 
 

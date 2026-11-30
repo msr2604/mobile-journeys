@@ -18,7 +18,9 @@ from journey.catalog import Platform, find_app
 from journey.cli import main
 from journey.config import Settings
 from journey.device.android import Adb, AndroidDevice
-from journey.device.conditions import DARK, LARGE_TEXT, Condition, applied, language
+from journey.device.android.settings import AndroidChanges as Condition
+from journey.device.android.settings import applied
+from journey.device.conditions import DARK, LARGE_TEXT, language
 from journey.errors import ConfigError, DeviceError, NotRestoredError
 from journey.explore import Recorder, read_probe, read_steps, read_tree
 from journey.live import app_state

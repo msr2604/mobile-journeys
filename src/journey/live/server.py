@@ -34,13 +34,12 @@ from journey.errors import JourneyError
 from journey.imaging import shrink_to_jpeg
 from journey.live.page import build_page
 from journey.live.state import JudgedOn, app_state, list_apps, state_token
-from journey.workspace import Workspace
+from journey.workspace import SHOT_PATH, THUMBS, Workspace
 
 log = logging.getLogger(__name__)
 
 LOCAL_NAMES = ("127.0.0.1", "localhost", "::1")
-_SHOT = re.compile(r"^/(files|thumbs)/([\w-]+)/(android|ios)/(?:walks/([\w-]+)/)?runs/"
-                   r"([\w-]+)/shots/(\d{1,6})(?:\.([a-z][\w-]{0,40}))?\.(png|jpg)$")
+_SHOT = re.compile(rf"^/(files|{THUMBS})/{SHOT_PATH}")
 THUMB_SIDE = 520
 
 
@@ -73,7 +72,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 self._state(parse_qs(url.query))
             elif (shot := _SHOT.match(url.path)) is not None:
                 kind, app_id, platform, walk, run_id, number, look, _ = shot.groups()
-                self._shot(kind == "thumbs", app_id, platform, run_id, int(number), walk or "",
+                self._shot(kind == THUMBS, app_id, platform, run_id, int(number), walk or "",
                            look or "")
             else:
                 self._send(HTTPStatus.NOT_FOUND, b"not found", "text/plain")
@@ -118,7 +117,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self._send(HTTPStatus.NOT_FOUND, b"not found", "text/plain")
             return
         if small:
-            saved = run.root / "thumbs" / f"{name}.jpg"
+            saved = run.thumbs / f"{name}.jpg"
             body = saved.read_bytes() if saved.is_file() else _thumbnail(
                 str(full), full.stat().st_mtime_ns)
             if body is not None:

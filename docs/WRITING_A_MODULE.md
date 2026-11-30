@@ -156,7 +156,8 @@ ending in `=` takes a value from the pick: `walks=("language=",)` and the pick
 
 The walk does not know what either is for.
 
-A new phone setting (a new kind of walk) is added in `device/conditions.py` and named in
+A new phone setting (a new kind of walk) is added in `device/conditions.py` by what it
+means, taught to each adapter (`device/android/settings.py`), and named in
 `pipeline.SETTINGS`; a module then lists it in `walks`.
 
 ## Write a module

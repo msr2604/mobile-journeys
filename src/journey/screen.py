@@ -209,3 +209,15 @@ def texts_of(elements: tuple[Element, ...] | list[Element]) -> list[str]:
             if words:
                 seen.setdefault(words)
     return list(seen)[:MAX_TEXTS]
+
+
+def structure(elements: list[Element] | tuple[Element, ...]) -> str:
+    """What kind of screen this is: the same as `kind_of`, by the name the explorer uses."""
+    return kind_of(elements)
+
+
+def signature(elements: list[Element] | tuple[Element, ...]) -> str:
+    """A short fingerprint of what is on screen, to notice "that changed nothing"."""
+    parts = sorted(f"{e.cls.rsplit('.', 1)[-1]}|{e.resource_id}|{e.label[:24]}|{e.checked}"
+                   for e in elements if e.area > 0)
+    return hashlib.sha1("\n".join(parts).encode(), usedforsecurity=False).hexdigest()[:12]

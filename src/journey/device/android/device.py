@@ -1,26 +1,27 @@
 """An Android emulator (or phone) driven through adb.
 
-Input, screenshots and app control go through plain adb. The element tree is read by a
-`TreeReader` (journey.device.reader): a fast helper when the optional package is there,
-plain `uiautomator dump` otherwise. No app is ever installed on the device.
+Input, screenshots and app control go through plain adb (`adb.py`). The element tree is
+read by a `TreeReader` (`reader.py`): a fast helper when the optional package is there,
+plain `uiautomator dump` otherwise, and turned into elements by `uitree.py`. Which code
+screens are in front is read by `showing.py`, and the settings a walk is made under are
+changed by `settings.py`. No app is ever installed on the device.
 
 Emulators only by default: journey acts inside an app, and a personal phone is not a test
 bench. Pass `allow_physical=True` knowingly.
 """
 
 import fcntl
-import os
 import re
-import shutil
-import subprocess
 import tempfile
 import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import IO
 
-from journey.device import uitree
-from journey.device.reader import TreeReader, best_reader
+from journey.device.android import settings, uitree
+from journey.device.android.adb import Adb, pick_serial
+from journey.device.android.reader import TreeReader, best_reader
+from journey.device.android.showing import parse_showing
 from journey.errors import ConfigError, DeviceError
 from journey.screen import Observation
 
@@ -29,52 +30,6 @@ KEYBOARD_HIDE_S = 0.5
 SETTLE_S = 0.8              # after an input, before looking
 KEY_MOVE_END, KEY_DEL = "123", "67"     # Android key codes: cursor to the end, delete back
 MAX_CLEAR = 500             # deletes sent to empty one field, at most
-
-
-def find_adb() -> str:
-    found = shutil.which("adb")
-    if found:
-        return found
-    for sdk in (os.environ.get("ANDROID_HOME"), os.environ.get("ANDROID_SDK_ROOT"),
-                str(Path.home() / "Library/Android/sdk"), str(Path.home() / "Android/Sdk")):
-        if sdk and (Path(sdk) / "platform-tools" / "adb").exists():
-            return str(Path(sdk) / "platform-tools" / "adb")
-    raise ConfigError("adb was not found; install the Android platform tools")
-
-
-class Adb:
-    """Runs adb for one device. Tests replace it with a fake."""
-
-    def __init__(self, serial: str = "", exe: str | None = None) -> None:
-        self.exe = exe or find_adb()
-        self.serial = serial
-
-    def run(self, *args: str, timeout: float = 30) -> bytes:
-        cmd = [self.exe, *(["-s", self.serial] if self.serial else []), *args]
-        try:
-            done = subprocess.run(cmd, capture_output=True, timeout=timeout, check=False)
-        except subprocess.TimeoutExpired:
-            raise DeviceError(f"adb {' '.join(args)[:80]}: no answer in {timeout:g} s") from None
-        except OSError as gone:                  # adb itself is gone or cannot start
-            raise DeviceError(f"adb could not be run: {gone}") from None
-        if done.returncode:
-            err = done.stderr.decode(errors="ignore").strip()[:200]
-            raise DeviceError(f"adb {' '.join(args)[:80]}: {err}")
-        return done.stdout
-
-    def text(self, *args: str, timeout: float = 30) -> str:
-        return self.run(*args, timeout=timeout).decode(errors="ignore")
-
-
-def pick_serial(adb: Adb, allow_physical: bool = False) -> str:
-    lines = adb.text("devices").splitlines()[1:]
-    ready = [line.split()[0] for line in lines if line.strip().endswith("device")]
-    pool = ready if allow_physical else [s for s in ready if s.startswith("emulator-")]
-    if len(pool) != 1:
-        kind = "device" if allow_physical else "emulator"
-        raise ConfigError(f"need exactly one {kind}, found {ready or 'none'}; start one "
-                          "emulator or pass --serial")
-    return pool[0]
 
 
 SNAPSHOT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
@@ -175,8 +130,10 @@ class AndroidDevice:
                       r".*?\s([A-Za-z][\w.]*)/", out)
         return m.group(1) if m else ""
 
-    def showing(self, package: str) -> str:
-        return self._adb.text("shell", "dumpsys", "activity", "top", timeout=20)
+    def showing(self, package: str) -> tuple[str, ...]:
+        """The app's code screens in front, outermost first (`showing.py`)."""
+        dump = self._adb.text("shell", "dumpsys", "activity", "top", timeout=20)
+        return parse_showing(dump, package)
 
     def screen_size(self) -> tuple[int, int]:
         if self._size is None:
@@ -237,57 +194,27 @@ class AndroidDevice:
     def press_enter(self) -> None:
         self._input("keyevent", "66")
 
-    # ---- system settings a walk can be made under (journey.device.conditions) -------
+    # ---- system settings a walk can be made under (journey.device.android.settings) --
     def get_setting(self, namespace: str, key: str) -> str:
-        """A system setting's value; "" when it is not set."""
-        value = self._adb.text("shell", "settings", "get", namespace, key).strip()
-        return "" if value == "null" else value
+        return settings.get_setting(self._adb, namespace, key)
 
     def put_setting(self, namespace: str, key: str, value: str) -> None:
-        """Set a system setting; "" puts it back to "not set"."""
-        if value == "":
-            self._adb.text("shell", "settings", "delete", namespace, key)
-            if self.get_setting(namespace, key):         # some settings cannot be deleted
-                raise DeviceError(f"{namespace} {key} could not be unset")
-        else:
-            self._adb.text("shell", "settings", "put", namespace, key, value)
+        settings.put_setting(self._adb, namespace, key, value)
 
     def night_mode(self) -> str:
-        """Dark mode: "yes", "no" or "auto"."""
-        out = self._adb.text("shell", "cmd", "uimode", "night")
-        m = re.search(r"Night mode:\s*(\w+)", out)
-        return m.group(1).lower() if m else ""
+        return settings.night_mode(self._adb)
 
     def set_night_mode(self, value: str) -> None:
-        self._adb.text("shell", "cmd", "uimode", "night", value)
+        settings.set_night_mode(self._adb, value)
 
     def phone_language(self) -> str:
-        """The phone's own language ("en-US"): the first of the languages it is set to,
-        else the one it was built with. "" when none can be read."""
-        listed = self.get_setting("system", "system_locales")
-        if listed.split(",")[0].strip():
-            return listed.split(",")[0].strip()
-        for prop in ("persist.sys.locale", "ro.product.locale"):
-            value = self._adb.text("shell", "getprop", prop).strip()
-            if value:
-                return value
-        return ""
+        return settings.phone_language(self._adb)
 
     def app_language(self, package: str) -> str | None:
-        """The languages one app is set to show ("fr", "fr,en"; "" when it follows the
-        phone). None when the phone cannot say (Android before 13)."""
-        try:
-            out = self._adb.text("shell", "cmd", "locale", "get-app-locales", package)
-        except DeviceError:
-            return None
-        m = re.search(r"are \[(.*)\]", out)
-        return m.group(1).strip() if m else None
+        return settings.app_language(self._adb, package)
 
     def set_app_language(self, package: str, tags: str) -> None:
-        """Set one app's language by its tag ("fr", "ar"); "" makes it follow the phone
-        again. Only that app changes; the phone's own language is left alone."""
-        args = ["shell", "cmd", "locale", "set-app-locales", package]
-        self._adb.text(*args, *(["--locales", tags] if tags else []))
+        settings.set_app_language(self._adb, package, tags)
 
     def hide_keyboard(self) -> bool:
         """The keyboard covers the lower half: a swipe there lands on keys, not the list."""

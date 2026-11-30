@@ -15,7 +15,7 @@ from journey.builder import _direction, _submitted, _typed
 from journey.catalog import Platform
 from journey.cli import main
 from journey.config import Settings, load_settings
-from journey.device.android import _check_snapshot_name
+from journey.device.android.device import _check_snapshot_name
 from journey.device.conditions import LANGUAGE_TAG
 from journey.errors import ConfigError
 from journey.explore import Recorded, Replayer, Script, read_steps

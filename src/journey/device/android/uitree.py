@@ -9,11 +9,10 @@ Four things real apps do that a naive reader gets wrong are handled here:
   tappable box takes the text that lies inside its area
 """
 
-import hashlib
 import re
 import xml.etree.ElementTree as ET
 
-from journey.screen import Element, kind_of
+from journey.screen import Element
 
 _EDITABLE = re.compile(r"EditText|TextField|SearchView|AutoComplete", re.I)
 _ADAPTER_VIEWS = ("ListView", "GridView", "DropDownListView", "ExpandableListView")
@@ -114,15 +113,3 @@ def in_front(elements: list[Element], package: str) -> list[Element]:
         element.index = renumber[element.index]
         element.owner = renumber.get(element.owner, -1)
     return mine
-
-
-def structure(elements: list[Element] | tuple[Element, ...]) -> str:
-    """What kind of screen this is (see journey.screen.kind_of)."""
-    return kind_of(elements)
-
-
-def signature(elements: list[Element] | tuple[Element, ...]) -> str:
-    """A short fingerprint of what is on screen, to notice "that changed nothing"."""
-    parts = sorted(f"{e.cls.rsplit('.', 1)[-1]}|{e.resource_id}|{e.label[:24]}|{e.checked}"
-                   for e in elements if e.area > 0)
-    return hashlib.sha1("\n".join(parts).encode(), usedforsecurity=False).hexdigest()[:12]

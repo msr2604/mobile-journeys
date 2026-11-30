@@ -64,7 +64,6 @@ from journey.workspace import AppSpace, RunSpace
 
 Say = Callable[[str], None]
 Rules = Mapping[str, Mapping[str, tuple[str, ...]]]
-WALK_FILE = "walk.json"          # in a scratch walk's run folder: how each journey ended
 
 
 class Picked(Protocol):
@@ -206,7 +205,7 @@ def _from_capture(space: AppSpace, walk: str, journey: dict[str, Any],
     passes = []
     for run in _runs(space.captures):            # newest first
         steps = [s for s in _steps(run, lean) if s.get("journey_id") == journey["id"]]
-        ended = _read(run.root / WALK_FILE).get("journeys", {}).get(journey["id"])
+        ended = _read(run.walk_ended).get("journeys", {}).get(journey["id"])
         if steps and ended is not None and _captured(run, walk):
             passes.append(lambda run=run, ended=ended, steps=steps: _material(
                 run, walk, journey, ended, steps, variant=walk, lean=lean))
@@ -265,7 +264,7 @@ def _from_scratch(scratch: AppSpace, walk: str, journey: dict[str, Any],
     listed = {j["id"]: j for j in (read_book(scratch) or {}).get("journeys", [])}
     walks = []
     for run in _runs(scratch):
-        ended = _read(run.root / WALK_FILE).get("journeys", listed).get(journey["id"])
+        ended = _read(run.walk_ended).get("journeys", listed).get(journey["id"])
         steps = [s for s in _steps(run, lean) if s.get("journey_id") == journey["id"]]
         if ended is not None and steps:
             walks.append(lambda run=run, ended=ended, steps=steps: _material(
@@ -451,7 +450,7 @@ def _probed(run: RunSpace) -> dict[str, dict[str, Any]]:
 
 def save_walk(run: RunSpace, walked: dict[str, Any]) -> None:
     """Keep how each journey of a scratch walk ended, next to the run's screens."""
-    write_json(run.root / WALK_FILE, {"journeys": {
+    write_json(run.walk_ended, {"journeys": {
         j["id"]: {k: j.get(k, "") for k in ("status", "outcome", "check", "stopped_by")}
         for j in walked.get("journeys", [])}})
 

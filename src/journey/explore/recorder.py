@@ -6,6 +6,7 @@ import re
 import statistics
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
+from pathlib import Path
 from typing import Any
 
 from journey.book import write_json
@@ -87,15 +88,19 @@ class Recorder:
     def save_shot(self, seq: int, png: bytes) -> tuple[str, str]:
         """Save the full-size screenshot and, when it can be made, a small copy for the
         dashboard's strips. Returns (file, thumbnail or ""), relative to the run folder."""
-        name = f"shots/{seq:04d}.png"
-        (self._space.root / name).write_bytes(png)
+        full = self._space.shots / f"{seq:04d}.png"
+        full.write_bytes(png)
         small = shrink_to_jpeg(png, THUMB_SIDE)
         if small is None:
-            return name, ""
-        thumb = f"thumbs/{seq:04d}.jpg"
-        (self._space.root / thumb).parent.mkdir(exist_ok=True)
-        (self._space.root / thumb).write_bytes(small)
-        return name, thumb
+            return self._relative(full), ""
+        thumb = self._space.thumbs / f"{seq:04d}.jpg"
+        thumb.parent.mkdir(exist_ok=True)
+        thumb.write_bytes(small)
+        return self._relative(full), self._relative(thumb)
+
+    def _relative(self, path: Path) -> str:
+        """A path inside the run folder, as the step log names it ("shots/0001.png")."""
+        return path.relative_to(self._space.root).as_posix()
 
     def save_tree(self, seq: int, obs: Observation) -> str:
         """Save what a screen reader gets from this screen (its elements, as data), next to

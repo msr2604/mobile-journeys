@@ -155,15 +155,8 @@ class FakePhone:
     def foreground(self) -> str:
         return self.screens[self.current].foreground
 
-    def showing(self, package: str) -> str:
-        names = self.screens[self.current].showing
-        if not names:
-            return ""
-        lines = [f"  ACTIVITY {package}/.{names[0]} abc pid=1"]
-        for name in names[1:]:
-            lines += [f"      {name}{{abc123}} (id)", "        mState=7 mHidden=false",
-                      "        mView=android.widget.FrameLayout{abc V.E...}"]
-        return "\n".join(lines)
+    def showing(self, package: str) -> tuple[str, ...]:
+        return self.screens[self.current].showing
 
     # ---- what walks made for modules ask of a phone - --------------------------------
     def get_setting(self, namespace: str, key: str) -> str:

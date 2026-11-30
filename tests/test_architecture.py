@@ -97,13 +97,16 @@ def public_names(module: str) -> set[str]:
 
 def test_only_the_composition_root_picks_real_tools() -> None:
     """A real tool is reached by its module or by its name re-exported from the package."""
-    adapters = {"device.android": "device", "device.reader": "device",
-                "llm.claude_code": "llm", "llm.api": "llm", "source.checkout": "source"}
+    adapters = {"device.android.adb": "device.android", "device.android.device": "device.android",
+                "device.android.reader": "device.android", "device.android.settings":
+                "device.android", "llm.claude_code": "llm", "llm.api": "llm",
+                "source.checkout": "source"}
     may = {"pipeline", "doctor"}
     seen: set[str] = set()
     for adapter, home in adapters.items():
         reexported = [f"{home}.{name}" for name in public_names(adapter)]
-        users = {m for m in IMPORTS if uses(m, adapter, *reexported) and package(m) != home}
+        users = {m for m in IMPORTS
+                 if uses(m, adapter, *reexported) and package(m) != package(home)}
         assert users <= may, (adapter, users - may)
         seen |= users
     assert "pipeline" in seen           # the rule is looking at names that are really used
@@ -135,7 +138,7 @@ def program_starters() -> set[str]:
 
 def test_only_adapters_start_other_programs() -> None:
     starters = program_starters()
-    assert starters <= {"device.android", "device.reader", "llm.claude_code",
+    assert starters <= {"device.android.adb", "device.android.reader", "llm.claude_code",
                         "source.checkout", "imaging", "doctor"}, starters
     assert "source.checkout" in starters        # the rule sees the ones that are there
 
@@ -286,6 +289,12 @@ def test_the_guard_stands_alone_with_the_screen_types() -> None:
 
 def test_the_explorer_never_sees_the_measuring_stick() -> None:
     assert offenders("explore", "coverage") == {}
+
+
+def test_the_explorer_knows_the_phone_by_its_interface_only() -> None:
+    """It is handed a `Device` and gets plain data back; no platform's adapter, nor the
+    parsers of a platform's own output, is ever imported by it."""
+    assert offenders("explore", "device.android", "device.ios") == {}
 
 
 def test_every_module_stands_alone() -> None:

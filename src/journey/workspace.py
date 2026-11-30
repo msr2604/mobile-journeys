@@ -8,6 +8,7 @@
     <home>/apps/<app>/<platform>/results.json     what the modules said (journey.builder)
     <home>/apps/<app>/<platform>/walks/<walk>/    walks made for modules: by ear, dark...
     <home>/apps/<app>/<platform>/runs/<run>/      one exploration: steps, shots, coverage
+    <home>/apps/<app>/<platform>/walks/<walk>/runs/<run>/walk.json   how each journey ended
     <home>/sources/<owner>_<repo>/                source checkouts
     <home>/lessons.json                           suggested changes to journey itself
     <home>/apps.toml                              your own apps (journey.catalog)
@@ -20,6 +21,12 @@ from pathlib import Path
 from journey.catalog import App, Platform
 
 CAPTURE_WALK = "capture"
+WALKS, RUNS, SHOTS, THUMBS = "walks", "runs", "shots", "thumbs"
+
+# A screenshot's path under the apps folder, as the dashboard asks for it: app, platform,
+# walk ("" for the app's own runs), run, number, the other way it was kept ("dark"), type.
+SHOT_PATH = (rf"([\w-]+)/({'|'.join(p.value for p in Platform)})/(?:{WALKS}/([\w-]+)/)?"
+             rf"{RUNS}/([\w-]+)/{SHOTS}/(\d{{1,6}})(?:\.([a-z][\w-]{{0,40}}))?\.(png|jpg)$")
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,7 +69,16 @@ class AppSpace:
         """A scratch space for walks made for modules (by ear, large text, another
         language...): its own copy of the journey list and its own runs, so the real ones
         are not touched. "language=fr" lives in the folder "language-fr"."""
-        return AppSpace(self.root / "walks" / re.sub(r"[^\w.-]+", "-", kind).strip("-"))
+        return AppSpace(self.walks / re.sub(r"[^\w.-]+", "-", kind).strip("-"))
+
+    @property
+    def walks(self) -> Path:
+        """The folder that holds every walk made for modules."""
+        return self.root / WALKS
+
+    def walk_books(self) -> list[Path]:
+        """The journey list of each walk made for modules, by the walk's folder name."""
+        return sorted(self.walks.glob("*/book.json")) if self.walks.is_dir() else []
 
     @property
     def captures(self) -> "AppSpace":
@@ -72,7 +88,7 @@ class AppSpace:
 
     @property
     def runs(self) -> Path:
-        return self.root / "runs"
+        return self.root / RUNS
 
     def run(self, run_id: str) -> "RunSpace":
         return RunSpace(self.runs / run_id)
@@ -100,7 +116,17 @@ class RunSpace:
 
     @property
     def shots(self) -> Path:
-        return self.root / "shots"
+        return self.root / SHOTS
+
+    @property
+    def thumbs(self) -> Path:
+        """Small copies of the screenshots, for the dashboard's strips."""
+        return self.root / THUMBS
+
+    @property
+    def walk_ended(self) -> Path:
+        """In a walk made for modules: how each of its journeys ended (journey.builder)."""
+        return self.root / "walk.json"
 
     @property
     def coverage(self) -> Path:

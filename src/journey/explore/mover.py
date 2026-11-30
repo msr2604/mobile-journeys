@@ -25,9 +25,7 @@ from typing import Any
 from journey.book import Book, Origin, Status, Stopped
 from journey.book.book import Clock
 from journey.catalog import App, Platform
-from journey.device import uitree
 from journey.device.port import Device
-from journey.device.showing import parse_showing
 from journey.errors import DeviceError, LLMError, NotRestoredError, PlanLimitError
 from journey.explore import prompts
 from journey.explore.alike import alike
@@ -42,7 +40,16 @@ from journey.explore.verifier import Verifier
 from journey.explore.view import Probe, ScreenView, Sighted, Variant
 from journey.llm import LLM, Request, ask_with_retry
 from journey.safety import Guard
-from journey.screen import SAME_FRAME, Element, Observation, frame_of, own_ids, same_frame
+from journey.screen import (
+    SAME_FRAME,
+    Element,
+    Observation,
+    frame_of,
+    own_ids,
+    same_frame,
+    signature,
+    structure,
+)
 from journey.stopping import QuietWindow
 
 log = logging.getLogger(__name__)
@@ -259,7 +266,7 @@ class Mover:
         started = time.monotonic()
         try:
             obs = self._observe(notices)
-            kind = uitree.structure(obs.elements)
+            kind = structure(obs.elements)
             new_screen = int(bool(obs.elements) and kind not in self._structures)
             obs, kind = self._look_closer(obs, kind, bool(focus_id) and not setup, notices)
             showing = self._showing()        # read with the screenshot, before any action
@@ -334,7 +341,7 @@ class Mover:
             notices.append(outcome.detail)
         self._after_action(notices)
         said = turn.action.describe(outcome.label)
-        self._last_move = (LastMove(uitree.structure(obs.elements), said, bool(outcome.label),
+        self._last_move = (LastMove(structure(obs.elements), said, bool(outcome.label),
                                     obs.elements) if outcome.done else None)
         return outcome, said
 
@@ -357,7 +364,7 @@ class Mover:
         change (web content, a canvas), so on a screen that held still the screenshot must
         be identical too. A screen that is alive (a live map) never gives the same picture
         twice: there it is the same when it is `alike`, ticking and small moves apart."""
-        if obs.png == self._last_png and uitree.signature(obs.elements) == self._last_signature:
+        if obs.png == self._last_png and signature(obs.elements) == self._last_signature:
             return True
         last, alive = self._last_seen
         return alive and last is not None and alike(last, obs)
@@ -402,7 +409,7 @@ class Mover:
             obs = self._probe(obs, notices)
         if self._to_capture(frame_of(obs.elements)):
             obs = self._capture(obs, notices)
-            kind = uitree.structure(obs.elements)
+            kind = structure(obs.elements)
         return obs, kind
 
     def _to_capture(self, frame: str) -> list[Variant]:
@@ -600,11 +607,11 @@ class Mover:
                 self._end_walk(focus_id, turn)
         if turn.screen.strip():
             self._visited[turn.screen.strip()] += 1
-        signature = uitree.signature(obs.elements)
+        fingerprint = signature(obs.elements)
         self._recorder.log_step(Step(
             seq=self._seq, at=self._stamp(), journey_id=focus_id, screen=turn.screen,
             showing=showing, thinking=turn.thinking, action=action,
-            outcome=outcome.detail, done=outcome.done, shot=shot_file, signature=signature,
+            outcome=outcome.detail, done=outcome.done, shot=shot_file, signature=fingerprint,
             thumb=thumb, prev_worked=turn.worked.value, prev_note=turn.result_note,
             fresh_start=fresh_start, look_s=timing[0], act_s=timing[1], total_s=timing[2],
             relooks=self._relooks, settled=self._settled, reads=tuple(self._step_reads),
@@ -618,7 +625,7 @@ class Mover:
             cost_usd=round(spent.cost_usd + self.late_cost(), 4), variants=variants,
             screen_kind=frame_of(obs.elements)))
         self._step_reads = []
-        self._last_signature = signature
+        self._last_signature = fingerprint
         self._last_png = obs.png
         self._last_seen = (obs, self._restless)
         self._last_refused = "refused by the guard" in outcome.detail
@@ -704,7 +711,7 @@ class Mover:
         """The code screens in front, for coverage. Never given to the model."""
         package = self._guard.app_package
         try:
-            return parse_showing(self._device.showing(package), package)
+            return self._device.showing(package)
         except DeviceError:
             return ()
 

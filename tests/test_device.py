@@ -6,11 +6,13 @@ from typing import Any
 import pytest
 
 from fakes import PNG, el
-from journey.device import AndroidDevice, android, uitree
-from journey.device.android import Adb, escape_input, pick_serial
+from journey.device.android import Adb, AndroidDevice, pick_serial, uitree
+from journey.device.android import device as android
+from journey.device.android.device import escape_input
+from journey.device.android.reader import DumpReader, HelperReader
 from journey.device.conditions import is_english
-from journey.device.reader import DumpReader, HelperReader
 from journey.errors import ConfigError, DeviceError
+from journey.screen import signature, structure
 
 XML = """<?xml version='1.0' encoding='UTF-8'?>
 <hierarchy rotation="0">
@@ -71,9 +73,9 @@ def test_zero_size_elements_are_not_actionable_and_bad_xml_is_empty() -> None:
 
 
 def test_the_fingerprint_changes_when_the_screen_does() -> None:
-    same = uitree.signature(uitree.parse(XML))
-    assert same == uitree.signature(uitree.parse(XML))
-    assert same != uitree.signature(uitree.parse(XML.replace("Dark", "Light")))
+    same = signature(uitree.parse(XML))
+    assert same == signature(uitree.parse(XML))
+    assert same != signature(uitree.parse(XML.replace("Dark", "Light")))
 
 
 class FakeAdb(Adb):
@@ -268,8 +270,8 @@ def test_the_kind_of_screen_ignores_its_texts() -> None:
     article = [el(0, "Moon", resource_id="org.app:id/title"), el(1, "Save")]
     other_article = [el(0, "Mars", resource_id="org.app:id/title"), el(1, "Save")]
     settings = [el(0, "Theme", resource_id="org.app:id/pref"), el(1, "Save")]
-    assert uitree.structure(article) == uitree.structure(other_article)
-    assert uitree.structure(article) != uitree.structure(settings)
+    assert structure(article) == structure(other_article)
+    assert structure(article) != structure(settings)
 
 
 def test_an_emulator_is_driven_by_one_walk_at_a_time(

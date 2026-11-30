@@ -225,3 +225,11 @@ First public version, created by Mayuresh Raut.
   translation hosts are blocked like code hosts. Each journey has a guessed entry point,
   and the names research gives buttons and screens are hints the agent matches by
   meaning, not exact text.
+- The phone part is a port and one adapter a platform: `device/port.py` is the interface,
+  `device/conditions.py` names a walk's settings by what they mean, and everything that
+  speaks Android lives in `device/android/` (adb, the screen tree, which code screens are
+  in front, the settings commands). `device/ios/` is empty and says what a simulator
+  adapter would bring. The adapter reads its own output: `showing` gives the explorer
+  the names of the code screens in front, not Android's text, and the screen's
+  fingerprint is in `screen.py`. Only `workspace.py` knows the workspace's folder layout,
+  the dashboard's screenshot addresses included. Nothing a run does changes.
