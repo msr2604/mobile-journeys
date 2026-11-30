@@ -47,8 +47,6 @@ ANDROID = PlatformProfile(
     drawer_panel_kinds=("NavigationView",),
     drawer_id_words=("drawer", "nav_view", "navigation_view"),
     underlined_fields=True,                      # a classic Android field draws one, inset
-    # Android's own guidance is 48 dp; journey notes a control as tight under 44 on both
-    # platforms, the smaller of the two.
-    touch_target=44,
+    touch_target=48,                             # Android's own guidance: 48 dp
     toolkits=(VIEWS, COMPOSE),
 )

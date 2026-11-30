@@ -240,3 +240,5 @@ First public version, created by Mayuresh Raut.
   so). Jetpack Compose's outer box is a rule of its toolkit there, not of the screen
   reader. The guard, the replay, the screen reader and colours take the profile they are
   handed, picked once from the app's platform. Nothing changes on Android.
+- A control smaller than its platform advises is noted as tight against that platform's
+  own number: 48 dp on Android, 44 points on iOS.

@@ -8,6 +8,7 @@ from typing import Any
 from fakes import PNG, FakeLLM, el
 from journey.device.android import uitree
 from journey.llm import Request
+from journey.platform import IOS
 from journey.screen import Element, Observation
 from journey.screenreader import StepView, announce, audit, find, stop_for, walk
 
@@ -67,11 +68,11 @@ def test_a_small_target_is_measured_in_points() -> None:
                           el(2, "Open", bounds=(0, 200, 400, 400))))
     small = [f for f in report.findings if f.kind == "small_target"]
     tight = [f for f in report.findings if f.kind == "tight_target"]
-    # the rule (WCAG 2.5.8) asks for 24 by 24; under 44 is only less than the platforms advise
+    # the rule (WCAG 2.5.8) asks for 24 by 24; under 48 is only less than Android advises
     assert [f.index for f in small] == [0]
     assert "20 by 20 points; the rule asks for at least 24 by 24" in small[0].detail
     assert [f.index for f in tight] == [1]
-    assert "30 by 30 points; the platforms advise at least 44 by 44" in tight[0].detail
+    assert "30 by 30 points; the platform advises at least 48 by 48" in tight[0].detail
 
 
 def test_a_small_target_with_room_around_it_does_not_break_the_rule() -> None:
@@ -338,3 +339,12 @@ def test_the_front_window_keeps_track_of_which_control_reads_a_text() -> None:
            'bounds="[10,10][90,90]"/></node></hierarchy>')
     elements = uitree.in_front(uitree.parse(xml), "app")
     assert [(e.index, e.owner) for e in elements] == [(0, -1), (1, 0)]
+
+
+def test_the_comfortable_target_is_the_platforms_own() -> None:
+    """Android advises 48 dp, iOS 44 points: a 46-point control is tight on Android only."""
+    shot = screen(el(0, "Help", bounds=(0, 0, 124, 124)),             # about 46 points
+                  el(1, "Open", bounds=(0, 300, 400, 500)))
+    on_android = [f.index for f in audit(shot).findings if f.kind == "tight_target"]
+    on_ios = [f.index for f in audit(shot, platform=IOS).findings if f.kind == "tight_target"]
+    assert (on_android, on_ios) == ([0], [])

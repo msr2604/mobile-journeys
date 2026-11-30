@@ -18,7 +18,7 @@ platforms' own guidance of 48 dp on Android and 44 pt on iOS):
   points across at its middle touches no other control); and a control that is cut off
   by the edge of the screen or of the list it is in (it is scrolled half out of view).
   One that is under the platform's touch target (44 points; journey.platform) is noted
-  as "tight": less than the platforms advise.
+  as "tight": less than the platform advises (48 dp on Android, 44 points on iOS).
 - order jump: the screen reader goes back up the screen (journey.screenreader.order), so
   the screen is heard out of order. This hinders.
 
@@ -109,7 +109,7 @@ def audit(screen: Observation, points_per_pixel: float | None = None,
                                     f"{height:.0f} points; "
                                     + (f"the rule asks for at least {need} by {need}"
                                        if kind == "small_target" else
-                                       f"the platforms advise at least {need} by {need}")))
+                                       f"the platform advises at least {need} by {need}")))
     names = Counter(s.label.lower() for s in stops if s.actionable and s.label)
     for label, count in names.items():
         if count > 1:
