@@ -16,7 +16,8 @@ Input is one screenshot (with the screen's elements when there are any), never a
 - `COLOURS`: all of it as a module (journey.module), for a walked journey or one
   screenshot
 
-Depends on: journey.screen, journey.llm (the model interface) and journey.module only.
+Depends on: journey.screen, journey.platform (the platform profiles), journey.llm (the
+model interface) and journey.module only.
 Pillow is needed for the measuring and the views; without it the model reviews the
 original alone.
 """

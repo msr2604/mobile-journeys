@@ -203,11 +203,14 @@ MODULES = {"screenreader", "colors", "layout", "words", "keys", "motion", "local
 CHECKS = MODULES | {"scorecard"}
 STAGES_AND_BELOW = KERNEL | CHECKS | {
     "activity", "builder", "config", "coverage", "device", "explore", "imaging", "lessons",
-    "live", "llm", "module", "modules", "report", "research", "safety", "score", "screen",
-    "source", "stopping"}
+    "live", "llm", "module", "modules", "platform", "report", "research", "safety", "score",
+    "screen", "source", "stopping"}
 ALLOWED: dict[str, set[str]] = {
     # shared, depending on (almost) nothing
     "errors": set(), "screen": set(), "imaging": set(), "stopping": set(),
+    # what differs from Android to iOS (ids, system packages, kinds of control), on top
+    # of the screen types and nothing else
+    "platform": {"screen"},
     "catalog": {"errors"}, "workspace": {"catalog"}, "book": {"errors", "workspace"},
     "config": {"errors"},
     # what a running command says it is doing: a small file next to the journey list
@@ -216,18 +219,20 @@ ALLOWED: dict[str, set[str]] = {
     "llm": {"errors", "imaging"},
     "device": {"errors", "screen"},
     # the stages and checks, each standing on the shared parts only
-    "safety": {"screen"},
+    "safety": {"screen", "platform"},
     "source": {"catalog", "errors"},
     "coverage": {"source"},
     "research": KERNEL | {"journey", "llm", "stopping"},
-    "explore": KERNEL | {"device", "imaging", "llm", "safety", "screen", "stopping"},
+    "explore": KERNEL | {"device", "imaging", "llm", "platform", "safety", "screen",
+                         "stopping"},
     "lessons": {"book", "llm"},
     "score": {"book", "errors"},
-    # the modules: one contract, and each module standing on it, the screen types and
-    # (where it uses a model) the model interface. None knows another module.
-    "module": {"screen", "llm"},
-    "screenreader": {"screen", "llm", "module"},
-    "colors": {"screen", "llm", "module"},
+    # the modules: one contract, and each module standing on it, the screen types, (where
+    # it reads a platform's names) the platform profiles and (where it uses a model) the
+    # model interface. None knows another module.
+    "module": {"screen", "llm", "platform"},
+    "screenreader": {"screen", "llm", "module", "platform"},
+    "colors": {"screen", "llm", "module", "platform"},
     "layout": {"screen", "llm", "module"},
     "words": {"screen", "llm", "module"},
     "localization": {"screen", "llm", "module"},
@@ -236,7 +241,7 @@ ALLOWED: dict[str, set[str]] = {
     "scorecard": set(),
     # the one list of every module, and the builder that feeds picked modules their walks
     "modules": MODULES | {"errors", "module"},
-    "builder": KERNEL | {"explore", "imaging", "module", "scorecard", "screen"},
+    "builder": KERNEL | {"explore", "imaging", "module", "platform", "scorecard", "screen"},
     # the views and the program around them
     "live": KERNEL | {"activity", "coverage", "explore", "imaging", "lessons", "research",
              "source"},
@@ -279,8 +284,11 @@ def test_no_two_parts_depend_on_each_other() -> None:
 
 
 def test_the_guard_stands_alone_with_the_screen_types() -> None:
-    """The safety guard is the part most likely to be used on its own."""
-    assert all(parts_used(m) <= {"screen"} for m in IMPORTS if package(m) == "safety")
+    """The safety guard is the part most likely to be used on its own: with the screen
+    types and the platform profiles, and nothing more."""
+    assert all(parts_used(m) <= {"screen", "platform"} for m in IMPORTS
+               if package(m) == "safety")
+    assert all(parts_used(m) <= {"screen"} for m in IMPORTS if package(m) == "platform")
     assert parts_used("screen") == set()
 
 
@@ -289,14 +297,14 @@ def test_the_explorer_never_sees_the_measuring_stick() -> None:
 
 
 def test_every_module_stands_alone() -> None:
-    """Any module can be lifted out with the contract, the screen types and (where it uses
-    a model) the model interface; none knows another module, a phone, the journey list or
-    the explorer."""
+    """Any module can be lifted out with the contract, the screen types, the platform
+    profiles and (where it uses a model) the model interface; none knows another module,
+    a phone, the journey list or the explorer."""
     for part in MODULES:
         used = set().union(*(parts_used(m) for m in IMPORTS if package(m) == part))
-        assert used <= ALLOWED[part] <= {"screen", "llm", "module"}, (part, used)
+        assert used <= ALLOWED[part] <= {"screen", "llm", "module", "platform"}, (part, used)
         assert offenders(part, *(CHECKS - {part})) == {}, part
-    assert parts_used("module") <= {"screen", "llm"}
+    assert parts_used("module") <= {"screen", "llm", "platform"}
     assert set().union(*(parts_used(m) for m in IMPORTS if package(m) == "scorecard")) == set()
 
 

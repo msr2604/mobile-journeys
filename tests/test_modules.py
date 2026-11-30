@@ -40,19 +40,14 @@ from journey.module import (
     unfinished,
     verdict_of,
 )
+from journey.platform import ANDROID
 from journey.safety.identity import identity, receiver
-from journey.screen import (
-    Element,
-    Observation,
-    frame_of,
-    kind_of,
-    own_ids,
-    same_frame,
-    text_grew,
-)
+from journey.screen import Element, Observation, kind_of, text_grew
 from journey.workspace import RunSpace
 
 APP = "com.example"
+# a screen's frame, as an Android app's own ids tell it
+frame_of, own_ids, same_frame = ANDROID.frame_of, ANDROID.own_ids, ANDROID.same_frame
 
 
 def screen(*elements: Element) -> Observation:

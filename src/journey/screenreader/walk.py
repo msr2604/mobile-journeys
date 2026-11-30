@@ -26,6 +26,7 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from journey.llm import LLM, Request, ask_with_retry
+from journey.platform import ANDROID, PlatformProfile
 from journey.screen import Observation
 from journey.screenreader.announce import Announcement, announce, stop_for
 from journey.screenreader.audit import BLOCKS, Finding, audit
@@ -115,10 +116,11 @@ class JourneyWalk:
                 "cost_usd": round(self.cost_usd, 4), "steps": [s.to_dict() for s in self.steps]}
 
 
-def find(llm: LLM, screen: Observation, want: str, doing: str = "") -> Pick:
+def find(llm: LLM, screen: Observation, want: str, doing: str = "",
+         platform: PlatformProfile = ANDROID) -> Pick:
     """On one screen, by ear: which stop would a screen-reader user activate to get to
     `want`? `doing` is the larger thing they are trying to do, when there is one."""
-    stops = announce(screen.elements)[:MAX_STOPS]
+    stops = announce(screen.elements, platform)[:MAX_STOPS]
     heard = "\n".join(f"{n}. {s.text}" for n, s in enumerate(stops, 1))
     task = f"You are trying to: {doing}\n" if doing else ""
     reply = ask_with_retry(llm, Request(
@@ -134,19 +136,22 @@ def find(llm: LLM, screen: Observation, want: str, doing: str = "") -> Pick:
                 cost_usd=reply.cost_usd)
 
 
-def walk(llm: LLM, name: str, goal: str, steps: list[StepView]) -> JourneyWalk:
+def walk(llm: LLM, name: str, goal: str, steps: list[StepView],
+         platform: PlatformProfile = ANDROID) -> JourneyWalk:
     """The walk-through by ear of one journey."""
     results: list[StepResult] = []
     cost = 0.0
     for number, step in enumerate(steps, 1):
-        result, spent = _step(llm, number, step, f"{name}: {goal}" if goal else name)
+        result, spent = _step(llm, number, step, f"{name}: {goal}" if goal else name,
+                              platform)
         cost += spent
         results.append(result)
     return JourneyWalk(*_verdict(results), steps=results, cost_usd=cost)
 
 
-def _step(llm: LLM, number: int, step: StepView, doing: str) -> tuple[StepResult, float]:
-    report = audit(step.screen)
+def _step(llm: LLM, number: int, step: StepView, doing: str, platform: PlatformProfile
+          ) -> tuple[StepResult, float]:
+    report = audit(step.screen, platform=platform)
 
     def result(outcome: str, wanted: str, picked: str, why: str) -> StepResult:
         return StepResult(number=number, screen=step.name, outcome=outcome, wanted=wanted,
@@ -163,7 +168,7 @@ def _step(llm: LLM, number: int, step: StepView, doing: str) -> tuple[StepResult
         return result(UNLABELED, wanted.text, "",
                       "the control that is needed has no name: the screen reader says only "
                       f"\"{wanted.text}\""), 0.0
-    pick = find(llm, step.screen, step.leads_to or "the next step of this", doing)
+    pick = find(llm, step.screen, step.leads_to or "the next step of this", doing, platform)
     same = pick.index == wanted.index or (pick.heard == wanted.text
                                           and _alone(wanted, report.stops))
     if same:

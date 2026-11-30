@@ -382,7 +382,8 @@ def _build(ctx: pipeline.Context, args: argparse.Namespace) -> int:
 def _say_out_of_date(ctx: pipeline.Context, results: dict[str, Any]) -> None:
     """One line on stderr when some result was judged on an older walk than the one a
     build would now judge (it keeps `--json` output clean)."""
-    line = builder.out_of_date_line(builder.mark_judged_on(ctx.space, results), ctx.app.id)
+    line = builder.out_of_date_line(
+        builder.mark_judged_on(ctx.space, results, platform=ctx.profile), ctx.app.id)
     if line:
         print(line, file=sys.stderr)
 

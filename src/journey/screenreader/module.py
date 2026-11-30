@@ -55,7 +55,7 @@ def _judge(tools: Tools, walked: Walked) -> Result:
             continue
         views.append(StepView(screen=s.screen, kind=s.kind, target=s.target, name=s.name,
                               leads_to=leads_to))
-    replay = walk(tools.model(), walked.name, walked.goal, views)
+    replay = walk(tools.model(), walked.name, walked.goal, views, tools.platform)
     if replay.verdict not in VERDICT:
         return not_checked(replay.summary)
     findings = [Finding(r.outcome, SEVERITY[r.outcome], f"step {r.number} · {r.screen}",
@@ -83,7 +83,7 @@ def _judge_shot(tools: Tools, shot: Shot) -> Result:
     if shot.screen is None:
         return not_checked("a picture alone does not say what a screen reader would read: "
                            "give the screen's elements too (--tree)")
-    report = audit(shot.screen)
+    report = audit(shot.screen, platform=tools.platform)
     findings = [Finding(f.kind, BLOCKS if f.severity == "blocks" else
                         HINT if f.kind in HINTS else MINOR, shot.name, f.detail)
                 for f in report.findings]
@@ -92,7 +92,7 @@ def _judge_shot(tools: Tools, shot: Shot) -> Result:
     cost = 0.0
     want = shot.options.get("want", "")
     if want:
-        pick = find(tools.model(), shot.screen, want)
+        pick = find(tools.model(), shot.screen, want, platform=tools.platform)
         cost = pick.cost_usd
         if pick.index < 0:
             findings.append(Finding("lost", BLOCKS, shot.name,

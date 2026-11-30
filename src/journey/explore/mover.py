@@ -41,8 +41,9 @@ from journey.explore.turn import TURN_SCHEMA, ActionType, JourneyState, Turn, Wo
 from journey.explore.verifier import Verifier
 from journey.explore.view import Probe, ScreenView, Sighted, Variant
 from journey.llm import LLM, Request, ask_with_retry
+from journey.platform import PlatformProfile
 from journey.safety import Guard
-from journey.screen import SAME_FRAME, Element, Observation, frame_of, own_ids, same_frame
+from journey.screen import SAME_FRAME, Element, Observation
 from journey.stopping import QuietWindow
 
 log = logging.getLogger(__name__)
@@ -362,6 +363,11 @@ class Mover:
         last, alive = self._last_seen
         return alive and last is not None and alike(last, obs)
 
+    @property
+    def _profile(self) -> PlatformProfile:
+        """The phone's platform, as the guard knows it: one profile for the whole walk."""
+        return self._guard.platform
+
     def _look(self, limit: float = 0.0) -> Observation:
         """A look at a screen that has come to rest (see `settle`), waiting for that at
         most the walk's own setting, or `limit` seconds when that is longer. A walk that
@@ -400,7 +406,7 @@ class Mover:
         if self._probes and not self._probed and kind not in self._watched:
             self._watched.add(kind)
             obs = self._probe(obs, notices)
-        if self._to_capture(frame_of(obs.elements)):
+        if self._to_capture(self._profile.frame_of(obs.elements)):
             obs = self._capture(obs, notices)
             kind = uitree.structure(obs.elements)
         return obs, kind
@@ -446,7 +452,7 @@ class Mover:
         seen. A setting that could not be put back ends the walk (`NotRestoredError`):
         nothing is pressed on a phone that is still switched."""
         came_by = self._last_move
-        frame = frame_of(obs.elements)
+        frame = self._profile.frame_of(obs.elements)
         wanted = self._to_capture(frame)
         have = self._captured.setdefault(frame, set())
         counts = self._record.extra.setdefault("captures", {})
@@ -469,7 +475,7 @@ class Mover:
                 log.warning("could not show a screen as %s: %s", variant.name, err)
                 continue
             have.add(variant.name)
-            same = same_frame(seen.elements, obs.elements)
+            same = self._profile.same_frame(seen.elements, obs.elements)
             tally["taken" if same else "lost"] += 1
             taken[variant.name] = (seen, same)
             if not same:                         # the screen is gone: the rest would be of
@@ -484,11 +490,11 @@ class Mover:
         # saved with its frame, whatever the screen has become since
         self._variant_shots = (frame, taken)
         back = self._observe(notices, RESTORED_SETTLE_S)
-        if not same_frame(back.elements, obs.elements):
+        if not self._profile.same_frame(back.elements, obs.elements):
             if came_by is not None:
                 keys = came_by.keys()
                 # back on the screen the move was made on: it opened something on top
-                over = same_frame(back.elements, came_by.made_on)
+                over = self._profile.same_frame(back.elements, came_by.made_on)
                 self._fragile.update(keys if over else keys[:1])
                 if over:
                     self._learn_overlay(obs, back)
@@ -501,7 +507,8 @@ class Mover:
         on that screen: remember what was on top by its own ids (those the screen beneath
         does not have), with the screen beneath. A find bar may hide part of that screen
         (its toolbar) while it is open."""
-        ids, beneath = own_ids(before.elements), own_ids(after.elements)
+        ids, beneath = self._profile.own_ids(before.elements), self._profile.own_ids(
+            after.elements)
         if over := ids - beneath:
             self._overlays.append((over, beneath))
 
@@ -510,7 +517,7 @@ class Mover:
         top, and otherwise (nearly) only ids of the screen it lay on? A find bar stays open
         over several moves, each of which makes a new frame; a menu that is a window of its
         own has no other ids at all."""
-        ids = own_ids(obs.elements)
+        ids = self._profile.own_ids(obs.elements)
         for over, beneath in self._overlays:
             rest = ids - over
             if over <= ids and (not rest or len(rest & beneath) / len(rest) >= SAME_FRAME):
@@ -535,7 +542,8 @@ class Mover:
                                             history, notices, self._book.removed,
                                             setup=setup, visited=visited, screen=described,
                                             goal=goal)
-        system = prompts.SYSTEM + (f"\n{self._view.rules}" if self._view.rules else "")
+        system = prompts.system(self._profile) + (
+            f"\n{self._view.rules}" if self._view.rules else "")
         reply = ask_with_retry(self._llm, Request(
             system=system, prefix=stable, prompt=prompt, schema=TURN_SCHEMA,
             images=pictures))
@@ -616,7 +624,7 @@ class Mover:
             replayed=self._replaying,
             seconds=spent.seconds, tokens_in=spent.tokens_in, tokens_out=spent.tokens_out,
             cost_usd=round(spent.cost_usd + self.late_cost(), 4), variants=variants,
-            screen_kind=frame_of(obs.elements)))
+            screen_kind=self._profile.frame_of(obs.elements)))
         self._step_reads = []
         self._last_signature = signature
         self._last_png = obs.png

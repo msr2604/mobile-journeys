@@ -4,10 +4,10 @@ Stage 3: an AI agent walks each journey in the real app and records what it saw.
 
 | | |
 |---|---|
-| **Takes in** | the journey list, a phone, a model, the guard |
+| **Takes in** | the journey list, a phone, a model, the guard (and through it the phone's platform profile: what a screen's frame is, what the agent's "back" is) |
 | **Gives back** | for every move a screenshot, the screen's elements and what was done; for every journey how it ended |
 | **Uses a model** | yes: one call per move, and one second look per journey called done |
-| **Depends on** | `book`, `device`, the model interface, `safety`, `screen.py`, `stopping.py` |
+| **Depends on** | `book`, `device`, the model interface, `platform`, `safety`, `screen.py`, `stopping.py` |
 
 ## Use it alone
 

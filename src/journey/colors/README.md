@@ -4,11 +4,11 @@ Does a screen work for people who see colour and contrast differently?
 
 | | |
 |---|---|
-| **Takes in** | one screenshot, and the screen's elements when there are any |
+| **Takes in** | one screenshot, the screen's elements when there are any, and the platform's profile (`module.Tools.platform`: its names for sheets, dialogs, drawers, web views; whether its fields draw an underline) |
 | **Gives back** | the measured contrast of each text, each icon and each text field's edge, the screen as four kinds of colour vision see it, and what stops working |
 | **Module** | `colours` (default), also on a dark-mode walk: `colours:dark` |
 | **Uses a model** | to look at the picture; the contrast and the colour-vision views are code |
-| **Depends on** | `screen.py`, `module.py`, the model interface; Pillow for the measuring |
+| **Depends on** | `screen.py`, `module.py`, `platform/`, the model interface; Pillow for the measuring |
 
 ## Use it alone
 

@@ -18,8 +18,9 @@ material it judges, and the functions that do the judging. Some modules also bri
 equipment for a walk of their own: a way of perceiving the screen (by ear) or a probe that
 watches each new screen (for motion). The walk uses them without knowing what they are for.
 
-This file depends only on the screen types and the model interface, so a module lifted
-out of journey takes this file, `screen.py` and (if it uses a model) the model interface.
+This file depends only on the screen types, the platform profiles and the model
+interface, so a module lifted out of journey takes this file, `screen.py`, `platform/`
+and (if it uses a model) the model interface.
 """
 
 from collections.abc import Callable, Mapping
@@ -27,6 +28,7 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from journey.llm import LLM
+from journey.platform import ANDROID, PlatformProfile
 from journey.screen import Observation, kind_of
 
 # Every module answers with one of these, so results can be shown and counted alike.
@@ -219,6 +221,8 @@ class Tools:
     memo: dict[Any, Any] = field(default_factory=dict)   # scratch kept for one command, so
     #                                              a screen judged for one journey is not
     #                                              judged again for the next
+    platform: PlatformProfile = ANDROID          # the platform the screens are from: its
+    #                                              names for ids, dialogs, kinds of control
 
     def model(self) -> LLM:
         if self.llm is None:

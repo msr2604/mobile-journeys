@@ -1,6 +1,7 @@
 """The three stages, wired. This is the composition root: the one place that builds real
 adapters (the Claude Code model, the adb device) and hands them to the stage logic, which
-only knows the interfaces.
+only knows the interfaces. It is also where the app's platform profile is picked
+(`Context.profile`) and handed to the guard, the replayer and the modules.
 
     research(app)  ->  book.json            journeys from public information
     analyze(app)   ->  source.json          screens and paths in the code
@@ -53,6 +54,7 @@ from journey.lessons import LessonBook, Reflection, collect, reflect
 from journey.live import app_state
 from journey.llm import LLM, AnthropicAPILLM, ClaudeCodeLLM
 from journey.module import LIGHT, Tools, Walked
+from journey.platform import PlatformProfile, profile_for
 from journey.report import write_report
 from journey.research import Researcher, ResearchResult
 from journey.research.sources import SourceChecker
@@ -81,6 +83,12 @@ class Context:
     @property
     def space(self) -> AppSpace:
         return self.workspace.app(self.app, self.platform)
+
+    @property
+    def profile(self) -> PlatformProfile:
+        """What the app's platform calls ids, dialogs and the system's own packages: the
+        one place it is picked, for everything below that reads a screen."""
+        return profile_for(self.platform.value)
 
     def llm(self, effort: str = "") -> LLM:
         return make_llm(self.settings, effort)
@@ -170,8 +178,8 @@ def explore(ctx: Context, serial: str = "", snapshot: str = "", rewalk: bool = F
                     llm=llm or ctx.llm(ctx.settings.explore_effort), device=phone,
                     # the second look at "completed" is one judgement call per journey: full effort
                     verifier=Verifier(llm or ctx.llm()),
-                    guard=Guard(package, restorable=bool(snapshot)), book=book,
-                    recorder=Recorder(ctx.space.run(run_id)),
+                    guard=Guard(package, restorable=bool(snapshot), platform=ctx.profile),
+                    book=book, recorder=Recorder(ctx.space.run(run_id)),
                     quiet=QuietWindow(ctx.settings.quiet_seconds),
                     app=ctx.app, platform=ctx.platform, record=record,
                     max_moves_per_journey=ctx.settings.max_moves_per_journey,
@@ -379,7 +387,7 @@ def build(ctx: Context, picked: Sequence[modules.Pick], journey_ids: Sequence[st
         raise ConfigError(f"no journeys yet: run `journey research {ctx.app.id}` first")
 
     walks_made = 0
-    tools = Tools(llm or ctx.llm(ctx.settings.access_effort))
+    tools = Tools(llm or ctx.llm(ctx.settings.access_effort), platform=ctx.profile)
     # every way of seeing that is captured, asked for by this command: all of them are
     # kept in one second pass along the route the light walk found
     capture = tuple(dict.fromkeys(p.walk for p in picked if captured_in_walk(p.walk)))
@@ -521,7 +529,7 @@ def _walk(ctx: Context, kind: str, chosen: list[dict[str, Any]], main: dict[str,
     # the light walk is the route itself, and a walk with its own way of perceiving (by
     # ear) is about finding the way: neither follows a recipe. A light walk made again
     # only to capture more of each screen does follow the one that is saved.
-    replayer = Replayer(recipes(plain)) if view is None and plain else None
+    replayer = Replayer(recipes(plain), ctx.profile) if view is None and plain else None
     try:
         variants, watching = _capturing(capture, phone, package)
     except DeviceError as err:
@@ -537,8 +545,8 @@ def _walk(ctx: Context, kind: str, chosen: list[dict[str, Any]], main: dict[str,
         explorer = Explorer(
             llm=llm or ctx.llm(ctx.settings.explore_effort), device=phone,
             verifier=Verifier(llm or ctx.llm()),
-            guard=Guard(package, restorable=bool(snapshot)), book=book,
-            recorder=Recorder(scratch.run(run_id)),
+            guard=Guard(package, restorable=bool(snapshot), platform=ctx.profile),
+            book=book, recorder=Recorder(scratch.run(run_id)),
             quiet=QuietWindow(ctx.settings.quiet_seconds),
             app=ctx.app, platform=ctx.platform, record=record,
             max_moves_per_journey=ctx.settings.max_moves_per_journey,

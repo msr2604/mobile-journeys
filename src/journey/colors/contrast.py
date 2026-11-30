@@ -24,12 +24,14 @@ Four things are left out, and said so:
   its pixels are the cover's, not its own. Handed on like the next one. So is the page
   beneath an open drawer, bottom sheet or dialog: the shade that darkens it is often
   painted with no element of its own, so its text would measure low. Such a layer is
-  known from the elements: a bottom sheet's or a dialog's own id (`design_bottom_sheet`,
-  `touch_outside`, `parentPanel`), the open drawer of a DrawerLayout (a child as tall as
-  it, at one side, at least 40% as wide, lying over the page or named as a drawer: a
-  two-pane screen's panes lie side by side), or a clickable element with no words that
-  covers nearly the whole screen with something smaller drawn after it, and is not a
-  web view or a scrolling view (a page's own content one taps in). Then only the text
+  known from the elements: a bottom sheet's or a dialog's own id (on Android
+  `design_bottom_sheet`, `touch_outside`, `parentPanel`), the open drawer of a drawer
+  layout (Android's DrawerLayout: a child as tall as it, at one side, at least 40% as
+  wide, lying over the page or named as a drawer: a two-pane screen's panes lie side by
+  side), or a clickable element with no words that covers nearly the whole screen with
+  something smaller drawn after it, and is not a web view or a scrolling view (a page's
+  own content one taps in). The names of those ids and classes are the platform's
+  (journey.platform). Then only the text
   drawn after the layer begins is measured. Known limit: a dimming with none of these signs is
   measured as it looks.
 - Text whose box shows almost no contrast (under 1.5 to 1). Nearly always it is covered
@@ -40,7 +42,8 @@ Four things are left out, and said so:
   review to look at. Text drawn inside an image is not seen at all.
 
 A text field's own text (its hint, or what was typed) is measured above the line the
-field draws under it, so the line's colour and height are not taken for the letters'.
+field draws under it, on a platform whose fields draw one, so the line's colour and
+height are not taken for the letters'.
 
 Needs Pillow. Without it `measure` returns nothing.
 """
@@ -51,6 +54,7 @@ import io
 from dataclasses import asdict, dataclass
 from typing import Any
 
+from journey.platform import ANDROID, PlatformProfile
 from journey.screen import Element
 
 NORMAL, LARGE = 4.5, 3.0
@@ -67,12 +71,10 @@ HIDDEN = 1.5                 # below this ratio nothing readable is drawn in the
 BUSY_COLOURS = 60            # more distinct colours than this: a picture, not a flat ground
 MAX_BOXES = 150
 LINE_SHARE = 0.8             # a line under a field's text crosses at least this share of it
-# An open layer (a bottom sheet, a dialog, a drawer) the page beneath is shaded under:
-LAYER_IDS = {"design_bottom_sheet", "touch_outside", "parentPanel"}
-DRAWER_SHARE = 0.4           # an open drawer is at least this share of its DrawerLayout's width
-DRAWER_NAMES = ("drawer", "nav_view", "navigation_view")  # in a drawer's id
+# An open layer (a bottom sheet, a dialog, a drawer) the page beneath is shaded under is
+# known by the platform's ids and classes (PlatformProfile: layer_ids, drawer_kinds...).
+DRAWER_SHARE = 0.4           # an open drawer is at least this share of its layout's width
 COVER_SHARE = 0.9            # a wordless clickable element over this share of the screen
-CONTENT_VIEWS = ("WebView",)  # ...that is a page's own content, never a shade
 RGB = tuple[int, int, int]
 
 
@@ -113,7 +115,8 @@ def can_measure() -> bool:
 
 
 def measure(png: bytes, elements: tuple[Element, ...] | list[Element],
-            points_per_pixel: float | None = None) -> list[TextContrast]:
+            points_per_pixel: float | None = None,
+            platform: PlatformProfile = ANDROID) -> list[TextContrast]:
     """The contrast of every piece of text on the screen, lowest first. Empty when Pillow
     is not installed or the picture cannot be read."""
     if not can_measure() or not png:
@@ -128,7 +131,7 @@ def measure(png: bytes, elements: tuple[Element, ...] | list[Element],
     found = []
     listed = list(elements)
     place = {id(e): n for n, e in enumerate(listed)}
-    under = beneath(listed, image.size)
+    under = beneath(listed, image.size, platform)
     texts = [e for e in listed if e.text.strip() and not e.password and e.enabled]
     for e in texts[:MAX_BOXES]:
         x1, y1, x2, y2 = (max(0, e.bounds[0]), max(0, e.bounds[1]),
@@ -136,7 +139,7 @@ def measure(png: bytes, elements: tuple[Element, ...] | list[Element],
         if x2 - x1 < 8 or y2 - y1 < 8:
             continue
         box = image.crop((x1, y1, x2, y2))
-        line = field_line(box) if e.editable else None
+        line = field_line(box) if e.editable and platform.underlined_fields else None
         if line is not None:
             if line[0] < 8:
                 continue                         # nothing but the line: no text to see
@@ -197,11 +200,12 @@ def covered(e: Element, later: list[Element]) -> bool:
     return False
 
 
-def beneath(elements: list[Element], size: tuple[int, int]) -> set[int]:
+def beneath(elements: list[Element], size: tuple[int, int],
+            platform: PlatformProfile = ANDROID) -> set[int]:
     """The places in `elements` of what lies beneath an open drawer, bottom sheet or
     dialog: drawn before the layer began, and not a container of it. Empty when no such
     layer is open."""
-    start = on_top(elements, size)
+    start = on_top(elements, size, platform)
     if start is None:
         return set()
     lx1, ly1, lx2, ly2 = elements[start].bounds
@@ -210,24 +214,26 @@ def beneath(elements: list[Element], size: tuple[int, int]) -> set[int]:
                     and e.bounds[2] >= lx2 and e.bounds[3] >= ly2)}
 
 
-def on_top(elements: list[Element], size: tuple[int, int]) -> int | None:
+def on_top(elements: list[Element], size: tuple[int, int],
+           platform: PlatformProfile = ANDROID) -> int | None:
     """Where the topmost open drawer, bottom sheet or dialog begins in the order the
     screen is drawn, or None: a sheet's or a dialog's own id, the open drawer of a
-    DrawerLayout, or a shade (see `_shade`)."""
+    drawer layout, or a shade (see `_shade`)."""
     starts = []
     for at, e in enumerate(elements):
-        if e.resource_id.rsplit("/", 1)[-1] in LAYER_IDS:
+        if e.short_id in platform.layer_ids:
             starts.append(at)
-        elif e.cls.endswith("DrawerLayout"):
-            drawer = _open_drawer(e, elements[at + 1:])
+        elif e.cls.endswith(platform.drawer_kinds):
+            drawer = _open_drawer(e, elements[at + 1:], platform)
             if drawer is not None:
                 starts.append(at + 1 + drawer)
-        elif _shade(e, at, elements, size):
+        elif _shade(e, at, elements, size, platform):
             starts.append(at)
     return max(starts, default=None)
 
 
-def _shade(e: Element, at: int, elements: list[Element], size: tuple[int, int]) -> bool:
+def _shade(e: Element, at: int, elements: list[Element], size: tuple[int, int],
+           platform: PlatformProfile) -> bool:
     """`e` is the shade one taps to close what is open: clickable, with no words, over
     nearly the whole screen, and with something smaller drawn right after it (the sheet
     or dialog it shades for). A page's own content view has that look too (an article's
@@ -239,13 +245,14 @@ def _shade(e: Element, at: int, elements: list[Element], size: tuple[int, int]) 
     if not (e.clickable and not e.label and screen and e.area >= COVER_SHARE * screen
             and at + 1 < len(elements)):
         return False
-    if e.scroller or e.cls.endswith(CONTENT_VIEWS):
+    if platform.is_scroller(e) or e.cls.endswith(platform.content_kinds):
         return False
     return elements[at + 1].area < e.area
 
 
-def _open_drawer(layout: Element, later: list[Element]) -> int | None:
-    """The place in `later` of the DrawerLayout's open drawer: as tall as the layout, at
+def _open_drawer(layout: Element, later: list[Element], platform: PlatformProfile
+                 ) -> int | None:
+    """The place in `later` of the drawer layout's open drawer: as tall as the layout, at
     its left or right side, between 40% and 90% of its width, and with everything drawn
     after it in the layout lying wholly within it (its own items, never the page's). None
     when the drawer is closed: a closed drawer is not on the screen.
@@ -253,8 +260,8 @@ def _open_drawer(layout: Element, later: list[Element]) -> int | None:
     A two-pane screen (a list beside a detail pane, both always shown) has that shape too,
     so the screen must also say it is a drawer: the page drawn before it reaches in under
     it (a drawer slides over the page; panes lie side by side), or it is named as one (a
-    `NavigationView`, an id with "drawer" in it), for when the page beneath is left out of
-    what the screen reports."""
+    `NavigationView` on Android, an id with "drawer" in it), for when the page beneath is
+    left out of what the screen reports."""
     x1, y1, x2, y2 = layout.bounds
     width = x2 - x1
 
@@ -273,15 +280,16 @@ def _open_drawer(layout: Element, later: list[Element]) -> int | None:
                    and o.bounds[3] <= ey2 for o in later[n + 1:] if within(o, layout.bounds)):
             continue
         page = [o for o in later[:n] if within(o, layout.bounds)]
-        if _named_drawer(e) or any(_reaches_under(o, e.bounds) for o in page):
+        if _named_drawer(e, platform) or any(_reaches_under(o, e.bounds) for o in page):
             return n
     return None
 
 
-def _named_drawer(e: Element) -> bool:
-    """The element says it is a drawer: a `NavigationView`, or an id with "drawer" in it."""
-    name = e.resource_id.rsplit("/", 1)[-1].lower()
-    return e.cls.endswith("NavigationView") or any(word in name for word in DRAWER_NAMES)
+def _named_drawer(e: Element, platform: PlatformProfile) -> bool:
+    """The element says it is a drawer: one of the platform's drawer panels (Android's
+    `NavigationView`), or an id with "drawer" in it."""
+    panel = e.cls.endswith(platform.drawer_panel_kinds)
+    return panel or any(word in e.short_id.lower() for word in platform.drawer_id_words)
 
 
 def _reaches_under(o: Element, box: tuple[int, int, int, int]) -> bool:

@@ -5,11 +5,11 @@ screen reader would say and judges a journey by ear.
 
 | | |
 |---|---|
-| **Takes in** | a screen's elements, or a walked journey (each step's screen and the control it used) |
+| **Takes in** | a screen's elements, or a walked journey (each step's screen and the control it used), and the platform's profile (`module.Tools.platform`: its widget classes, its toolkits' habits, its touch target) |
 | **Gives back** | what is read out, what is wrong with it, and whether each step can be found by ear |
 | **Modules** | `reader` (the default: a saved walk replayed by ear) and `by-ear` (opt-in: the agent walks with no picture) |
 | **Uses a model** | to pick by ear; what is read out and the audit are code |
-| **Depends on** | `screen.py`, `module.py`, the model interface |
+| **Depends on** | `screen.py`, `module.py`, `platform/`, the model interface |
 
 ## Use it alone
 

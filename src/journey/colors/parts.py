@@ -48,6 +48,7 @@ from journey.colors.contrast import (
     ratio,
     shown,
 )
+from journey.platform import ANDROID, PlatformProfile
 from journey.screen import Element
 
 NEEDED = 3.0                 # WCAG 1.4.11
@@ -75,8 +76,8 @@ class PartContrast:
         return asdict(self)
 
 
-def measure_parts(png: bytes, elements: tuple[Element, ...] | list[Element]
-                  ) -> list[PartContrast]:
+def measure_parts(png: bytes, elements: tuple[Element, ...] | list[Element],
+                  platform: PlatformProfile = ANDROID) -> list[PartContrast]:
     """The contrast of every icon and every text field on the screen, lowest first.
     Empty when Pillow is not installed or the picture cannot be read."""
     if not can_measure() or not png or not elements:
@@ -87,14 +88,15 @@ def measure_parts(png: bytes, elements: tuple[Element, ...] | list[Element]
         return []
     found: list[PartContrast] = []
     listed = list(elements)
-    under = beneath(listed, image.size)
+    under = beneath(listed, image.size, platform)
     for at, e in enumerate(listed):
         if len(found) >= MAX_PARTS:
             break
         kind = _kind(e, image.size)
         if not kind or covered(e, listed[at + 1:]):
             continue
-        measured = (_icon if kind == ICON else _field)(image, e)
+        measured = (_icon(image, e) if kind == ICON
+                    else _field(image, e, platform.underlined_fields))
         if measured is not None:
             value, colour, background = measured
             if at in under and value < NEEDED:
@@ -122,9 +124,8 @@ def _kind(e: Element, size: tuple[int, int]) -> str:
 
 
 def _name(e: Element) -> str:
-    named = e.desc.strip() or e.text.strip() or e.resource_id.rsplit("/", 1)[-1]
-    kind = e.cls.rsplit(".", 1)[-1]
-    return " ".join((named or kind).split())[:60]
+    named = e.desc.strip() or e.text.strip() or e.short_id
+    return " ".join((named or e.kind).split())[:60]
 
 
 def _box(image: Any, e: Element) -> Any | None:
@@ -151,11 +152,12 @@ def _icon(image: Any, e: Element) -> tuple[float, RGB, RGB] | None:
     return None if value < NOTHING_DRAWN else (value, ink, background)
 
 
-def _field(image: Any, e: Element) -> tuple[float, RGB, RGB] | None:
+def _field(image: Any, e: Element, underlined: bool = True) -> tuple[float, RGB, RGB] | None:
     """The field against the screen just outside it: by its fill, by a border drawn along
-    its edge, or by the line it draws under its text, whichever stands out more. The line
-    is looked for where it is: a classic Android field draws it a few pixels above the
-    bottom of its box, not on it, where the ring along the edge would miss it."""
+    its edge, or by the line it draws under its text (`underlined`: on a platform whose
+    fields draw one), whichever stands out more. The line is looked for where it is: a
+    classic Android field draws it a few pixels above the bottom of its box, not on it,
+    where the ring along the edge would miss it."""
     width, height = image.size
     x1, y1, x2, y2 = e.bounds
     outside = _merge([image.crop(r) for r in _ring(x1 - EDGE, y1 - EDGE, x2 + EDGE, y2 + EDGE,
@@ -171,7 +173,7 @@ def _field(image: Any, e: Element) -> tuple[float, RGB, RGB] | None:
     total = sum(n for n, _ in edge) or 1
     border = max((c for n, c in edge if n >= BORDER_SHARE * total),
                  key=lambda c: ratio(c, around), default=around)
-    line = field_line(inside)
+    line = field_line(inside) if underlined else None
     underline = line[1] if line is not None else around
     best = max((fill, border, underline), key=lambda c: ratio(c, around))
     return ratio(best, around), best, around

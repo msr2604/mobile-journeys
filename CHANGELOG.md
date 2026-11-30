@@ -225,3 +225,10 @@ First public version, created by Mayuresh Raut.
   translation hosts are blocked like code hosts. Each journey has a guessed entry point,
   and the names research gives buttons and screens are hints the agent matches by
   meaning, not exact text.
+- What differs from Android to iOS lives in one part, `platform`: a profile each, with
+  how an app's own ids are written and read, the system's own and permission packages,
+  dialog and sheet ids, which classes scroll and what kind of control each is, the touch
+  target, and whether there is a system back button (iOS has none, and the agent is told
+  so). Jetpack Compose's outer box is a rule of its toolkit there, not of the screen
+  reader. The guard, the replay, the screen reader and colours take the profile they are
+  handed, picked once from the app's platform. Nothing changes on Android.

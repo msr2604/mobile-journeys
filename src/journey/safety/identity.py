@@ -14,12 +14,12 @@ stays the same:
   or, outside a list, its position among its like
 
 A control whose own id is one of the system's shared ids is never named:
-"android:id/button1" is the yes-button of every dialog.
+"android:id/button1" is the yes-button of every dialog. Which ids those are, and which
+are the app's own, the platform profile says (journey.platform).
 """
 
-from journey.screen import Element, Observation, frame_of
-
-SHARED_ID = "android:"          # ids every app shares: they say nothing about what is pressed
+from journey.platform import ANDROID, PlatformProfile
+from journey.screen import Element, Observation
 
 
 def receiver(obs: Observation, x: int, y: int) -> Element | None:
@@ -31,24 +31,25 @@ def receiver(obs: Observation, x: int, y: int) -> Element | None:
     return min(takes or named, key=lambda e: e.area, default=None)
 
 
-def own_id(el: Element | None) -> str:
+def own_id(el: Element | None, platform: PlatformProfile = ANDROID) -> str:
     """The control's own id, or "" when it has none or only one that every app shares."""
-    if el is None or not el.resource_id or el.resource_id.startswith(SHARED_ID):
+    if el is None or not el.resource_id or platform.is_shared_id(el.resource_id):
         return ""
     return el.resource_id
 
 
-def identity(obs: Observation, x: int, y: int) -> str:
+def identity(obs: Observation, x: int, y: int, platform: PlatformProfile = ANDROID) -> str:
     """What the control at (x, y) is, said without its words ("" when it cannot be said)."""
     control = receiver(obs, x, y)
-    if control is None or control.resource_id.startswith(SHARED_ID):
+    if control is None or platform.is_shared_id(control.resource_id):
         return ""                                # nothing there, or an id every app shares
-    if own_id(control):
+    if own_id(control, platform):
         return control.resource_id
     # the smallest part with an id that it sits in; of two the same size (one panel laid
     # over another, in an order that changes from one look to the next), always the same
     # one: the first by its id
-    home = min((e for e in obs.elements if e.area > 0 and e.contains(x, y) and own_id(e)),
+    home = min((e for e in obs.elements
+                if e.area > 0 and e.contains(x, y) and own_id(e, platform)),
                key=lambda e: (e.area, e.resource_id), default=None)
     if home is None:
         return ""
@@ -58,7 +59,7 @@ def identity(obs: Observation, x: int, y: int) -> str:
     # plain button of one screen would be the second plain button of every screen. The
     # screen is told by its frame, not by everything on it: a list of results is the same
     # list whatever was searched for
-    place = f"{frame_of(obs.elements)}|{home.resource_id}>{control.cls.rsplit('.', 1)[-1]}"
+    place = f"{platform.frame_of(obs.elements)}|{home.resource_id}>{control.kind}"
     if control.in_list:
         return f"{place}>row"
     like = sorted((e for e in obs.elements

@@ -49,6 +49,7 @@ A refusal is an ordinary answer: the agent is told why and picks something else.
 import re
 from dataclasses import dataclass
 
+from journey.platform import ANDROID, PlatformProfile
 from journey.safety import rules
 from journey.safety.rules import fold
 from journey.screen import Element, Observation
@@ -79,9 +80,14 @@ def _refuse(reason: str) -> Verdict:
 
 
 class Guard:
-    def __init__(self, app_package: str, restorable: bool = False) -> None:
+    """The guard for one app under test. `platform` says which packages are the system's
+    own, how ids are written and how a dialog is known (Android unless told)."""
+
+    def __init__(self, app_package: str, restorable: bool = False, *,
+                 platform: PlatformProfile = ANDROID) -> None:
         self.app_package = app_package
         self.restorable = restorable
+        self.platform = platform
         self._typed: set[str] = set()        # what this guard let be typed, so far
 
     # ---- what the executor asks ------------------------------------------------------
@@ -141,7 +147,7 @@ class Guard:
 
     def _field_refusal(self, el: Element) -> Verdict | None:
         """Why text may not be put into or taken out of this field, or None when it may."""
-        names = f"{self._names_of(el)} {_words_of_id(el.resource_id)}"
+        names = f"{self._names_of(el)} {words_of_id(el.resource_id, self.platform)}"
         if el.password or rules.SECRET_FIELD_RX.search(fold(names)):
             return _refuse("never type into or clear a field for a password, a code or a card")
         if not el.editable:
@@ -162,7 +168,7 @@ class Guard:
     def left_app(self, foreground: str) -> bool:
         """True when another app is in front (a browser, the share sheet, the dialer)."""
         return bool(foreground) and foreground not in (
-            {self.app_package} | rules.SYSTEM_UI | rules.PERMISSION_PACKAGES)
+            {self.app_package} | self.platform.system_ui | self.platform.permission_packages)
 
     def _own_control_at(self, obs: Observation, x: int, y: int) -> bool:
         """The touch at (x, y) is received by a tappable control of the app under test."""
@@ -174,16 +180,17 @@ class Guard:
     def _check_press(self, el: Element, obs: Observation, money: bool) -> Verdict:
         labels = labels_of(el)
         shown = el.label or el.resource_id
-        if el.package in rules.PERMISSION_PACKAGES:
+        system = self.platform
+        if el.package in system.permission_packages:
             return ALLOW if normalise(el.label) in rules.DENY_LABELS else _refuse(
                 f"permission dialog: only deny is allowed, not {el.label!r}")
-        if el.package and el.package not in (self.app_package, *rules.SYSTEM_UI):
+        if el.package and el.package not in (self.app_package, *system.system_ui):
             return _refuse(f"{el.package} is not the app under test")
-        if el.package in rules.SYSTEM_UI and labels and not any(
+        if el.package in system.system_ui and labels and not any(
                 label in rules.SYSTEM_SAFE for label in labels):
             return _refuse(f"{shown!r} is in a dialog of the system itself: only a way out "
                            "of it is pressed")
-        hit = _id_says(el, bool(labels))
+        hit = _id_says(el, bool(labels), system)
         if hit:
             return _refuse(f"{hit!r} is never pressed ({shown!r}, by its id)")
         for label in labels:
@@ -200,7 +207,7 @@ class Guard:
             if money and _acts(rules.MONEY_SENSITIVE_RX, label):
                 return _refuse(f"{shown!r} on a screen that shows a price or a paid plan")
             if says_yes(label):
-                risk = rules.RISKY_QUESTION_RX.search(question_near(obs, el))
+                risk = rules.RISKY_QUESTION_RX.search(question_near(obs, el, system))
                 if risk:
                     return _refuse(f"{shown!r} would answer yes to a question about "
                                    f"{risk.group(1).lower()!r}: only a no is allowed")
@@ -273,11 +280,11 @@ def sentences(label: str) -> list[str]:
     return [p for p in parts[1:] if p]
 
 
-def _id_says(el: Element, labelled: bool) -> str:
+def _id_says(el: Element, labelled: bool, platform: PlatformProfile) -> str:
     """The hard-stop word in a control's id, or "". An id is not a sentence, so a word
     counts wherever it stands in it. A control with no label is judged by every hard
     word; one with a label only by the words for money and accounts."""
-    words = _words_of_id(el.resource_id)
+    words = words_of_id(el.resource_id, platform)
     if not words or not (el.clickable or el.long_clickable or not labelled):
         return ""
     m = (rules.ID_HARD_RX if labelled else rules.HARD_RX).search(words)
@@ -310,10 +317,9 @@ def hard_stop(label: str) -> str:
     return m.group(1).lower() if m else ""
 
 
-def _words_of_id(resource_id: str) -> str:
+def words_of_id(resource_id: str, platform: PlatformProfile = ANDROID) -> str:
     """An icon-only button says what it does in its id: "btnPublish" -> "btn publish"."""
-    rid = resource_id.rsplit(":id/", maxsplit=1)[-1]
-    return normalise(re.sub(r"([a-z])([A-Z])", r"\1 \2", rid).replace("_", " "))
+    return normalise(platform.id_words(resource_id))
 
 
 def is_form(obs: Observation) -> bool:
@@ -397,18 +403,18 @@ def shows_price(obs: Observation) -> bool:
                for text in (e.text, e.desc) if text)
 
 
-def question_near(obs: Observation, button: Element) -> str:
+def question_near(obs: Observation, button: Element,
+                  platform: PlatformProfile = ANDROID) -> str:
     """The text a yes-button answers, folded: what is written just above it (and a little
     below); everything above it when the screen has little plain text (a page that only
     asks "Delete your account? This cannot be undone" asks it far above its button); and
-    the whole window's text when Android marks it as a dialog. Text in the same tappable
+    the whole window's text when the platform marks it as a dialog. Text in the same tappable
     frame as the button counts as text, not as something to pick."""
     height = obs.size[1]
     top = button.bounds[1] - QUESTION_ABOVE * height
     bottom = button.bounds[3] + QUESTION_BELOW * height
     mine = [e for e in obs.elements if e.package == button.package and e.area > 0]
-    is_dialog = any(e.resource_id.rsplit(":id/", maxsplit=1)[-1] in rules.DIALOG_IDS
-                    for e in mine)
+    is_dialog = any(platform.short_id(e.resource_id) in platform.dialog_ids for e in mine)
     plain = plain_text(obs, mine, nested=not is_dialog, beside=button)
     if sum(len(t) for e in plain for t in (e.text, e.desc) if t) <= QUESTION_SHORT:
         top = 0

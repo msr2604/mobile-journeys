@@ -15,7 +15,8 @@ so it runs after a walk, on one journey or on one screen from anywhere.
 
 - `READER`, `BY_EAR`: the replay and the walk by ear as modules (journey.module)
 
-Depends on: journey.screen, journey.llm (the model interface) and journey.module only.
+Depends on: journey.screen, journey.platform (the platform profiles), journey.llm (the
+model interface) and journey.module only.
 """
 
 from journey.screenreader.announce import Announcement, announce, stop_for

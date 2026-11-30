@@ -5,17 +5,18 @@ whatever the model was told and whatever a screen says.
 
 | | |
 |---|---|
-| **Takes in** | the screen as it is, and the action about to happen (a tap at a point, a swipe, text into a field, emptying a field) |
+| **Takes in** | the screen as it is, the action about to happen (a tap at a point, a swipe, text into a field, emptying a field), and the phone's platform profile (which packages are the system's own, how ids and dialogs are named; Android unless told) |
 | **Gives back** | allowed, or refused with the reason |
 | **Uses a model** | no |
-| **Depends on** | `screen.py` only |
+| **Depends on** | `screen.py` and `platform/` only |
 
 ## Use it alone
 
 ```python
 from journey.safety import Guard
 
-guard = Guard("org.wikipedia")                      # the app under test
+guard = Guard("org.wikipedia")                      # the app under test, on Android
+# Guard("org.wikipedia", platform=IOS)              # from journey.platform
 verdict = guard.check_tap(screen, x, y)             # screen: an Observation
 if not verdict.ok:
     print(verdict.reason)       # "'donate' is never pressed ('Donate')"
