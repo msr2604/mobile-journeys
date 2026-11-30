@@ -50,7 +50,7 @@ from journey.screen import Element, Observation, same_frame
 Elements = tuple[Element, ...]
 
 REPLAYED = "replayed from the light walk"
-PRESSES = (ActionType.TAP, ActionType.LONG_PRESS, ActionType.TYPE)
+PRESSES = (ActionType.TAP, ActionType.LONG_PRESS, ActionType.TYPE, ActionType.CLEAR)
 # A wait and a restart are made again as they were: they need no control, and a recipe
 # that stopped at one would hand every move after it to the model.
 PLAIN = (ActionType.BACK, ActionType.WAIT, ActionType.RESTART)
@@ -65,7 +65,7 @@ class Recorded:
 
     screen: Observation          # the screen it was made on
     name: str                    # what that screen was called
-    kind: str                    # tap, long_press, type, scroll, back, wait, restart
+    kind: str                    # tap, long_press, type, clear, scroll, back, wait, restart
     target: int = -1             # the element that was used, in `screen`
     text: str = ""               # for type
     submit: bool = False         # for type: Enter was pressed after

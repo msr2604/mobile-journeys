@@ -27,6 +27,8 @@ from journey.screen import Observation
 MIN_GAP_S = 1.0             # between inputs: a careful reader's pace, never a flood
 KEYBOARD_HIDE_S = 0.5
 SETTLE_S = 0.8              # after an input, before looking
+KEY_MOVE_END, KEY_DEL = "123", "67"     # Android key codes: cursor to the end, delete back
+MAX_CLEAR = 500             # deletes sent to empty one field, at most
 
 
 def find_adb() -> str:
@@ -221,6 +223,13 @@ class AndroidDevice:
 
     def type_text(self, text: str) -> None:
         self._input("text", escape_input(text))
+
+    def clear_text(self, chars: int) -> None:
+        """The cursor to the end of the field, then one delete per character: plain key
+        events every Android version knows (a select-all key combination does not exist
+        before Android 13)."""
+        count = max(0, min(chars, MAX_CLEAR))
+        self._input("keyevent", KEY_MOVE_END, *([KEY_DEL] * count))
 
     def press_back(self) -> None:
         self._input("keyevent", "4")

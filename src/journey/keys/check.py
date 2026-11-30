@@ -30,7 +30,7 @@ from journey.screen import Element, Observation
 CAN, HARD, BLOCKED, UNKNOWN = "can be done", "hard", "blocked", "not checked"
 OK, UNREACHABLE, GESTURE, HELD, SKIPPED = "ok", "unreachable", "gesture", "held", "skipped"
 MIDDLE = 0.525               # of the screen's height: where a scroll with no target swipes
-PRESSES = ("tap", "type")
+PRESSES = ("tap", "type", "clear")
 
 
 @dataclass(frozen=True, slots=True)

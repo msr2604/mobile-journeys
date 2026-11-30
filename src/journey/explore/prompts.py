@@ -6,7 +6,7 @@ from journey.book import Journey, Shot
 from journey.catalog import App, Platform
 from journey.screen import Element, Observation
 
-VERSION = "explore-11"
+VERSION = "explore-12"
 MAX_ELEMENTS = 90
 MAX_LABEL = 70
 
@@ -60,6 +60,9 @@ Actions:
 give x and y in 0..1000 across and down the screenshot.
 - type: "element" (a text field), "text", and "submit": true to press Enter (search fields \
 only). Type short plain words, like a real search for a well-known topic.
+- clear: "element" (a text field that holds text) empties it and sends nothing. Typing \
+adds to what a field holds, so clear a field that holds an old or wrong value before you \
+type the new one.
 - scroll: "direction" down, up, left or right ("down" shows what is further down); \
 optionally the "element" to scroll.
 - back: the system back button. wait: give the screen two seconds. restart: reopen the app \

@@ -312,8 +312,8 @@ def test_the_explorer_knows_no_module() -> None:
     assert offenders("explore", *CHECKS, "module", "modules", "builder") == {}
 
 
-INPUT_METHODS = ("tap", "long_press", "swipe", "type_text", "press_back", "press_enter",
-                 "hide_keyboard")
+INPUT_METHODS = ("tap", "long_press", "swipe", "type_text", "clear_text", "press_back",
+                 "press_enter", "hide_keyboard")
 
 
 def test_only_the_executor_touches_the_phone() -> None:

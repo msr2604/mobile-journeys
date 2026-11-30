@@ -233,6 +233,30 @@ def test_typing_rules() -> None:
     assert not guard.check_type(el(3, "Next"), "hi", submit=False).ok    # not a text field
 
 
+def test_a_text_field_of_the_app_may_be_cleared_but_never_a_secret_one() -> None:
+    """A field that holds a wrong value ("200300300") must be emptied before the right one
+    is typed; typing empty text is no way to do that. Clearing sends nothing, so it is
+    allowed where typing is, and refused where typing is."""
+    guard = Guard(APP)
+    stop_number = el(0, "200300300", cls="android.widget.EditText", editable=True,
+                     resource_id="com.example:id/stop_code_hint")
+    amount = el(1, "12", cls="android.widget.EditText", editable=True)
+    assert guard.check_clear(amount).ok
+    assert not guard.check_type(amount, "", submit=False).ok      # empty text: still refused
+    assert "clear" in guard.check_type(amount, "", submit=False).reason
+    for secret in (el(2, "hunter2", cls="android.widget.EditText", editable=True, password=True),
+                   el(3, "1234", cls="android.widget.EditText", editable=True,
+                      resource_id="com.example:id/otp_code"),
+                   el(4, "Card number", cls="android.widget.EditText", editable=True)):
+        verdict = guard.check_clear(secret)
+        assert not verdict.ok
+        assert "password, a code or a card" in verdict.reason
+    assert not guard.check_clear(el(5, "Next")).ok                   # not a text field
+    other = el(6, "query", cls="android.widget.EditText", editable=True, package="com.other")
+    assert not guard.check_clear(other).ok                           # not the app under test
+    assert guard.check_clear(stop_number).ok                        # a stop code is no secret
+
+
 def test_a_sideways_swipe_on_a_list_row_is_refused() -> None:
     row = el(0, "Saved article", in_list=True, bounds=(0, 1000, 1080, 1200))
     guard = Guard(APP)

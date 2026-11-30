@@ -5,7 +5,7 @@ whatever the model was told and whatever a screen says.
 
 | | |
 |---|---|
-| **Takes in** | the screen as it is, and the action about to happen (a tap at a point, a swipe, text into a field) |
+| **Takes in** | the screen as it is, and the action about to happen (a tap at a point, a swipe, text into a field, emptying a field) |
 | **Gives back** | allowed, or refused with the reason |
 | **Uses a model** | no |
 | **Depends on** | `screen.py` only |

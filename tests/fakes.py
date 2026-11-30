@@ -89,6 +89,7 @@ class FakePhone:
         self.visited: set[str] = {start}     # every screen ever shown; never reset
         self.inputs: list[str] = []
         self.typed: list[str] = []
+        self.cleared: list[int] = []         # characters each clear deleted
         self.keyboard = False
         self.looks_with_picture = 0
         self.settings: dict[tuple[str, str], str] = {}
@@ -124,6 +125,10 @@ class FakePhone:
     def type_text(self, text: str) -> None:
         self.inputs.append(f"type {text}")
         self.typed.append(text)
+
+    def clear_text(self, chars: int) -> None:
+        self.inputs.append(f"clear {chars}")
+        self.cleared.append(chars)
 
     def press_back(self) -> None:
         self.inputs.append("back")

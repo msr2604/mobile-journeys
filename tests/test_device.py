@@ -151,6 +151,14 @@ def test_typed_text_cannot_break_out_of_the_shell() -> None:
     assert escape_input("rock & roll; rm -rf $HOME") == "rock%s\\&%sroll\\;%srm%s-rf%s\\$HOME"
 
 
+def test_a_field_is_cleared_with_key_events_every_android_knows() -> None:
+    adb = FakeAdb()
+    device(adb).clear_text(3)
+    assert adb.calls[-1] == ("shell", "input", "keyevent", "123", "67", "67", "67")
+    device(adb).clear_text(10_000)
+    assert adb.calls[-1].count("67") == 500                     # bounded
+
+
 def test_app_helpers() -> None:
     phone = device(FakeAdb())
     assert phone.installed("org.demo")

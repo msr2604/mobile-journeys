@@ -22,7 +22,7 @@ from journey.errors import DeviceError
 from journey.explore.alike import find_again, near, same_element
 from journey.explore.turn import COORD_MAX, Action, ActionType
 from journey.safety import Guard
-from journey.safety.guard import pressed
+from journey.safety.guard import Verdict, pressed
 from journey.screen import Element, Observation
 
 SCROLL_SHARE = 0.55          # of the scrolled area: new content with some overlap
@@ -54,6 +54,8 @@ class Executor:
                     return self._press(action, obs)
                 case ActionType.TYPE:
                     return self._type(action, obs)
+                case ActionType.CLEAR:
+                    return self._clear(action, obs)
                 case ActionType.SCROLL:
                     return self._scroll(action, obs)
                 case ActionType.BACK:
@@ -115,10 +117,40 @@ class Executor:
         return Outcome(True, f"tapped {label!r}", label, target)
 
     def _type(self, action: Action, obs: Observation) -> Outcome:
+        field = self._focus_field(action, obs, lambda f: self._guard.check_type(
+            f, action.text, action.submit))
+        if isinstance(field, Outcome):
+            return field
+        self._device.type_text(action.text)
+        if action.submit:
+            self._device.press_enter()
+        used = obs.elements[action.element]               # as the saved screen has it
+        return Outcome(True, f"typed {action.text!r}" + (" and pressed Enter" if action.submit
+                                                        else ""), used.label, used.index)
+
+    def _clear(self, action: Action, obs: Observation) -> Outcome:
+        """Empty a text field that holds text (a wrong value, an old search), so a new one
+        can be typed. Nothing is sent: no Enter."""
+        el = _element(obs, action.element)
+        if el is not None and el.editable and not el.text:
+            return Outcome(False, "that field is already empty", el.label, el.index)
+        field = self._focus_field(action, obs, self._guard.check_clear)
+        if isinstance(field, Outcome):
+            return field
+        self._device.clear_text(len(field.text))
+        used = obs.elements[action.element]               # as the saved screen has it
+        return Outcome(True, f"cleared the text in {used.label or 'the field'!r}", used.label,
+                       used.index)
+
+    def _focus_field(self, action: Action, obs: Observation,
+                     check: Callable[[Element], Verdict]) -> Element | Outcome:
+        """Tap the text field `action` names, once `check` allows it on the screen the
+        model saw and on the screen as it is now. Returns the field that now has the
+        focus, or what stopped it."""
         el = _element(obs, action.element)
         if el is None:
-            return Outcome(False, "refused: type needs the index of a text field")
-        verdict = self._guard.check_type(el, action.text, action.submit)
+            return Outcome(False, f"refused: {action.type.value} needs the index of a text field")
+        verdict = check(el)
         if not verdict.ok:
             return Outcome(False, f"refused by the guard: {verdict.reason}", el.label)
         now = self._device.observe(screenshot=False)
@@ -127,28 +159,24 @@ class Executor:
                 or not near(field.bounds, el.bounds, now.size) \
                 or now.foreground != obs.foreground:
             return Outcome(False, CHANGED, el.label)
-        verdict = self._guard.check_type(field, action.text, action.submit)
+        verdict = check(field)
         if verdict.ok:
-            # typing starts with a tap on the field, and a tap is a tap: whatever is under
-            # that point now (something drawn over the field) is judged like any other
+            # the field is focused with a tap, and a tap is a tap: whatever is under that
+            # point now (something drawn over the field) is judged like any other
             verdict = self._guard.check_tap(now, *field.center)
         if not verdict.ok:
             return Outcome(False, f"refused by the guard: {verdict.reason}", el.label)
         self._device.tap(*field.center)            # focus the field
         # that tap may have opened something else (a sign-in sheet whose own field took
-        # the focus): the text goes only into the field that was judged
+        # the focus): the text goes only into, or out of, the field that was judged
         after = self._device.observe(screenshot=False)
         target = _typing_into(after, field)
         if after.foreground != obs.foreground or target is None:
             return Outcome(False, CHANGED, el.label)
-        verdict = self._guard.check_type(target, action.text, action.submit)
+        verdict = check(target)
         if not verdict.ok:
             return Outcome(False, f"refused by the guard: {verdict.reason}", el.label)
-        self._device.type_text(action.text)
-        if action.submit:
-            self._device.press_enter()
-        return Outcome(True, f"typed {action.text!r}" + (" and pressed Enter" if action.submit
-                                                        else ""), el.label, el.index)
+        return target
 
     def _scroll(self, action: Action, obs: Observation) -> Outcome:
         direction = action.direction or "down"

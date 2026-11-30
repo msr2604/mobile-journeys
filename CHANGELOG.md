@@ -201,3 +201,7 @@ First public version, created by Mayuresh Raut.
   screen: the agent is told so in its rules and, if it tries, the move is refused with the
   reason, until the screen changes (explore prompts `explore-11`). Lessons count such
   repeats.
+- The agent can empty a text field that holds an old or wrong value (`clear`), then type
+  the right one. The guard allows it only in a field of the app under test where typing
+  is allowed, never in one for a password, a code or a card, and nothing is sent (explore
+  prompts `explore-12`).

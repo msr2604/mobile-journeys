@@ -22,7 +22,7 @@ from journey.explore import (
 )
 from journey.explore.executor import Executor
 from journey.explore.prompts import SYSTEM
-from journey.explore.turn import Action, ActionType
+from journey.explore.turn import TURN_SCHEMA, Action, ActionType, Turn
 from journey.llm import Request
 from journey.safety import Guard
 from journey.screen import Observation
@@ -814,6 +814,42 @@ def test_text_goes_only_into_the_field_that_was_tapped() -> None:
         Action(ActionType.TYPE, element=1, text="moon"), device.observe())
     assert not outcome.done
     assert device.typed == []
+
+
+def test_a_field_that_holds_a_wrong_value_is_cleared_and_nothing_is_sent() -> None:
+    box = el(0, "200300300", cls="android.widget.EditText", clickable=False, editable=True,
+             focused=True, resource_id=f"{PACKAGE}:id/stop_number", bounds=(0, 600, 1080, 760))
+    device = FakePhone([FakeScreen("dialog", [BG, box])], "dialog", PACKAGE)
+    outcome = Executor(device, Guard(PACKAGE), sleep=lambda s: None).run(
+        Action(ActionType.CLEAR, element=1), device.observe())
+    assert outcome.done
+    assert outcome.detail == "cleared the text in '200300300'"
+    assert device.inputs == ["tap 540,680", "clear 9"]           # focus, delete: no Enter
+    empty = el(0, "", cls="android.widget.EditText", editable=True, bounds=(0, 600, 1080, 760))
+    device = FakePhone([FakeScreen("dialog", [BG, empty])], "dialog", PACKAGE)
+    outcome = Executor(device, Guard(PACKAGE), sleep=lambda s: None).run(
+        Action(ActionType.CLEAR, element=1), device.observe())
+    assert not outcome.done
+    assert device.inputs == []
+
+
+def test_a_password_field_is_never_cleared() -> None:
+    secret = el(0, "hunter2", cls="android.widget.EditText", editable=True, password=True,
+                bounds=(0, 600, 1080, 760))
+    device = FakePhone([FakeScreen("login", [BG, secret])], "login", PACKAGE)
+    outcome = Executor(device, Guard(PACKAGE), sleep=lambda s: None).run(
+        Action(ActionType.CLEAR, element=1), device.observe())
+    assert not outcome.done
+    assert "refused by the guard" in outcome.detail
+    assert device.inputs == []
+
+
+def test_the_agent_is_told_it_can_clear_a_field() -> None:
+    assert "- clear:" in SYSTEM
+    assert "clear" in TURN_SCHEMA["properties"]["action"]["properties"]["type"]["enum"]
+    parsed = Turn.parse(turn({"type": "clear", "element": 3}))
+    assert parsed.action == Action(ActionType.CLEAR, element=3)
+    assert parsed.action.describe("Amount") == 'clear the text in "Amount"'
 
 
 def test_a_swipe_is_judged_on_the_screen_as_it_is_when_the_finger_moves() -> None:

@@ -23,8 +23,8 @@ phone.close()
 ## What a walk can ask of it
 
 - **Read:** `observe()`, `foreground()`, and which of the app's code screens are showing.
-- **Touch:** tap, long press, swipe, type, back, Enter. Only the explorer's executor calls
-  these, after the guard.
+- **Touch:** tap, long press, swipe, type, empty a field, back, Enter. Only the explorer's
+  executor calls these, after the guard.
 - **Settings for a walk** (`conditions.py`): the largest text, dark mode, one app's
   language. Each is read first and always put back.
 - **Snapshots:** save the emulator as it is; load it so every walk starts the same way.

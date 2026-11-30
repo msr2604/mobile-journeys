@@ -11,6 +11,7 @@ class ActionType(StrEnum):
     TAP = "tap"
     LONG_PRESS = "long_press"
     TYPE = "type"
+    CLEAR = "clear"                    # empty a text field that holds text; sends nothing
     SCROLL = "scroll"
     BACK = "back"
     WAIT = "wait"
@@ -66,8 +67,9 @@ TURN_SCHEMA: dict[str, Any] = {
             "required": ["type", "element", "x", "y", "text", "submit", "direction"],
             "properties": {
                 "type": {"type": "string", "enum": [a.value for a in ActionType]},
-                "element": {"type": "integer", "description": "index from the element list; "
-                                                              "-1 when none fits"},
+                "element": {"type": "integer", "description": "index from the element list "
+                                                              "(for type and clear: a text "
+                                                              "field); -1 when none fits"},
                 "x": {"type": "integer", "description": "0..1000 across the screenshot; -1 "
                                                         "when an element is given"},
                 "y": {"type": "integer", "description": "0..1000 down the screenshot"},
@@ -103,6 +105,8 @@ class Action:
             case ActionType.TYPE:
                 return f'type "{self.text[:40]}" in {target}' + (" and search" if self.submit
                                                                 else "")
+            case ActionType.CLEAR:
+                return f"clear the text in {target}"
             case ActionType.SCROLL:
                 return f"scroll {self.direction or 'down'}"
             case ActionType.BACK:

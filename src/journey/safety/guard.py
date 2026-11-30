@@ -9,6 +9,8 @@ What it enforces (the words are in journey.safety.rules):
 - clearing or deleting the user's own data only in a restorable run; the account, never
 - typing: short plain text, never into a field for a password, a code or a card, Enter
   only in a search field
+- clearing a field (deleting what it holds, nothing sent): only a text field of the app
+  under test, never one for a password, a code or a card
 - the on-screen keyboard is never tapped: its keys are not in the screen's elements, so
   a tap on one could not be judged (its Send key, or a password typed key by key). Text
   goes in through `type`, which is judged
@@ -119,21 +121,34 @@ class Guard:
         return self.check_tap(obs, x, y)
 
     def check_type(self, el: Element, text: str, submit: bool) -> Verdict:
-        names = f"{self._names_of(el)} {_words_of_id(el.resource_id)}"
-        if el.password or rules.SECRET_FIELD_RX.search(fold(names)):
-            return _refuse("never type into a field for a password, a code or a card")
-        if not el.editable:
-            return _refuse("that element is not a text field")
-        if el.package and el.package != self.app_package:
-            return _refuse(f"{el.package} is not the app under test")
+        refused = self._field_refusal(el)
+        if refused is not None:
+            return refused
         if not text or len(text) > rules.MAX_TYPED:
-            return _refuse(f"typed text must be 1 to {rules.MAX_TYPED} characters")
+            return _refuse(f"typed text must be 1 to {rules.MAX_TYPED} characters (to empty "
+                           "a field, use clear)")
         if rules.TYPED_FORBIDDEN_RX.search(text):
             return _refuse("typed text must be plain words: no addresses, links or long numbers")
         if submit and not rules.SEARCH_FIELD_RX.search(self._names_of(el)):
             return _refuse("Enter is only pressed in a search field")
         self._typed.add(normalise(text))
         return ALLOW
+
+    def check_clear(self, el: Element) -> Verdict:
+        """Emptying a text field: deleting what it holds and sending nothing. Allowed on
+        the fields typing is allowed in, by the same rules."""
+        return self._field_refusal(el) or ALLOW
+
+    def _field_refusal(self, el: Element) -> Verdict | None:
+        """Why text may not be put into or taken out of this field, or None when it may."""
+        names = f"{self._names_of(el)} {_words_of_id(el.resource_id)}"
+        if el.password or rules.SECRET_FIELD_RX.search(fold(names)):
+            return _refuse("never type into or clear a field for a password, a code or a card")
+        if not el.editable:
+            return _refuse("that element is not a text field")
+        if el.package and el.package != self.app_package:
+            return _refuse(f"{el.package} is not the app under test")
+        return None
 
     def _names_of(self, el: Element) -> str:
         """What says which field this is: its id, its kind and its hint, also a hint drawn
