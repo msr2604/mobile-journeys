@@ -1,6 +1,9 @@
 """Coverage: which code screens were showing, and what share of the map was reached."""
 
-from journey.coverage import Seen, measure, seen_from_steps
+import json
+from pathlib import Path
+
+from journey.coverage import Seen, measure, screen_words, seen_by_text, seen_from_steps
 from journey.device.showing import parse_showing
 from journey.source.model import Scope, SourceMap, SourcePath, SourceScreen
 
@@ -87,3 +90,49 @@ def test_steps_from_the_log_carry_the_restart_marker() -> None:
     steps = [{"showing": ["Main"], "fresh_start": True}, {"showing": ["Home"]}, {}]
     assert seen_from_steps(steps) == [Seen(("Main",), True), Seen(("Home",), False),
                                       Seen((), False)]
+
+
+def compose_source() -> SourceMap:
+    def dest(name: str, texts: list[str]) -> SourceScreen:
+        return SourceScreen(name, "compose", "Nav.kt", 1, texts=texts)
+
+    return SourceMap(
+        app="demo", platform="android", root="", commit="", start="MainActivity",
+        screens=[SourceScreen("MainActivity", "activity", "Main.kt", 1),
+                 dest("HOME", ["Open navigation drawer"]), dest("SETTINGS", ["App theme"])],
+        paths=[SourcePath("MainActivity", "HOME"), SourcePath("HOME", "SETTINGS")])
+
+
+def tree(*texts: str, app: str = "com.example") -> dict[str, object]:
+    return {"foreground": app, "elements": [
+        {"package": app, "text": "", "desc": "Open Navigation  drawer"},
+        *({"package": app, "text": t, "desc": ""} for t in texts)]}
+
+
+def test_a_compose_destination_is_seen_by_its_own_words(tmp_path: Path) -> None:
+    shots = tmp_path / "shots"
+    shots.mkdir()
+    (shots / "1.json").write_text(json.dumps(tree()))
+    (shots / "2.json").write_text(json.dumps(tree("App theme")))
+    (shots / "3.json").write_text(json.dumps(tree("App theme", app="com.android.chrome")))
+    steps = [{"showing": ["MainActivity"], "fresh_start": True, "tree": "shots/1.json"},
+             {"showing": ["MainActivity"], "tree": "shots/2.json"},
+             {"showing": [], "tree": "shots/3.json"},      # another app in front: not read
+             {"showing": ["MainActivity"], "tree": "shots/missing.json"}]
+    seen = seen_from_steps(steps, compose_source(), tmp_path)
+    # the drawer's description is HOME's alone; "App theme" is on screen too in step 2
+    assert [s.by_text for s in seen] == [("HOME",), ("HOME", "SETTINGS"), (), ()]
+    cov = measure(compose_source(), seen)
+    assert cov.reached == ["HOME", "MainActivity", "SETTINGS"]
+    assert cov.reached_by_text == ["HOME", "SETTINGS"]
+    assert cov.covered_paths == ["HOME -> SETTINGS", "MainActivity -> HOME"]
+    # without the run's folder, nothing is read from the screen
+    assert measure(compose_source(), seen_from_steps(steps)).reached == ["MainActivity"]
+
+
+def test_words_count_only_in_the_apps_own_window() -> None:
+    other = {"foreground": "com.example", "elements": [
+        {"package": "com.android.systemui", "text": "App theme", "desc": ""}]}
+    assert screen_words(other) == set()
+    on_screen = screen_words(tree("app  THEME"))
+    assert seen_by_text(compose_source(), on_screen) == ("HOME", "SETTINGS")

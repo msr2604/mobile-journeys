@@ -144,6 +144,15 @@ First public version, created by Mayuresh Raut.
   function a destination draws, an extension that always goes to one place, a wrapper
   handed the route, and an Intent that carries a route to the host activity. A call to a
   function is credited to the destination it is made from.
+- Coverage sees Compose destinations by their text. The source map lists, for each
+  destination, the words only it draws (string resources and on-screen literals its code
+  uses, through the functions it calls, that no other destination and no code outside the
+  destinations uses); a step whose saved screen shows one of them saw that destination.
+  No match is "not known", never a guess. Screens seen this way are listed apart
+  (`reached_by_text`), and only a destination with no words of its own is still left out
+  as "unseen". Checked on 52 hand-labelled OneBusAway screenshots (38 named, all rightly;
+  14 not known) and on Wikipedia (no screen named wrongly). Source maps made before this
+  have no words: run `journey analyze` again.
 - Research: two quotes from one page each get their own verdict; a cited page on a
   source-code host is never opened by the quote check ("blocked"); "duplicate of" is read
   however it is written, and two journeys named as each other's duplicate are never both

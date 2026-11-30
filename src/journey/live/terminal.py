@@ -73,7 +73,9 @@ def render(state: dict[str, Any], width: int = 100) -> str:
         lines.append(f"  covered: {coverage['screens_reached']}/{coverage['screens_in_scope']} "
                      f"screens ({coverage['screen_share']:.0%}), "
                      f"{coverage['paths_covered']}/{coverage['paths_in_scope']} paths "
-                     f"({coverage['path_share']:.0%})")
+                     f"({coverage['path_share']:.0%})"
+                     + (f"; {len(coverage['reached_by_text'])} screens seen by their own words"
+                        if coverage.get("reached_by_text") else ""))
     reads = (state.get("run") or {}).get("screen_reads")
     if reads and reads.get("reads"):
         lines.append(f"  reading the screen: {reads['median_s']:.1f} s a read (slowest 1 in "

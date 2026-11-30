@@ -112,7 +112,8 @@ test("nothing a model or a web page wrote can break out of the page", () => {
                  coverageSheet({screens_reached: 1, screens_in_scope: 1, screen_share: 1,
                                 paths_covered: 0, paths_in_scope: 0, path_share: 0,
                                 reached: [HOSTILE], missed: [], covered_paths: [],
-                                out_of_scope_reached: [], unknown_reached: []})];
+                                out_of_scope_reached: [], unknown_reached: [],
+                                reached_by_text: [HOSTILE]})];
   for (const html of pages) {
     assert.doesNotMatch(html, /<img src=x/);
     assert.doesNotMatch(html, /<\/script>/);

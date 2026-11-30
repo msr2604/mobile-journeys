@@ -621,7 +621,8 @@ def finish_run(ctx: Context, run_id: str) -> Coverage | None:
     coverage = None
     if ctx.space.source.exists():
         source = SourceMap.from_dict(json.loads(ctx.space.source.read_text(encoding="utf-8")))
-        coverage = measure(source, seen_from_steps(read_steps(run_space)))
+        coverage = measure(source, seen_from_steps(read_steps(run_space), source,
+                                                   run_space.root))
         write_json(run_space.coverage, coverage.to_dict())
     write_report(run_space.report, app_state(ctx.workspace, ctx.app, ctx.platform))
     return coverage

@@ -47,7 +47,14 @@ then the class it is called on (`ReportLauncher.open()`), then the one file that
 that name. A name declared in several files is not followed. Code outside every
 destination (the host activity, a service) is credited to the start destination.
 
+Android says which activity is in front, not which Compose destination. So each
+destination also gets the words only it draws (`texts.py`): the string resources and
+on-screen literals its code uses, through every function it calls, kept only when no other
+destination and no code outside the destinations uses them. Coverage sees a destination
+when one of those words is on the phone's screen. A destination that draws no words of its
+own cannot be told apart and is left out of coverage ("unseen").
+
 ## Inside
 
-`android.py` · `ios.py` · `compose.py` the readers · `scan.py` reading code without building it ·
+`android.py` · `ios.py` · `compose.py` the readers · `texts.py` each Compose destination's own words · `scan.py` reading code without building it ·
 `scope.py` the scope rules · `checkout.py` getting the source · `model.py` the source map

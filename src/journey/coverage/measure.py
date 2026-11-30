@@ -1,6 +1,9 @@
 """How much of the app the explorer covered, against the source map.
 
-- A screen is *reached* when the referee saw it showing at any step.
+- A screen is *reached* when the referee saw it showing at any step. Android names the
+  activity and fragments in front; a Compose destination is seen by its text instead: the
+  words only it draws are on screen (journey.coverage.text). Screens seen that way are
+  listed apart, so a report can tell the two kinds of evidence apart.
 - A path A -> B is *covered* when B came on screen right after an action taken while A was
   showing, or when B appeared inside A (A hosts B: an activity and its fragment). Reopening
   the app starts over: the screen it opens on was not reached from the one before.
@@ -13,8 +16,10 @@ read) are listed, not counted.
 
 from collections.abc import Iterable, Mapping
 from dataclasses import asdict, dataclass, field
+from pathlib import Path
 from typing import Any, NamedTuple
 
+from journey.coverage.text import saved_words, seen_by_text
 from journey.source.model import Scope, SourceMap
 
 
@@ -23,10 +28,23 @@ class Seen(NamedTuple):
 
     showing: tuple[str, ...]     # code screens in front, outermost first
     fresh_start: bool = False    # the app had just been (re)opened: nothing led here
+    by_text: tuple[str, ...] = ()   # Compose destinations whose own words were on screen
 
 
-def seen_from_steps(steps: Iterable[Mapping[str, Any]]) -> list[Seen]:
-    return [Seen(tuple(s.get("showing", ())), bool(s.get("fresh_start"))) for s in steps]
+def seen_from_steps(steps: Iterable[Mapping[str, Any]], source: SourceMap | None = None,
+                    run_root: Path | None = None) -> list[Seen]:
+    """What the referee saw at each step. Given the source map and the run's folder, a step
+    whose saved screen (`tree`) shows a Compose destination's own words sees it too; only
+    while one of the app's screens is in front."""
+    worded = source is not None and any(s.texts for s in source.screens)
+    seen = []
+    for s in steps:
+        showing = tuple(s.get("showing", ()))
+        by_text: tuple[str, ...] = ()
+        if worded and source is not None and run_root is not None and showing and s.get("tree"):
+            by_text = seen_by_text(source, saved_words(run_root / s["tree"]))
+        seen.append(Seen(showing, bool(s.get("fresh_start")), by_text))
+    return seen
 
 
 @dataclass(slots=True)
@@ -40,6 +58,7 @@ class Coverage:
     covered_paths: list[str] = field(default_factory=list)
     out_of_scope_reached: list[str] = field(default_factory=list)
     unknown_reached: list[str] = field(default_factory=list)
+    reached_by_text: list[str] = field(default_factory=list)   # in-scope, seen by their text
 
     @property
     def screen_share(self) -> float:
@@ -60,9 +79,13 @@ def measure(source: SourceMap, steps: Iterable[Seen]) -> Coverage:
     known = {s.name: s.scope for s in source.screens}
     paths = {(p.src, p.dst) for p in source.paths if p.scope is Scope.IN}
     seen: set[str] = set()
+    by_words: set[str] = set()
     covered: set[tuple[str, str]] = set()
     before: set[str] = set()
-    for showing, fresh_start in steps:
+    for named, fresh_start, by_text in steps:
+        # a destination seen by its text sits inside the activity that hosts it
+        showing = named + tuple(n for n in by_text if n not in named)
+        by_words |= set(by_text) - set(named)
         if fresh_start:
             before = set()               # reopening the app is not a path from the last screen
         now = set(showing)
@@ -82,4 +105,5 @@ def measure(source: SourceMap, steps: Iterable[Seen]) -> Coverage:
         reached=reached, missed=sorted(in_scope - seen),
         covered_paths=sorted(f"{a} -> {b}" for a, b in covered),
         out_of_scope_reached=sorted(n for n in seen if n in known and known[n] is not Scope.IN),
-        unknown_reached=sorted(n for n in seen if n not in known))
+        unknown_reached=sorted(n for n in seen if n not in known),
+        reached_by_text=sorted(by_words & set(reached)))

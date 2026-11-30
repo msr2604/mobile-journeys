@@ -20,8 +20,9 @@ Four rules, applied in this order. Each one writes down *why*, so a person can c
    not screens (adapters, routers). Skipped, and said so, when the code graph is too thin
    to judge single screens.
 4. What the referee can see. Android says which activity and which fragments are showing,
-   not which Compose destination. A Compose destination that is otherwise in scope is
-   "unseen": it is counted, and left out of coverage, because reaching it cannot be seen.
+   not which Compose destination. A destination is told apart by the words only it draws
+   (`texts.py`); one that draws none is "unseen": it is counted, and left out of coverage,
+   because reaching it cannot be seen.
 
 The rules are generic words and patterns any app uses; nothing is tuned to one app.
 """
@@ -219,21 +220,24 @@ def _unlinked(source: SourceMap, screens: dict[str, SourceScreen],
 
 
 def _unseen(source: SourceMap, screens: dict[str, SourceScreen]) -> None:
-    """Compose destinations that are otherwise in scope, and the paths that touch them."""
-    hidden = [s for s in source.screens if s.kind == "compose" and s.scope is Scope.IN]
+    """Compose destinations that are otherwise in scope and draw no words of their own, and
+    the paths that touch them."""
+    hidden = [s for s in source.screens
+              if s.kind == "compose" and s.scope is Scope.IN and not s.texts]
     if not hidden:
         return
     for s in hidden:
-        _out(s, Scope.UNSEEN, "a Compose destination: Android does not say which one is "
-                              "showing, so reaching it cannot be counted")
+        _out(s, Scope.UNSEEN, "a Compose destination that draws no words of its own: Android "
+                              "does not say which one is showing, so reaching it cannot be "
+                              "counted")
     for p in source.paths:
         if p.scope is Scope.IN and any(
                 end in screens and screens[end].scope is Scope.UNSEEN
                 for end in (p.src, p.dst)):
-            _out(p, Scope.UNSEEN, "one end is a Compose destination")
+            _out(p, Scope.UNSEEN, "one end is a Compose destination the phone cannot tell apart")
     source.notes.append(
-        f"{len(hidden)} Compose destinations are counted but left out of coverage: the "
-        "referee cannot see which one is showing")
+        f"{len(hidden)} Compose destinations are counted but left out of coverage: they draw "
+        "no words of their own, so the referee cannot see which one is showing")
 
 
 def _out(item: SourceScreen | SourcePath, scope: Scope, why: str) -> None:

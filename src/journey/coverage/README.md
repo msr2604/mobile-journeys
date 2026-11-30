@@ -25,8 +25,11 @@ print(coverage.to_dict())
 
 At each step the phone itself says which of the app's screens are in front (a "referee"
 reading, taken with the screenshot). The model never sees those readings or the source
-map, so it cannot aim at the number. Details: [Coverage](../../../docs/COVERAGE.md).
+map, so it cannot aim at the number. Android names the activity in front but not the
+Compose destination inside it; that one is seen by its text instead: words only it draws
+(listed in the source map) on the saved screen. Screens seen that way are listed apart
+(`reached_by_text`). Details: [Coverage](../../../docs/COVERAGE.md).
 
 ## Inside
 
-`measure.py` the measure
+`measure.py` the measure · `text.py` telling a Compose destination by its words

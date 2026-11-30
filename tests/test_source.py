@@ -8,6 +8,7 @@ from journey.catalog import App, Platform, ScopeRule
 from journey.errors import ConfigError
 from journey.source import Scope, analyze, android, checkout
 from journey.source.checkout import match_tag
+from journey.source.model import SourceMap
 from journey.source.scan import strip_comments
 from journey.source.scope import (
     INTERNAL_WORDS,
@@ -16,6 +17,7 @@ from journey.source.scope import (
     name_words,
     sign_in_gate,
 )
+from journey.source.texts import destination_texts
 
 MANIFEST = """<manifest><application>
   <activity android:name=".MainActivity"><intent-filter>
@@ -347,6 +349,81 @@ def test_compose_destinations_are_counted_but_left_out_of_coverage(tmp_path: Pat
     assert source.summary()["screens_unseen"] == 2
     assert all(p.scope is Scope.UNSEEN for p in source.paths if "Route" in p.src + p.dst)
     assert any("left out of coverage" in note for note in source.notes)
+
+
+STRINGS = """<resources>
+    <string name="settings_title">Settings</string>
+    <string name="theme_label">App theme</string>
+    <string name="home_hint">Search  stops\\'n routes</string>
+    <string name="shared_ok">Okay then</string>
+    <string name="greeting">Hello %1$s</string>
+    <string name="units_metric">Metric units</string>
+</resources>"""
+ARRAYS = """<resources>
+    <string-array name="units"><item>@string/units_metric</item></string-array>
+</resources>"""
+
+
+def worded_app(tmp_path: Path) -> Path:
+    main = tmp_path / "src/main"
+    (main / "res/values").mkdir(parents=True)
+    (main / "res/values/strings.xml").write_text(STRINGS)
+    (main / "res/values/arrays.xml").write_text(ARRAYS)
+    (main / "AndroidManifest.xml").write_text(MANIFEST)
+    (main / "MainActivity.kt").write_text("""
+        class MainActivity : ComponentActivity() {
+            fun onCreate() { setContent { Graph(nav) } ; drawer() }
+            fun drawer() { Text(stringResource(R.string.settings_title)) }
+        }""")
+    (main / "Nav.kt").write_text("""
+        fun Graph(nav: NavController) {
+            NavHost(nav, startDestination = HomeRoute) {
+                composable<HomeRoute> { HomeScreen(onOpen = { nav.navigate(SettingsRoute) }) }
+                composable<SettingsRoute> { SettingsScreen() }
+                composable<EmptyRoute> { Box() }
+            }
+        }""")
+    (main / "Home.kt").write_text("""
+        @Composable
+        fun HomeScreen(onOpen: () -> Unit) {
+            TextField(placeholder = { Text(stringResource(R.string.home_hint)) })
+            IconButton(onClick = onOpen) { Icon(contentDescription = "Open settings") }
+            Button { Text(stringResource(R.string.shared_ok)) }
+            val key = "home.lastTab"
+        }""")
+    (main / "Settings.kt").write_text("""
+        @Composable
+        fun SettingsScreen() {
+            TopBar(title = stringResource(R.string.settings_title))
+            Row { Text(stringResource(R.string.theme_label)) }
+            Text(stringResource(R.string.greeting, name))
+            Picker(stringArrayResource(R.array.units))
+            Button { Text(stringResource(R.string.shared_ok)) }
+        }
+
+        @Preview
+        @Composable
+        private fun SettingsPreview() { Text(stringResource(R.string.home_hint)) }""")
+    return tmp_path
+
+
+def test_each_compose_destination_keeps_only_the_words_it_alone_draws(tmp_path: Path) -> None:
+    words = destination_texts(worded_app(tmp_path))
+    # "Settings" is drawn by the activity's drawer too, "Okay then" by both screens, and a
+    # placeholder string or a key is not words; a preview never runs
+    assert words == {"HomeRoute": ["Open settings", "Search stops'n routes"],
+                     "SettingsRoute": ["App theme", "Metric units"]}
+
+
+def test_a_compose_destination_with_words_of_its_own_counts_for_coverage(
+        tmp_path: Path) -> None:
+    source = analyze(demo_app(framework="compose-multiplatform"), Platform.ANDROID,
+                     worded_app(tmp_path))
+    screens = {s.name: s for s in source.screens}
+    assert screens["HomeRoute"].scope is Scope.IN
+    assert screens["SettingsRoute"].texts == ["App theme", "Metric units"]
+    assert screens["EmptyRoute"].scope in (Scope.UNSEEN, Scope.UNLINKED)
+    assert SourceMap.from_dict(source.to_dict()).screens == source.screens
 
 
 @pytest.mark.parametrize("repo", ["-upload-pack=touch /tmp/x", "--help",

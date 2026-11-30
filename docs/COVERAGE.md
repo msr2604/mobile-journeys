@@ -56,13 +56,21 @@ readings go to the step log only. The explorer's model never sees them, and neve
 source map, so the measure cannot leak into the behaviour being measured.
 
 - A screen is **reached** when the referee saw it showing at any step.
+- A Compose destination is **seen by its text**: Android does not name it, so after the
+  walk code compares the step's saved screen (the app's own texts and descriptions) with
+  the words only that destination draws, read from source (the string resources and
+  on-screen literals its code uses, through every function it calls, kept only when no
+  other destination and no code outside the destinations uses them). One of those words on
+  screen means that destination is showing; none means it is not known, and nothing is
+  guessed. The report lists screens seen this way apart (`reached_by_text`).
 - A path A → B is **covered** when B came on screen right after an action taken while A was
   showing, or B appeared inside A (an activity and the fragment it hosts).
 
 4. **What can be seen on the phone.** Android says which activity and which fragments are
-   showing, not which Compose destination. A Compose destination that is otherwise in
-   scope is *unseen*: it is counted in the source totals and left out of both fractions,
-   because a walk that reaches it cannot be told from one that did not.
+   showing, not which Compose destination; a destination is seen by its text instead
+   (above). One that is otherwise in scope but draws no words of its own is *unseen*: it
+   is counted in the source totals and left out of both fractions, because a walk that
+   reaches it cannot be told from one that did not.
 
 Screens the explorer reached that the source reader does not know are listed as "unknown",
 not counted.
@@ -78,9 +86,13 @@ not counted.
 - **Flutter and React Native apps** draw every screen inside one host screen. Their screens
   are not counted yet, and the referee cannot tell them apart; coverage is reported for
   native apps only.
-- **Jetpack Compose screens** are counted from source but cannot be told apart on the
-  phone, so they are left out of coverage (rule 4). For an app built mostly in Compose,
-  coverage says little: read the screenshots instead.
+- **Jetpack Compose screens** are told apart by their own words. A destination whose only
+  words of its own show in one state (an empty list, an error) is missed when the walk
+  saw it in another, so for Compose screens the number is a floor. On OneBusAway's latest
+  run, 38 of 52 hand-labelled screenshots were named, every one rightly, and the other 14
+  were "not known" (a menu or dialog over the screen, or a list whose words are all the
+  user's data); Wikipedia's Compose settings screens were named rightly and no other
+  screen was named at all. A destination with no words of its own is left out (rule 4).
 - **iOS** is counted from source today; the explorer drives Android, so iOS coverage is not
   measured yet.
 - **Coverage is not quality.** Reaching a screen says the agent got there, not that the

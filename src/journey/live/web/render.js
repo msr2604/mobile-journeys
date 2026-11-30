@@ -319,6 +319,7 @@ export function coverageSheet(c) {
     `(${pct(c.screen_share)}) · ${esc(c.paths_covered)} of ${esc(c.paths_in_scope)} paths taken (${pct(c.path_share)})</p>` +
     `<div class="cols">` +
     list("Screens reached", c.reached, "none yet") +
+    list("Reached, seen by their own words (Compose)", c.reached_by_text || [], "none") +
     list("Screens not reached", c.missed, "every in-scope screen was reached") +
     list("Paths taken", c.covered_paths, "none yet") +
     list("Reached, but out of scope", c.out_of_scope_reached, "none") +

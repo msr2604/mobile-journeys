@@ -12,8 +12,9 @@ class Scope(StrEnum):
     UNLINKED = "unlinked"      # the code shows no way in from the app's start
     SAFETY = "safety"          # opens only after a step the guard never takes (paying,
                                # donating, publishing): no walk can reach it
-    UNSEEN = "unseen"          # a Compose destination: Android does not say which one is
-                               # showing, so a walk that reaches it cannot be counted
+    UNSEEN = "unseen"          # a Compose destination that draws no words of its own:
+                               # Android does not say which one is showing, so a walk
+                               # that reaches it cannot be counted
 
 
 @dataclass(slots=True)
@@ -24,6 +25,8 @@ class SourceScreen:
     line: int
     scope: Scope = Scope.IN
     why: str = ""              # why it is out of scope, in words a person can check
+    texts: list[str] = field(default_factory=list)   # words only this screen draws (Compose):
+                                                     # how the phone tells it apart
 
 
 @dataclass(slots=True)

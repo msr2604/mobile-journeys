@@ -406,8 +406,9 @@ def _measured(source_path: str, source_mtime: int, steps_path: str,
     """Coverage for one (source map, step log) pair. The mtime and size are part of the
     key, so a new step or a new analysis is measured afresh and nothing else is."""
     source = SourceMap.from_dict(json.loads(Path(source_path).read_text(encoding="utf-8")))
-    steps = read_steps(RunSpace(Path(steps_path).parent))
-    return measure(source, seen_from_steps(steps)).to_dict()
+    run_space = RunSpace(Path(steps_path).parent)
+    steps = read_steps(run_space)
+    return measure(source, seen_from_steps(steps, source, run_space.root)).to_dict()
 
 
 def _run(run_space: RunSpace | None, steps: list[dict[str, Any]],
