@@ -16,12 +16,12 @@ import pytest
 
 from fakes import PNG, FakeClock
 from journey.activity import Activity
-from journey.book import BookStore, JourneyOp, Origin, Status, write_json
+from journey.book import BookStore, JourneyOp, Origin, Status, Stopped, write_json
 from journey.catalog import Platform, find_app
 from journey.explore.recorder import read_steps
 from journey.live import app_state, list_apps
 from journey.live import state as live_state
-from journey.live.feed import digest
+from journey.live.feed import STOPPED, digest
 from journey.live.progress import module_walk
 from journey.live.server import make_handler
 from journey.live.state import state_token
@@ -95,6 +95,35 @@ def test_the_terminal_view_shows_the_same_picture(ws: Workspace) -> None:
     assert "✓ 0.90  Search and read [1 shots]  completed" in text
     assert "covered: 2/2 screens (100%), 1/2 paths (50%)" in text
     assert "1 screens need sign-in" in text
+
+
+def test_the_terminal_says_why_each_walk_stopped_short_and_counts_the_reasons(
+        ws: Workspace) -> None:
+    space = ws.app(APP, Platform.ANDROID)
+    with BookStore(space) as store:
+        book = store.open(APP.id, "android")
+        for name in ("Plan a trip", "Pin a stop", "Share a stop"):
+            op = JourneyOp.parse({"op": "add", "name": name, "importance": 0.5})
+            assert op is not None
+            book.apply(op, "research", Origin.RESEARCH)
+        book.set_status("plan-a-trip", Status.PARTIAL, "no planner", "explorer", "r1",
+                        "precondition", "only offered in some regions")
+        book.set_status("pin-a-stop", Status.PARTIAL, "gave up", "explorer", "r1", "stuck")
+        book.set_status("share-a-stop", Status.PARTIAL, "gave up", "explorer", "r1", "stuck")
+    text = render(app_state(ws, APP, Platform.ANDROID), width=200)
+    assert "stopped short: no progress 2, a condition it needs does not hold 1" in text
+    assert "Plan a trip  partial (a condition it needs does not hold: only offered in some " \
+           "regions)" in text
+
+
+def test_every_stop_reason_has_words_in_the_terminal_and_on_the_page() -> None:
+    """The reasons are one fixed set (book.Stopped); the views name each of them."""
+    page = (Path(live_state.__file__).parent / "web" / "model.js").read_text(encoding="utf-8")
+    start = page.index("export const STOPPED")
+    block = page[start:page.index("};", start)]
+    for reason in Stopped:
+        assert reason.value in STOPPED
+        assert f"{reason.value}:" in block
 
 
 @pytest.fixture
@@ -427,6 +456,9 @@ def test_the_feed_tells_a_claim_from_a_confirmation_and_says_what_stopped_a_walk
         ("Stopped at a safety limit: Sync lists", "blocked")]
     assert rows[0]["detail"] == "the Saved list shows the article"
     assert rows[2]["detail"] == "needs sign-in: a sign-in screen"
+    noted = digest([event("status", "Pin a stop: partial", "explorer", status="partial",
+                          outcome="gave up", stopped_by="stuck", stop_note="every tab led home")])
+    assert noted[0]["detail"] == "no progress: every tab led home"
     claim_only = digest([event("status", "Save an article: completed", "explorer",
                                status="completed", outcome="the list shows it")])
     assert claim_only[0]["title"] == "Says it is done: Save an article"   # check pending"

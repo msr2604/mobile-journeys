@@ -43,6 +43,11 @@ sequenceDiagram
 - **No press twice for nothing.** A control whose tap left the screen as it was is not
   tapped again on that screen: the agent is told so and picks something else. On a screen
   that is alive (a live map) "as it was" means the same structure, ticking apart.
+- **Why a walk stopped.** A walk that stops short names one reason from a fixed set (the
+  guard, another app took over, missing data, a precondition not met, the feature not
+  found, no progress, the move budget, an app error) and says in a sentence what exactly.
+  When the agent gives none, code names what it saw (a refusal just before, the app left,
+  misses in a row); "other" always comes with a sentence.
 - **The second look.** When the agent says a journey is done, a separate check sees only
   the last screenshots and decides whether the result is really shown. The walk waits for
   it: when it is not shown, the agent is told why and has 3 more moves to show it, once.

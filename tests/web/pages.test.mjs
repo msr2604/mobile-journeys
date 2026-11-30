@@ -195,6 +195,21 @@ test("issues, not findings: one row per kind of problem, with the journeys it wa
   assert.match(issuesPage(state([], {results: null}), OPEN), /No module has been run yet.*journey build demo/);
 });
 
+test("the issues page groups the walks that stopped short by why", () => {
+  const s = state([journey("a", "partial", {name: "Plan a trip", stopped_by: "precondition",
+                                             stop_note: "only offered in some regions"}),
+                   journey("b", "partial", {name: "Pin a stop", stopped_by: "other",
+                                            stop_note: "a dialog would not <close>"}),
+                   journey("c", "completed")], {results: null});
+  const html = issuesPage(s, {...OPEN, open: new Set(["stops:other"])});
+  for (const text of ["<h2>Walks that stopped short</h2>", "<b>2</b> walks did not reach", "a condition it needs does not hold",
+                      "<td>other</td>", "a dialog would not &lt;close&gt;", `<a href="#journey/a">Plan a trip</a>`])
+    assert.ok(html.includes(text), `missing: ${text}`);
+  assert.ok(!issuesPage(state([journey("c", "completed")], {results: null}), OPEN).includes("stopped short"));
+  const page = journeyPage(s, "a", false, OPEN);
+  assert.ok(page.includes("<b>What stopped it:</b> only offered in some regions"));
+});
+
 test("a rule with only something to look at is shown apart from the rules a finding breaks", () => {
   const look = {id: "1.4.11", name: "Non-text Contrast", level: "AA", means: "icons stand out", status: "to look at",
                 findings: 3, journeys: 2, examples: [], covered_by: ["colours"]};

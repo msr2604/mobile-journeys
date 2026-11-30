@@ -14,12 +14,29 @@ export const STATUS = {
   out_of_scope: {icon: "–", label: "needs sign-in",            tone: "idle"},
 };
 
+// Why a walk stopped short: one of a fixed set (journey.book.Stopped), in words.
 export const STOPPED = {
   sign_in: "needs sign-in", payment: "costs money", publishing: "would publish",
-  guard: "the guard refused", missing_data: "the phone lacks something",
-  not_offered: "not offered", out_of_moves: "ran out of moves", interrupted: "interrupted",
-  other: "other",
+  guard: "the guard refused", left_app: "another app took over",
+  missing_data: "the phone lacks something", precondition: "a condition it needs does not hold",
+  not_offered: "not offered", stuck: "no progress", out_of_moves: "ran out of moves",
+  app_error: "the app showed an error", interrupted: "interrupted", other: "other",
 };
+
+// The walks that stopped short, grouped by why: [{reason, label, journeys: [{id, name,
+// note}]}], the most common reason first. "other" is a group like any other, so how often
+// nothing in the fixed set fitted is counted.
+export function stopsByReason(journeys) {
+  const groups = new Map();
+  for (const j of journeys || []) {
+    if (!j.stopped_by || j.status === "removed") continue;
+    if (!groups.has(j.stopped_by)) groups.set(j.stopped_by, []);
+    groups.get(j.stopped_by).push({id: j.id, name: j.name, note: j.stop_note || j.outcome || ""});
+  }
+  return [...groups.entries()]
+    .map(([reason, items]) => ({reason, label: STOPPED[reason] || reason, journeys: items}))
+    .sort((a, b) => b.journeys.length - a.journeys.length || a.label.localeCompare(b.label));
+}
 
 // Journeys are grouped by what a reader should do about them, in this order.
 export const SECTIONS = [
@@ -147,7 +164,7 @@ export function grouped(journeys) {
 // else the walk's own, with what stopped it in front.
 export function summaryLine(journey) {
   const stopped = journey.stopped_by ? (STOPPED[journey.stopped_by] || journey.stopped_by) : "";
-  const text = journey.check || journey.outcome || "";
+  const text = journey.check || journey.stop_note || journey.outcome || "";
   return stopped && text ? `${stopped}: ${text}` : stopped || text;
 }
 

@@ -412,3 +412,15 @@ def test_a_phone_slow_to_read_its_screen_is_a_signal_with_its_numbers() -> None:
     old = [step(look_s=9.0, relooks=0, settled=True)]          # from before reads were timed
     for steps in (quick, old):
         assert "slow_screen_reads" not in {s.id for s in collect({"journeys": []}, steps, [])}
+
+
+def test_stop_reasons_count_other_apart_and_say_what_it_was() -> None:
+    book = {"journeys": [
+        journey("Plan", "partial", stopped_by="precondition", stop_note="region only"),
+        journey("Pin", "partial", stopped_by="other", stop_note="a dialog would not close"),
+        journey("Share", "blocked", stopped_by="guard"),
+    ]}
+    found = {s.id: s for s in collect(book, [], [])}["stop_reasons"]
+    assert found.count == 3
+    assert "1 of them fitted none of the fixed reasons (other)" in found.fact
+    assert found.examples == ("a dialog would not close",)

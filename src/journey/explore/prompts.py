@@ -6,7 +6,7 @@ from journey.book import Journey, Shot
 from journey.catalog import App, Platform
 from journey.screen import Element, Observation
 
-VERSION = "explore-12"
+VERSION = "explore-13"
 MAX_ELEMENTS = 90
 MAX_LABEL = 70
 
@@ -44,6 +44,7 @@ journey_state for the journey you are walking:
 - "blocked": the next step is off limits (it needs sign-in, payment, publishing, sending, \
 or the guard refused it); you are on the last screen you may reach
 - "not_available": you looked where a user would look and the app does not offer it
+- "stopped": you cannot go on for another reason (see stopped_by)
 When the state is not "working", this screen is the journey's last screenshot and your \
 action is ignored. A separate check then looks at the screenshots without your notes and \
 decides whether "completed" is really shown, so finish on the screen that shows the result. \
@@ -51,9 +52,18 @@ Before you answer "completed", get the result onto this screen: wait for a passi
 or loading to end, close a sheet, menu or tip that covers it, scroll it into view. Answer \
 "completed" only on the screen that shows it, never one step before. If the check says it \
 is not shown, you are told why and may make a few more moves to show it.
-When the state is "blocked" or "not_available", say in stopped_by what stopped it: \
-sign_in, payment, publishing, guard (the guard refused the way forward), missing_data (the \
-phone lacks something it needs, such as a location or a file), not_offered, or other.
+When the state is "blocked", "not_available" or "stopped", say in stopped_by what stopped \
+it, and in stop_note, in one short sentence, what exactly:
+- sign_in, payment, publishing: the next step needs an account, costs money, or publishes
+- guard: the guard refused the way forward
+- left_app: another app or a system picker took over and the journey cannot go on in the app
+- missing_data: the phone lacks something it needs (a location, a file, a contact)
+- precondition: a condition the journey needs does not hold here (a region, a setting, a \
+feature that is switched off)
+- not_offered: the feature is not in the app where a user would look
+- stuck: no progress; every way you tried led nowhere
+- app_error: the app showed an error, froze or closed
+- other: none of these fits; then stop_note must say what it was
 
 Actions:
 - tap / long_press: give "element" (its index in the list). Only when no element fits, \

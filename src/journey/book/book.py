@@ -36,6 +36,7 @@ from journey.book.model import (
 from journey.book.ops import MAX_EVIDENCE, JourneyOp
 
 # the fields that say what a journey is and whether it is in scope
+NOTE_MAX = 300               # characters of a stop note that are kept
 DESCRIBES = frozenset({"name", "goal", "steps", "done_when", "needs_first", "needs_account"})
 # a reason that is about accounts or signing in ("can be done without an account")
 ABOUT_ACCOUNTS = re.compile(
@@ -191,16 +192,18 @@ class Book:
                               {"status": status.value, "outcome": reason, "check": True})
 
     def set_status(self, journey_id: str, status: Status, outcome: str, actor: str,
-                   run_id: str = "", stopped_by: str = "") -> Event | None:
+                   run_id: str = "", stopped_by: str = "", stop_note: str = "") -> Event | None:
+        """How a walk stands or ended. A walk that stopped short says why: `stopped_by`, a
+        `Stopped` value, and `stop_note`, a sentence on what exactly it was."""
         with self._lock:
             j = self._journeys.get(journey_id)
             if j is None or (j.status is status and j.outcome == outcome):
                 return None
             self._put(j.with_(status=status, outcome=outcome, run_id=run_id or j.run_id,
-                              stopped_by=stopped_by))
+                              stopped_by=stopped_by, stop_note=stop_note[:NOTE_MAX]))
             return self._emit(actor, "status", journey_id, f"{j.name}: {status.value}",
                               {"status": status.value, "outcome": outcome,
-                               "stopped_by": stopped_by})
+                               "stopped_by": stopped_by, "stop_note": stop_note[:NOTE_MAX]})
 
     def start_walk(self, journey_id: str, run_id: str, actor: str) -> Event | None:
         """The explorer starts on a journey: a new walk means a new strip of screenshots."""
@@ -209,7 +212,7 @@ class Book:
             if j is None:
                 return None
             self._put(j.with_(status=Status.WALKING, outcome="", shots=(), run_id=run_id,
-                              stopped_by="", check=""))
+                              stopped_by="", stop_note="", check=""))
             return self._emit(actor, "status", journey_id, f"{j.name}: walking",
                               {"status": Status.WALKING.value})
 
@@ -236,7 +239,7 @@ class Book:
                 # a journey to walk again keeps what it learned (steps, app notes) but not
                 # the screenshots and verdicts of the walk it is being taken back from
                 cleared: dict[str, Any] = {"shots": (), "run_id": ""} if everything else {}
-                self._put(j.with_(status=back, stopped_by="", check="", **cleared,
+                self._put(j.with_(status=back, stopped_by="", stop_note="", check="", **cleared,
                                   outcome="needs a signed-in account" if j.needs_account else ""))
                 self._emit(actor, "status", j.id, f"{j.name}: {back.value}",
                            {"status": back.value})

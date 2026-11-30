@@ -23,6 +23,7 @@ class JourneyState(StrEnum):
     COMPLETED = "completed"            # this screen shows the journey's result
     BLOCKED = "blocked"                # the next step is off limits (sign-in, pay, publish)
     NOT_AVAILABLE = "not_available"    # the app does not offer this
+    STOPPED = "stopped"                # it cannot go on for another reason (stopped_by says)
 
 
 class Worked(StrEnum):
@@ -34,9 +35,11 @@ class Worked(StrEnum):
     NO = "no"
 
 
-# why a journey ends without its result: the reasons the agent itself may give
+# why a journey ends without its result: the reasons the agent itself may give. The move
+# budget and an interrupted run are code's to say.
 STOP_REASONS = (Stopped.SIGN_IN, Stopped.PAYMENT, Stopped.PUBLISHING, Stopped.GUARD,
-                Stopped.MISSING_DATA, Stopped.NOT_OFFERED, Stopped.OTHER)
+                Stopped.LEFT_APP, Stopped.MISSING_DATA, Stopped.PRECONDITION,
+                Stopped.NOT_OFFERED, Stopped.STUCK, Stopped.APP_ERROR, Stopped.OTHER)
 DIRECTIONS = ("down", "up", "left", "right")
 COORD_MAX = 1000                       # x, y are given in 0..1000 of the screenshot
 
@@ -44,7 +47,7 @@ TURN_SCHEMA: dict[str, Any] = {
     "type": "object",
     "additionalProperties": False,
     "required": ["screen", "last_result", "last_result_note", "thinking", "journey_state",
-                 "journey_note", "stopped_by", "journey_ops", "action"],
+                 "journey_note", "stopped_by", "stop_note", "journey_ops", "action"],
     "properties": {
         "screen": {"type": "string", "description": "what this screen is, in a few words"},
         "last_result": {"type": "string", "enum": [w.value for w in Worked],
@@ -58,8 +61,11 @@ TURN_SCHEMA: dict[str, Any] = {
         "journey_note": {"type": "string", "description": "what this screen shows for the "
                                                           "journey, or why it ends here"},
         "stopped_by": {"type": "string", "enum": ["", *(r.value for r in STOP_REASONS)],
-                       "description": "when the state is blocked or not_available: what "
-                                      "stopped it. Empty otherwise"},
+                       "description": "when the state is blocked, not_available or "
+                                      "stopped: what stopped it. Empty otherwise"},
+        "stop_note": {"type": "string", "description": "with stopped_by: one short sentence "
+                                                       "on what exactly stopped it (needed "
+                                                       "for other). Empty otherwise"},
         "journey_ops": OPS_SCHEMA,
         "action": {
             "type": "object",
@@ -128,6 +134,7 @@ class Turn:
     worked: Worked = Worked.FIRST
     result_note: str = ""
     stopped_by: str = ""
+    stop_note: str = ""
 
     @classmethod
     def parse(cls, raw: dict[str, Any]) -> "Turn":
@@ -154,8 +161,8 @@ class Turn:
                 direction=direction if direction in DIRECTIONS else ""),
             worked=_enum(Worked, raw.get("last_result"), Worked.FIRST),
             result_note=_text(raw.get("last_result_note"), 200),
-            stopped_by=_enum(Stopped, raw.get("stopped_by"), Stopped.OTHER).value
-            if raw.get("stopped_by") else "",
+            stopped_by=_reason(raw.get("stopped_by")),
+            stop_note=_text(raw.get("stop_note"), 200),
         )
 
 
@@ -164,6 +171,14 @@ def _enum[E: StrEnum](kind: type[E], value: Any, default: E) -> E:
         return kind(str(value))
     except ValueError:
         return default
+
+
+def _reason(value: Any) -> str:
+    """A stop reason the agent may give; anything else it wrote is "other"."""
+    if not value:
+        return ""
+    reason = _enum(Stopped, value, Stopped.OTHER)
+    return reason.value if reason in STOP_REASONS else Stopped.OTHER.value
 
 
 def _text(value: Any, limit: int) -> str:

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { counts, evidence, freshness, grouped, isRunning, journeysOf, looksOf, onPhone, runLength, runState, showsNow, shotUrl, shownRun, stepLeftMs, stepNow, summaryLine, timing, visible, walkLabel } from "../../src/journey/live/web/model.js";
+import { STOPPED, counts, evidence, freshness, grouped, isRunning, journeysOf, looksOf, onPhone, runLength, runState, showsNow, shotUrl, shownRun, stepLeftMs, stepNow, stopsByReason, summaryLine, timing, visible, walkLabel } from "../../src/journey/live/web/model.js";
 import { journey, state } from "./fixtures.mjs";
 
 const list = [
@@ -208,4 +208,22 @@ test("a run that never finished and is not being made has no length, and no cloc
   assert.deepEqual([idle.finished, idle.going, idle.elapsedMs], [false, false, 0]);
   const made = timing(state([], {run, history: row(true), showing: "r0"}), now);
   assert.deepEqual([made.going, made.elapsedMs], [true, 4 * 24 * 3600 * 1000]);
+});
+
+test("walks that stopped short are grouped by why, the most common first, other counted too", () => {
+  const stops = stopsByReason([
+    journey("a", "partial", {stopped_by: "stuck", stop_note: "every tab led back home"}),
+    journey("b", "blocked", {stopped_by: "guard", outcome: "Donate refused"}),
+    journey("c", "partial", {stopped_by: "stuck"}),
+    journey("d", "partial", {stopped_by: "other", stop_note: "a dialog would not close"}),
+    journey("e", "completed"),
+    journey("f", "removed", {stopped_by: "guard"}),
+  ]);
+  assert.deepEqual(stops.map(g => [g.reason, g.journeys.length]), [["stuck", 2], ["other", 1], ["guard", 1]]);
+  assert.equal(stops[0].label, "no progress");
+  assert.deepEqual(stops[0].journeys[0], {id: "a", name: "a", note: "every tab led back home"});
+  assert.equal(stops[2].journeys[0].note, "Donate refused");          // the outcome when there is no note
+  for (const reason of ["guard", "left_app", "missing_data", "precondition", "not_offered", "stuck",
+                        "out_of_moves", "app_error", "other"])
+    assert.ok(STOPPED[reason], `no words for ${reason}`);
 });

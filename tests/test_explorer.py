@@ -569,6 +569,71 @@ def test_every_walk_that_stops_short_says_what_stopped_it(tmp_path: Path) -> Non
     assert stopped["Scroll forever"] == "out_of_moves"
 
 
+def test_each_walk_that_stops_short_has_one_reason_from_the_fixed_set_and_a_note(
+        tmp_path: Path) -> None:
+    """Seven of seventeen early stops said only "other". Each now says which of a fixed
+    set it was, with a sentence on what exactly; "other" always comes with a note."""
+    clock, device = FakeClock(), phone()
+    script = iter([
+        {**turn(state="stopped"), "stopped_by": "precondition",
+         "stop_note": "trip planning is only offered in some regions"},
+        {**turn(state="stopped"), "stopped_by": "app_error",
+         "stop_note": "the app showed 'Something went wrong'"},
+        {**turn(state="blocked", note="a dialog would not close"), "stopped_by": "other",
+         "stop_note": ""},
+        {**turn(state="stopped"), "stopped_by": "out_of_moves"},       # code's to say
+    ])
+    llm = FakeLLM(lambda request: next(script, turn()), clock, seconds=70)
+    explorer, book, _ = setup(tmp_path, llm, clock, device,
+                              ["Plan a trip", "See arrivals", "Set a reminder", "Pin a stop"])
+    explorer.run()
+    ended = {j.name: (j.status, j.stopped_by, j.stop_note) for j in book.journeys}
+    assert ended["Plan a trip"] == (Status.PARTIAL, "precondition",
+                                    "trip planning is only offered in some regions")
+    assert ended["See arrivals"][:2] == (Status.PARTIAL, "app_error")
+    assert ended["Set a reminder"] == (Status.BLOCKED, "other", "a dialog would not close")
+    assert ended["Pin a stop"][1] == "other"
+    assert ended["Pin a stop"][2]                                  # never without a note
+
+
+def test_a_stop_right_after_the_app_was_left_is_put_down_to_leaving_it(tmp_path: Path) -> None:
+    clock = FakeClock()
+    device = FakePhone([
+        FakeScreen("home", [BG, el(0, "Pick a file")], taps={"Pick a file": "picker"}),
+        FakeScreen("picker", [el(0, "Recent", package="com.android.documentsui")],
+                   foreground="com.android.documentsui"),
+    ], start="home", package=PACKAGE)
+    script = iter([turn(tap(1)), turn(state="stopped")])
+    llm = FakeLLM(lambda request: next(script, turn()), clock, seconds=70)
+    explorer, book, _ = setup(tmp_path, llm, clock, device, ["Import a file"])
+    explorer.run()
+    assert (book.journeys[0].status, book.journeys[0].stopped_by) == (Status.PARTIAL, "left_app")
+
+
+def test_a_stop_after_misses_in_a_row_is_put_down_to_being_stuck(tmp_path: Path) -> None:
+    clock, device = FakeClock(), phone()
+    missed = {"last_result": "no", "last_result_note": "nothing opened"}
+    script = iter([turn({"type": "scroll", "direction": "down"}),
+                   {**turn({"type": "scroll", "direction": "down"}), **missed},
+                   {**turn({"type": "scroll", "direction": "down"}), **missed},
+                   {**turn(state="stopped"), **missed}])
+    llm = FakeLLM(lambda request: next(script, turn()), clock, seconds=70)
+    explorer, book, _ = setup(tmp_path, llm, clock, device, ["Find the map"])
+    explorer.run()
+    assert book.journeys[0].stopped_by == "stuck"
+
+
+def test_the_agent_is_told_every_stop_reason_and_to_explain_other() -> None:
+    reasons = TURN_SCHEMA["properties"]["stopped_by"]["enum"]
+    for reason in ("guard", "left_app", "missing_data", "precondition", "not_offered",
+                   "stuck", "app_error", "other"):
+        assert reason in reasons
+        assert f"- {reason}" in SYSTEM or f", {reason}" in SYSTEM or f"{reason}:" in SYSTEM
+    assert "out_of_moves" not in reasons                           # the move budget is code's
+    assert "stop_note" in TURN_SCHEMA["required"]
+    assert "stop_note must say what it was" in SYSTEM
+
+
 def test_a_block_right_after_a_guard_refusal_is_put_down_to_the_guard(tmp_path: Path) -> None:
     clock, device = FakeClock(), phone()
     script = iter([turn(tap(2), screen="Home"), turn(state="blocked", note="off limits")])

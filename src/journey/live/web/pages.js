@@ -10,7 +10,7 @@
 // before the findings, the rules that fail before the ones that do not. `ui.open` is the
 // set of folds a person has opened, so a fold stays open when the page is drawn again.
 import { dayTime, esc, plural, runStarted } from "./format.js";
-import { STOPPED, journeysOf } from "./model.js";
+import { STOPPED, journeysOf, stopsByReason } from "./model.js";
 import { statusPill, shotStrip, sourceLinks, evidenceChips } from "./render.js";
 
 const VERDICT_TONE = {"passes": "ok", "no problem found": "ok", "check": "warn", "to look at": "warn", "fails": "stop"};
@@ -169,6 +169,7 @@ export function journeyPage(state, journeyId, embedded, ui) {
     evidenceChips(state, j) + `</div>` +
     (j.outcome ? `<p>${esc(j.outcome)}</p>` : "") +
     (j.check ? `<p><b>Second look:</b> ${esc(j.check)}</p>` : "") +
+    (j.stop_note ? `<p><b>What stopped it:</b> ${esc(j.stop_note)}</p>` : "") +
     (j.app_note ? `<p><b>What the app showed:</b> ${esc(j.app_note)}</p>` : "") +
     (j.needs_first ? `<p><b>Needed first:</b> ${esc(j.needs_first)}</p>` : "") +
     (pictures ? `<div class="strip">${pictures}</div>` : "") +
@@ -255,13 +256,32 @@ function issueRow(row, ui) {
     `<td>${plural(row.journeys.length, "journey")}</td></tr>`;
 }
 
-// What the modules found, as issues. The rule-by-rule table and the modules are a link away.
+// The walks that stopped short, one row per reason, with the journeys and what stopped each.
+// Nothing when none did.
+function stopsPanel(state, ui) {
+  const groups = stopsByReason(journeysOf(state));
+  if (!groups.length) return "";
+  const count = groups.reduce((n, g) => n + g.journeys.length, 0);
+  const rows = groups.map(g => {
+    const inside = list(g.journeys.map(j =>
+      `<a href="#journey/${encodeURIComponent(j.id)}">${esc(j.name)}</a>${j.note ? `: ${esc(j.note)}` : ""}`));
+    return `<tr><td>${esc(g.label)}</td><td>${plural(g.journeys.length, "journey")}` +
+      fold(`stops:${g.reason}`, "which", inside, ui) + `</td></tr>`;
+  }).join("");
+  return `<section class="panel"><h2>Walks that stopped short</h2>` +
+    `<p class="goal"><b>${esc(count)}</b> ${count === 1 ? "walk" : "walks"} did not reach the journey's result.</p>` +
+    `<table class="card issues"><thead><tr><th>Why</th><th>Journeys</th></tr></thead><tbody>${rows}</tbody></table></section>`;
+}
+
+// What the modules found, as issues, and why walks stopped short. The rule-by-rule table and
+// the modules are a link away.
 export function issuesPage(state, ui) {
   const found = issues(state.results);
   const head = `<div class="pagehead"><h2>Issues</h2></div>`;
+  const stops = stopsPanel(state, ui);
   if (!state.results) {
     return head + `<div class="empty">No module has been run yet. After a walk: <code>journey build ${esc(state.app.id)}</code></div>` +
-      `<p class="goal"><a class="link" href="#build">Pick modules</a></p>`;
+      `<p class="goal"><a class="link" href="#build">Pick modules</a></p>` + stops;
   }
   const judged = Object.keys(state.results.journeys).length;
   const stale = Number(state.results.out_of_date) || 0;
@@ -272,7 +292,7 @@ export function issuesPage(state, ui) {
     (found.length
       ? `<table class="card issues"><thead><tr><th>How bad</th><th>Problem</th><th>Found in</th></tr></thead>` +
         `<tbody>${found.map(row => issueRow(row, ui)).join("")}</tbody></table>`
-      : `<div class="empty">The modules that ran found no problem.</div>`);
+      : `<div class="empty">The modules that ran found no problem.</div>`) + stops;
 }
 
 // The builder for the whole app: pick modules, then every journey against what was run.

@@ -1,9 +1,12 @@
 """The same live picture as the dashboard, as plain text for a terminal."""
 
 import time
+from collections import Counter
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
+
+from journey.live.feed import STOPPED
 
 MARK = {"proposed": "·", "walking": "▶", "completed": "✓", "unverified": "?", "partial": "~",
         "blocked": "■",
@@ -84,6 +87,7 @@ def render(state: dict[str, Any], width: int = 100) -> str:
                      f"10: {reads['p90_s']:.1f} s)" + (
                          "; slow: something else may be keeping this computer busy"
                          if reads["median_s"] > SLOW_READ_S else ""))
+    lines += stop_lines(book.get("journeys", []))
     lines.append("")
     for j in book.get("journeys", []):
         if j["status"] == "removed":
@@ -91,7 +95,7 @@ def render(state: dict[str, Any], width: int = 100) -> str:
         shots = f" [{len(j['shots'])} shots]" if j.get("shots") else ""
         origin = " (found in app)" if j.get("origin") == "explorer" else ""
         line = (f"  {MARK.get(j['status'], '?')} {j['importance']:.2f}  {j['name']}"
-                f"{origin}{shots}  {j['status']}")
+                f"{origin}{shots}  {j['status']}" + stopped_by(j))
         lines.append(line[:width])
     feed = state.get("feed", [])[-6:]
     if feed:
@@ -99,6 +103,25 @@ def render(state: dict[str, Any], width: int = 100) -> str:
         lines.append("  latest:")
         lines += [f"    {local_time(row['at'])} {row['title']}"[:width] for row in feed]
     return "\n".join(lines)
+
+
+def stopped_by(journey: dict[str, Any]) -> str:
+    """Why a walk stopped short, as words for the end of its line ("" when it did not)."""
+    reason = journey.get("stopped_by", "")
+    if not reason:
+        return ""
+    note = journey.get("stop_note", "")
+    return f" ({STOPPED.get(reason, reason)}" + (f": {note}" if note else "") + ")"
+
+
+def stop_lines(journeys: list[dict[str, Any]]) -> list[str]:
+    """One line counting the walks that stopped short, by reason, most first."""
+    counted = Counter(j["stopped_by"] for j in journeys
+                      if j.get("stopped_by") and j.get("status") != "removed")
+    if not counted:
+        return []
+    return ["  stopped short: " + ", ".join(f"{STOPPED.get(reason, reason)} {n}"
+                                            for reason, n in counted.most_common())]
 
 
 def watch(get_state: Callable[[], dict[str, Any]], every: float = 2.0,

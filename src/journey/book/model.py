@@ -32,17 +32,23 @@ class Origin(StrEnum):
 
 
 class Stopped(StrEnum):
-    """Why a walk ended without reaching the journey's result."""
+    """Why a walk ended without reaching the journey's result: one of a fixed set, so a
+    run's stops can be counted and each traced to a cause. "other" is kept for what none
+    of them fits, and comes with a note (`Journey.stop_note`) saying what it was."""
 
     SIGN_IN = "sign_in"            # the next step needs an account
     PAYMENT = "payment"            # the next step costs money
     PUBLISHING = "publishing"      # the next step publishes, sends or contacts someone
     GUARD = "guard"                # the safety guard refused the way forward
+    LEFT_APP = "left_app"          # another app or a system picker took over
     MISSING_DATA = "missing_data"  # it needs something the phone does not have (location...)
-    NOT_OFFERED = "not_offered"    # the app does not have it
+    PRECONDITION = "precondition"  # a condition it needs does not hold (a region, a setting)
+    NOT_OFFERED = "not_offered"    # the feature was not found: the app does not have it
+    STUCK = "stuck"                # no progress: every way tried led nowhere
     OUT_OF_MOVES = "out_of_moves"  # the move budget ran out
+    APP_ERROR = "app_error"        # the app showed an error, froze or closed
     INTERRUPTED = "interrupted"    # the run was stopped or failed mid-walk
-    OTHER = "other"
+    OTHER = "other"                # none of these: the note says what
 
 
 class Checked(StrEnum):
@@ -100,6 +106,7 @@ class Journey:
     done_when: str = ""                    # what the user sees when it is done
     seen_by: tuple[str, ...] = ()          # the searches that found it ("r1:purpose", ...)
     stopped_by: str = ""                   # a Stopped value, when the walk did not finish
+    stop_note: str = ""                    # what exactly stopped it, in a sentence
     check: str = ""                        # what the second look said about "completed"
     needs_first: str = ""                  # what has to be set or true before the steps work
     app_note: str = ""                     # what the walk saw in the app that differed
@@ -134,6 +141,7 @@ class Journey:
             done_when=raw.get("done_when", ""),
             seen_by=tuple(raw.get("seen_by", ())),
             stopped_by=raw.get("stopped_by", ""),
+            stop_note=raw.get("stop_note", ""),
             check=raw.get("check", ""),
             needs_first=raw.get("needs_first", ""),
             app_note=raw.get("app_note", ""),

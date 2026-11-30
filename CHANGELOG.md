@@ -205,3 +205,10 @@ First public version, created by Mayuresh Raut.
   the right one. The guard allows it only in a field of the app under test where typing
   is allowed, never in one for a password, a code or a card, and nothing is sent (explore
   prompts `explore-12`).
+- A walk that stops short names one reason from a fixed set (the guard, another app took
+  over, missing data, a precondition not met, the feature not found, no progress, the move
+  budget, an app error, or sign-in, payment and publishing) with a sentence on what
+  exactly (`stop_note`, a new field a journey list saved before loads without). "other"
+  is kept for what none fits and always comes with that sentence. The terminal counts the
+  reasons, the dashboard's Issues view groups the walks that stopped short by reason, and
+  lessons count how often "other" was used (explore prompts `explore-13`).

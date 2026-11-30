@@ -88,7 +88,7 @@ stateDiagram-v2
     walking --> said_done_not_confirmed: done, but even after 3 more moves the screenshots do not show it
     walking --> stopped_at_a_safety_limit: the next step would pay, sign in or publish
     walking --> not_in_the_app: the app does not offer it
-    walking --> not_finished: out of moves
+    walking --> not_finished: out of moves, stuck, an app error, a condition not met...
     to_walk --> needs_sign_in: needs an account (left out of scope)
     to_walk --> removed: the agent learns it is not real
 ```

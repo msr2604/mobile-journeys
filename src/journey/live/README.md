@@ -31,7 +31,8 @@ Three views, each with the short answer first:
 - **Runs**: every run so far (`history` in the state): the whole list's runs and each walk
   made for modules. Any of them can be opened
 - **Issues**: what the modules found, one row per kind of problem; from there the
-  scorecard, and a page to pick modules, which writes the `journey build` command to copy
+  scorecard, and a page to pick modules, which writes the `journey build` command to copy.
+  Below that, the walks that stopped short, one row per reason, with what stopped each
 - a page per journey with what every module found, and for each result the walk it was
   judged on and when ("Judged on the second pass of Nov 29, 10:26 AM")
 

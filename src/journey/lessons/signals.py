@@ -166,8 +166,13 @@ def _from_journeys(journeys: Sequence[Mapping[str, Any]],
         Signal("found_only_in_app", f"{len(in_app)} journeys were found in the app that "
                "research had missed.", len(in_app), len(journeys), named(in_app)),
         Signal("stop_reasons", "Walks that stopped short: " + ", ".join(
-            f"{reason} {n}" for reason, n in stopped.most_common()) + ".",
-            sum(stopped.values()), len(walked)),
+            f"{reason} {n}" for reason, n in stopped.most_common()) + "."
+            + (f" {stopped['other']} of them fitted none of the fixed reasons (other)."
+               if stopped["other"] else ""),
+            sum(stopped.values()), len(walked),
+            # what "other" was, in the explorer's words: what a new reason would have to cover
+            _top(str(j.get("stop_note") or j.get("outcome", ""))[:90]
+                 for j in walked if j.get("stopped_by") == "other")),
     ]
 
 

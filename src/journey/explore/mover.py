@@ -53,7 +53,10 @@ MISSES_BEFORE_NUDGE = 2          # moves in a row that did not work before the a
 SETTLE_SECONDS = 3.0             # the longest it waits for a screen to stop changing
 VISITED_SHOWN = 30               # screen names listed while looking around
 END_STATUS = {JourneyState.COMPLETED: Status.COMPLETED, JourneyState.BLOCKED: Status.BLOCKED,
-              JourneyState.NOT_AVAILABLE: Status.NOT_FOUND}
+              JourneyState.NOT_AVAILABLE: Status.NOT_FOUND, JourneyState.STOPPED: Status.PARTIAL}
+# the stops that are a safety limit: "blocked", whatever state the agent gave
+SAFETY_STOPS = (Stopped.GUARD, Stopped.SIGN_IN, Stopped.PAYMENT, Stopped.PUBLISHING)
+NO_NOTE = "no reason given"
 
 
 @dataclass(frozen=True, slots=True)
@@ -181,6 +184,7 @@ class Mover:
         self._fresh_start = True         # the next step follows an app (re)start
         self._misses = 0                 # moves in a row the agent itself said did not work
         self._last_refused = False       # the guard refused the previous action
+        self._went_out = False           # the last move ended up in another app
 
     @property
     def moves(self) -> int:
@@ -207,7 +211,7 @@ class Mover:
     def start_walk(self, journey_id: str) -> None:
         """A walk of one journey begins: what the last walk left behind does not carry
         over (a refusal at its end, a run of misses, where its recipe stood)."""
-        self._last_refused = False
+        self._last_refused = self._went_out = False
         self._misses = 0
         self._no_effect.forget()
         self._showing_left.pop(journey_id, None)    # nothing carries over from a walk before
@@ -338,6 +342,7 @@ class Mover:
         obs = self._look(limit)
         if self._guard.left_app(obs.foreground):
             notices.append(self._executor.return_to_app())
+            self._went_out = True
             obs = self._look()
         if self._last_acted:
             unchanged = self._unchanged(obs)
@@ -562,9 +567,11 @@ class Mover:
                            "the journey with the state that fits.")
 
     def _after_action(self, notices: list[str]) -> None:
+        self._went_out = False
         try:
             if self._guard.left_app(self._device.foreground()):
                 notices.append(self._executor.return_to_app())
+                self._went_out = True
         except DeviceError as err:
             notices.append(f"the phone did not respond: {err}")
 
@@ -628,10 +635,9 @@ class Mover:
         status = END_STATUS[turn.state]
         run_id = self._record.run_id
         if status is not Status.COMPLETED:
-            default = Stopped.NOT_OFFERED if status is Status.NOT_FOUND else (
-                Stopped.GUARD if self._last_refused else Stopped.OTHER)
-            self._book.set_status(journey_id, status, turn.note, ACTOR, run_id,
-                                  turn.stopped_by or default)
+            reason, note = self._stop_reason(turn)
+            self._book.set_status(journey_id, _stop_status(reason, status), turn.note, ACTOR,
+                                  run_id, reason, note)
             return
         journey = self._book.get(journey_id)
         if self._checks is None or journey is None:
@@ -650,6 +656,23 @@ class Mover:
             return
         self._showing_left.pop(journey_id, None)
         self._close(journey_id, turn.note, bool(seen), why)
+
+    def _stop_reason(self, turn: Turn) -> tuple[str, str]:
+        """Why the walk stopped short, as one `Stopped` value and a note. The agent's own
+        reason when it gave one; else what code saw: the guard refused the move before, the
+        last move ended in another app, the agent kept missing. "other" always comes with
+        a note: the agent's, else its note on the journey."""
+        reason = turn.stopped_by
+        if not reason:
+            reason = (Stopped.NOT_OFFERED if turn.state is JourneyState.NOT_AVAILABLE
+                      else Stopped.GUARD if self._last_refused
+                      else Stopped.LEFT_APP if self._went_out
+                      else Stopped.STUCK if self._misses >= MISSES_BEFORE_NUDGE
+                      else Stopped.OTHER)
+        note = turn.stop_note
+        if reason == Stopped.OTHER and not note:
+            note = turn.note or NO_NOTE
+        return str(reason), note
 
     def end_showing(self, journey_id: str) -> bool:
         """The walk of `journey_id` is over before its moves to show the result were used
@@ -687,3 +710,14 @@ class Mover:
 
     def _stamp(self) -> str:
         return self._clock().strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _stop_status(reason: str, said: Status) -> Status:
+    """How a walk that stopped short stands, by why it stopped: a safety limit is
+    "blocked", a feature not found is "not found", anything else is "partial" (started,
+    not finished). For "other", the state the agent gave."""
+    if reason in SAFETY_STOPS:
+        return Status.BLOCKED
+    if reason == Stopped.NOT_OFFERED:
+        return Status.NOT_FOUND
+    return said if reason == Stopped.OTHER else Status.PARTIAL

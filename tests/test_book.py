@@ -253,3 +253,36 @@ def test_walking_everything_again_drops_old_screenshots_but_keeps_what_the_app_s
     j = book.journeys[0]
     assert (j.status, j.shots, j.run_id, j.outcome) == (Status.PROPOSED, (), "", "")
     assert (j.steps, j.app_note) == (("Tap 'Theme'",), "it is called Theme")
+
+
+def test_a_walk_that_stops_short_keeps_its_reason_and_note_until_it_is_walked_again(
+        book: Book) -> None:
+    book.apply(add("Plan a trip"), "research", Origin.RESEARCH)
+    event = book.set_status("plan-a-trip", Status.PARTIAL, "no route", "explorer", "r1",
+                            "precondition", "trip planning is only offered in some regions")
+    assert event is not None
+    assert event.data["stop_note"] == "trip planning is only offered in some regions"
+    walked = book.get("plan-a-trip")
+    assert walked is not None
+    assert (walked.stopped_by, walked.stop_note) == (
+        "precondition", "trip planning is only offered in some regions")
+    book.start_walk("plan-a-trip", "r2", "explorer")
+    again = book.get("plan-a-trip")
+    assert again is not None
+    assert (again.stopped_by, again.stop_note) == ("", "")
+
+
+def test_a_book_saved_before_stop_notes_existed_still_loads(tmp_path: Path) -> None:
+    space = AppSpace(tmp_path)
+    store = BookStore(space, clock=FakeClock().now)
+    book = store.open("demo", "android")
+    book.apply(add("Plan a trip"), "research", Origin.RESEARCH)
+    book.set_status("plan-a-trip", Status.BLOCKED, "off limits", "explorer", "r1", "guard")
+    store.close()
+    saved = json.loads(space.book.read_text())
+    for journey in saved["journeys"]:
+        journey.pop("stop_note")
+    space.book.write_text(json.dumps(saved))
+    loaded = BookStore(space, clock=FakeClock().now).open("demo", "android").get("plan-a-trip")
+    assert loaded is not None
+    assert (loaded.stopped_by, loaded.stop_note) == ("guard", "")

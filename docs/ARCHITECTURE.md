@@ -132,7 +132,10 @@ not pressed again on that screen (`no_effect.py`). "Completed" is a claim: a sep
 sees only the journey and the last screenshots and decides whether the result is shown.
 The walk waits for it, so an agent that stopped one step early (a message still covering
 the result) is told why and gets 3 more moves to show it, once. And every walk that stops
-short records what stopped it. Before the walks, the agent looks in Settings and the
+short records what stopped it: one reason from a fixed set (`book.Stopped`: the guard,
+another app took over, missing data, a precondition not met, the feature not found, no
+progress, the move budget, an app error...) and a sentence on what exactly. "other" is
+kept for what none fits, always with that sentence, and the views and lessons count it. Before the walks, the agent looks in Settings and the
 overflow menus, changing nothing, for journeys research could not find on the web.
 
 **The app outranks the web.** When the explorer corrects a journey from what the app

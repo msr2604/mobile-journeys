@@ -18,9 +18,13 @@ from typing import Any
 FINAL = {"completed": "Says it is done", "blocked": "Stopped at a safety limit",
          "not_found": "Not in the app", "partial": "Not finished"}
 CHECKED = {"completed": "Done, confirmed", "unverified": "Said done, not confirmed"}
+# why a walk stopped short, in words: one for each `book.Stopped` value
 STOPPED = {"sign_in": "needs sign-in", "payment": "costs money", "publishing": "would publish",
-           "guard": "the guard refused", "missing_data": "the phone lacks something",
-           "not_offered": "the app does not offer it", "out_of_moves": "ran out of moves",
+           "guard": "the guard refused", "left_app": "another app took over",
+           "missing_data": "the phone lacks something",
+           "precondition": "a condition it needs does not hold",
+           "not_offered": "the app does not offer it", "stuck": "no progress",
+           "out_of_moves": "ran out of moves", "app_error": "the app showed an error",
            "interrupted": "the run was interrupted", "other": "other"}
 VERB = {"added": "added", "updated": "updated", "removed": "removed"}
 WHO = {"research": "Research", "consolidate": "Tidy-up", "explorer": "Explorer",
@@ -74,7 +78,7 @@ def _row(event: Mapping[str, Any]) -> dict[str, Any] | None:
     if kind == "status" and data.get("status") in FINAL:
         name = summary.rsplit(":", 1)[0]
         why = STOPPED.get(str(data.get("stopped_by", "")), "")
-        detail = str(data.get("outcome", ""))
+        detail = str(data.get("stop_note") or data.get("outcome", ""))
         return {**base, "tone": "claimed" if data["status"] == "completed" else str(data["status"]),
                 "detail": f"{why}: {detail}" if why and detail else why or detail,
                 "title": f"{FINAL[data['status']]}: {name}"}

@@ -54,7 +54,7 @@ from journey.workspace import AppSpace, RunSpace, Workspace
 EVENT_LIMIT = 60          # raw events shown under "every event"
 FEED_WINDOW = 600         # raw events the condensed feed is built from
 ENDED = {"journey completed": "completed", "journey blocked": "blocked",
-         "journey not_available": "not_found"}
+         "journey not_available": "not_found", "journey stopped": "partial"}
 STORES = ("play.google.com", "apps.apple.com")      # a store listing is the maker's own page
 MOVES_SHOWN = 60          # the agent's latest moves, for the log
 
@@ -516,7 +516,7 @@ def _show_run(book: dict[str, Any], steps: list[dict[str, Any]], run_id: str) ->
         if journey.get("run_id") == run_id:
             continue                      # its latest walk was in this run: already right
         journey["run_id"] = run_id
-        journey["check"] = journey["stopped_by"] = ""     # those are the latest walk's
+        journey["check"] = journey["stopped_by"] = journey["stop_note"] = ""  # the latest walk's
         journey["shots"] = [
             {"seq": i, "file": s.get("shot", ""), "thumb": s.get("thumb", ""),
              "screen": s.get("screen", ""), "action": s.get("action", ""), "note": ""}

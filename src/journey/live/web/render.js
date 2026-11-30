@@ -208,6 +208,7 @@ export function journeyRow(state, j, open, embedded) {
   const body = `<div class="body"><p class="goal">${esc(j.goal)}</p>` +
     (j.stopped_by ? `<div class="chips"><span class="chip">stopped: ${esc(STOPPED[j.stopped_by] || j.stopped_by)}</span></div>` : "") +
     (j.outcome ? `<p>${esc(j.outcome)}</p>` : "") +
+    (j.stop_note && j.stop_note !== j.outcome ? `<p><b>What stopped it:</b> ${esc(j.stop_note)}</p>` : "") +
     (j.check ? `<p><b>Second look:</b> ${esc(j.check)}</p>` : "") +
     (pictures ? `<div class="strip">${pictures}</div>` : "") +
     `<p class="more"><a href="#journey/${encodeURIComponent(j.id)}">Full details` +
