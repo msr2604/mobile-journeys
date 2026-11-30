@@ -25,7 +25,12 @@ Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) first. The short version:
 - The journey list (`book/`) is the only shared state, and every change to it goes through
   `Book`.
 - A module (`screenreader/`, `colors/`, `localization/`...) knows the contract in
-  `module.py` and nothing else in journey. The builder and the dashboard know no module.
+  `module.py` and nothing else in journey but the screen types and the platform profiles.
+  The builder and the dashboard know no module.
+- What differs from Android to iOS (how ids are written, the system's own packages,
+  dialog ids, widget classes, the back button) lives in `platform/`, one profile each,
+  and each UI toolkit's habits in a `Toolkit` of its own there. Generic code asks the
+  profile it is handed; `pipeline.py` picks it from the app's platform.
 - iOS is source-count only: `research` and `source` work for iOS; everything that walks
   an app drives Android through the `Device` interface.
 
@@ -90,9 +95,10 @@ its "beyond this app" line is the argument that it is general.
 
 ## Changing the safety rules
 
-The words are in `safety/rules.py`, the logic in `safety/guard.py`. Loosening a rule needs
-a test showing what is now allowed and a line in [docs/SAFETY.md](docs/SAFETY.md) saying
-why. Rules are never moved from code into a prompt.
+The words are in `safety/rules.py`, the logic in `safety/guard.py`, and which packages are
+the system's own (and how a dialog is named) in each platform's profile in `platform/`.
+Loosening a rule needs a test showing what is now allowed and a line in
+[docs/SAFETY.md](docs/SAFETY.md) saying why. Rules are never moved from code into a prompt.
 
 ## Adding an app
 

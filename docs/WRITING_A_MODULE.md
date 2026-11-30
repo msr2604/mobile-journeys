@@ -78,9 +78,12 @@ Three rules keep modules independent, and tests hold them
 **One screenshot** (`Shot`): `png`, optionally `screen` (its elements), a `name`, and
 `options` (`{"language": "fr"}`, `{"want": "my open tabs"}`).
 
-**Tools** (`Tools`): `tools.model()` is the model (it raises if none was given), and
+**Tools** (`Tools`): `tools.model()` is the model (it raises if none was given),
 `tools.memo` is a scratch dict kept for one command, so a kind of screen judged for one
-journey is not paid for again for the next.
+journey is not paid for again for the next, and `tools.platform` is the profile of the
+platform the screens are from (`journey.platform`: its names for ids, dialogs and kinds
+of control, its touch target). A module that needs one platform's names asks it there
+and never writes them out itself.
 
 Helpers in the same file: `screens(walked)` gives each kind of screen once;
 `unfinished(walked)` answers "not checked" for a walk that never got to an end;
@@ -239,8 +242,8 @@ the screen and picture the module reads) and call `judge`.
 
 ## Lift a module into its own project
 
-1. Copy the module's package, `module.py`, `screen.py` and, if it uses a model, `llm/`
-   (with `errors.py` and `imaging.py`, which `llm/` uses).
+1. Copy the module's package, `module.py`, `screen.py`, `platform/` and, if it uses a
+   model, `llm/` (with `errors.py` and `imaging.py`, which `llm/` uses).
 2. Rename the imports (`journey.colors` to the new package's name).
 3. Take its tests and the fakes they use from `tests/fakes.py`.
 4. Keep the Apache-2.0 `LICENSE` and the `NOTICE` file with the credit, and a citation

@@ -28,6 +28,7 @@ from journey.colors.contrast import TextContrast, can_measure, measure
 from journey.colors.parts import PartContrast, measure_parts
 from journey.colors.vision import KINDS, WHO, simulate
 from journey.llm import LLM, Request, ask_with_retry
+from journey.platform import ANDROID, PlatformProfile
 from journey.screen import Element
 
 VERSION = "colours-3"
@@ -139,12 +140,14 @@ class ColourReview:
 
 
 def review(llm: LLM, png: bytes,
-           elements: tuple[Element, ...] | list[Element] = ()) -> ColourReview:
+           elements: tuple[Element, ...] | list[Element] = (),
+           platform: PlatformProfile = ANDROID) -> ColourReview:
     """Review one screenshot. `elements`: the screen's elements, when known; with them the
-    contrast of each text is measured, without them only the model's view is given."""
+    contrast of each text is measured, without them only the model's view is given.
+    `platform`: the one the screen is from (its names for sheets, dialogs, drawers)."""
     notes = []
-    measured = measure(png, elements) if elements else []
-    parts = measure_parts(png, elements) if elements else []
+    measured = measure(png, elements, platform=platform) if elements else []
+    parts = measure_parts(png, elements, platform) if elements else []
     if not elements:
         notes.append("no screen elements were given, so contrast was not measured: give "
                      "them (--tree) to measure text, icons and text fields")

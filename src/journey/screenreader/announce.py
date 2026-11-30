@@ -4,7 +4,9 @@ A blind person using TalkBack or VoiceOver does not see the screen: they swipe f
 item to the next and hear each one read out: its name, what kind of thing it is, and its
 state ("Dark, radio button, checked"). This module turns a screen's elements into that
 list. It is code, not a model, and the same for Android and iOS: it goes by what each
-element says about itself, not by how the screen looks.
+element says about itself, not by how the screen looks. What a platform calls each kind
+of control (its widget classes) comes from its profile (journey.platform), and so do the
+habits of its UI toolkits (Jetpack Compose's outer box, below).
 
 Simplifications, stated plainly: the order is the order of the elements as the system
 lists them (which is how both screen readers move by default), and custom accessibility
@@ -16,22 +18,9 @@ the screen reader's README says what it does not model.
 from dataclasses import asdict, dataclass
 from typing import Any
 
+from journey.platform import ANDROID, PlatformProfile
 from journey.screen import Element
 
-# Kind of control, by the words of its class name (Android widgets, iOS element types).
-# A word counts when it is the name's last word, or is followed by one of TAILS: "Switch"
-# and "SwitchCompat" are switches, "ViewSwitcher" and "TableRow" are not a switch or a tab.
-ROLES = (
-    ("checkbox", ("CheckBox", "Checkbox")),
-    ("switch", ("Switch", "Toggle")),
-    ("radio button", ("RadioButton",)),
-    ("slider", ("SeekBar", "Slider")),
-    ("tab", ("Tab",)),
-    ("button", ("Button", "Fab", "Chip")),
-    ("image", ("Image", "ImageView", "Icon")),
-)
-EDIT_WORDS = ("EditText", "TextField", "SearchField", "TextArea")
-TAILS = ("", "Compat", "Material", "View", "Item", "Cell")
 UNLABELED = "unlabeled"
 
 
@@ -55,20 +44,24 @@ class Announcement:
         return {**asdict(self), "text": self.text}
 
 
-def role_of(element: Element) -> str:
-    kind = element.cls.rsplit(".", 1)[-1]
-    if element.editable or any(word in kind for word in EDIT_WORDS):
+def role_of(element: Element, platform: PlatformProfile = ANDROID) -> str:
+    """What kind of control the screen reader says it is, by the words of its class
+    (the platform's widget classes): a word counts when it ends the class's name, or is
+    followed by one of the platform's tails ("SwitchCompat" is a switch)."""
+    kind = element.kind
+    if element.editable or any(word in kind for word in platform.edit_kinds):
         return "edit box"
-    for role, words in ROLES:
-        if any(kind.endswith(word + tail) for word in words for tail in TAILS):
+    for role, words in platform.roles:
+        if any(kind.endswith(word + tail) for word in words for tail in platform.kind_tails):
             # a picture that can be pressed is announced as a button
             return "button" if role == "image" and _pressable(element) else role
     return "button" if _pressable(element) else ""
 
 
-def announce(elements: tuple[Element, ...] | list[Element]) -> list[Announcement]:
+def announce(elements: tuple[Element, ...] | list[Element],
+             platform: PlatformProfile = ANDROID) -> list[Announcement]:
     """The screen reader's stops on a screen, in order."""
-    stops = [e for e in elements if e.area > 0 and _is_stop(e)]
+    stops = [e for e in elements if e.area > 0 and _is_stop(e, platform)]
     pressable = [e for e in stops if _pressable(e)]
     # a switch or checkbox that cannot be pressed itself, inside a row that can: the screen
     # reader reads them as one item, "Show images, switch, checked"
@@ -81,21 +74,21 @@ def announce(elements: tuple[Element, ...] | list[Element]) -> list[Announcement
     merged = {id(e) for e in inner.values()}
     # the items that take the screen reader's focus themselves; a nameless frame around
     # other items (a scrim, a card's outer box, a list) is not one of them
-    items = {e.index for e in stops if _takes_focus(e) and id(e) not in merged
+    items = {e.index for e in stops if _takes_focus(e, platform) and id(e) not in merged
              and not (_pressable(e) and not e.label.strip() and not e.editable
-                      and _wraps_stops(e, stops))}
+                      and _wraps_stops(e, stops, platform))}
     out = []
     for e in stops:
         if id(e) in merged:
             continue
-        if not _takes_focus(e):
+        if not _takes_focus(e, platform):
             if e.owner in items or _already_read(e, stops):
                 continue             # its text is read as part of the item around it
         elif e.index not in items:
             continue
         part = inner.get(e.index)
         out.append(Announcement(index=e.index, label=" ".join(e.label.split()),
-                                role=role_of(part) if part else role_of(e),
+                                role=role_of(part or e, platform),
                                 state=_state(part) if part else _state(e),
                                 actionable=_actionable(e)))
     return out
@@ -124,22 +117,26 @@ def _actionable(e: Element) -> bool:
     return _pressable(e) or e.editable or e.checkable
 
 
-def _takes_focus(e: Element) -> bool:
+def _takes_focus(e: Element, platform: PlatformProfile) -> bool:
     """The screen reader stops on it as an item of its own: it can be acted on, or it takes
     focus (and is not a scrolling list) and has something to say."""
-    return _actionable(e) or (e.focusable and not e.scroller and bool(e.label.strip()))
+    return _actionable(e) or (e.focusable and not platform.is_scroller(e)
+                              and bool(e.label.strip()))
 
 
-def _is_stop(e: Element) -> bool:
-    return _takes_focus(e) or bool((e.text or e.desc).strip())
+def _is_stop(e: Element, platform: PlatformProfile) -> bool:
+    return _takes_focus(e, platform) or bool((e.text or e.desc).strip())
 
 
-def _wraps_stops(frame: Element, stops: list[Element]) -> bool:
-    """Other items that can be acted on sit inside this one (a scrim, a card, a list). An
-    item of the same size listed after it counts too: Jetpack Compose often wraps a card in
-    an outer box that says it can be pressed, and the card inside is the real item."""
+def _wraps_stops(frame: Element, stops: list[Element], platform: PlatformProfile) -> bool:
+    """Other items that can be acted on sit inside this one (a scrim, a card, a list). On
+    a platform whose toolkit wraps an item in an outer box of the same size that says it
+    can be pressed (Jetpack Compose: `Toolkit.same_size_wrapper`), an item of the same
+    size listed after it counts too: the one inside is the real item."""
+    same_size = platform.wraps_same_size()
     return any(e is not frame and frame.contains(*e.center) and _actionable(e)
-               and (e.area < frame.area or (e.area == frame.area and e.index > frame.index))
+               and (e.area < frame.area
+                    or (same_size and e.area == frame.area and e.index > frame.index))
                for e in stops)
 
 

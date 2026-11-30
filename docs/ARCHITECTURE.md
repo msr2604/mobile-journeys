@@ -226,21 +226,24 @@ flowchart TB
     subgraph kernel["Shared"]
         book["book<br/>the journey list"]
         screen["screen<br/>screen types"]
+        platform["platform<br/>Android, iOS profiles"]
         stopping["stopping"]
     end
     cli --> views & research & explore & source & lessons & score & builder
     views --> book & coverage
     research --> llm & book & stopping
-    explore --> llm & device & safety & book & stopping
+    explore --> llm & device & safety & book & stopping & platform
     coverage --> source
     lessons --> llm & book
     score --> book
-    builder --> contract & scorecard & book
+    builder --> contract & scorecard & book & platform
     cli --> each
     each --> contract
-    contract --> llm & screen
+    each -. colors, screenreader .-> platform
+    contract --> llm & screen & platform
     device --> screen
-    safety --> screen
+    safety --> screen & platform
+    platform --> screen
 ```
 
 journey is one repository, but it is built from parts that each have one job and a short,
@@ -251,16 +254,17 @@ So any part can be lifted into a repository of its own with exactly the parts it
 | Part | Folder | Its job | Uses | Stands alone? |
 |---|---|---|---|---|
 | Screen types | `screen.py` | what is on a phone screen, as plain data | nothing | shared |
+| Platform profiles | `platform/` | what differs from Android to iOS: own ids and short ids, system and permission packages, dialog ids, scrolling and control kinds, touch target, the back button; each UI toolkit's habits | `screen` | shared |
 | Journey list | `book/`, `workspace.py`, `catalog.py`, `errors.py` | the list, its rules, where it is saved (only `workspace.py` knows the folder layout), the known apps | itself | the shared kernel |
-| Safety guard | `safety/` | may this action touch the phone? | `screen` | **yes**, with `screen.py` |
+| Safety guard | `safety/` | may this action touch the phone? | `screen`, `platform` | **yes**, with `screen.py` and `platform/` |
 | Research | `research/` | journeys from public information, quotes checked, "found N of about M" | kernel, `llm`, `stopping` | **yes**, with the kernel and `llm` |
 | Source | `source/` | screens and paths from Android and iOS source code, with scope | `catalog`, `errors` | **yes** |
 | Coverage | `coverage/` | screens reached and paths taken, against the source map | `source` | with `source` |
-| Explorer | `explore/` | an agent walks each journey; the second look checks "done" | kernel, `device`, `llm`, `safety`, `screen`, `stopping` | the core of journey |
+| Explorer | `explore/` | an agent walks each journey; the second look checks "done" | kernel, `device`, `llm`, `platform`, `safety`, `screen`, `stopping` | the core of journey |
 | Scoring | `score.py` | precision, recall and second-look agreement against an answer key | `book` | **yes**, with the kernel |
-| Module contract | `module.py` | what every module is given and gives back | `screen`, `llm` | shared by the modules |
-| Screen reader | `screenreader/` | what is read out on a screen, what is wrong with it, the reading order, a journey walked by ear | `screen`, `llm`, `module` | **yes**, with those |
-| Colours | `colors/` | measured text contrast, colour-vision views, a model's review of one screenshot | `screen`, `llm`, `module` | **yes**, with those |
+| Module contract | `module.py` | what every module is given and gives back (`Tools` carries the platform's profile) | `screen`, `llm`, `platform` | shared by the modules |
+| Screen reader | `screenreader/` | what is read out on a screen, what is wrong with it, the reading order, a journey walked by ear | `screen`, `llm`, `module`, `platform` | **yes**, with those |
+| Colours | `colors/` | measured text contrast, colour-vision views, a model's review of one screenshot | `screen`, `llm`, `module`, `platform` | **yes**, with those |
 | Layout | `layout/` | does a screen still fit with the largest text | `screen`, `llm`, `module` | **yes**, with those |
 | Words | `words/` | a model's review of the app's own words | `screen`, `llm`, `module` | **yes**, with those |
 | Localization | `localization/` | is a screen properly shown in another language | `screen`, `llm`, `module` | **yes**, with those |
@@ -268,7 +272,7 @@ So any part can be lifted into a repository of its own with exactly the parts it
 | Motion | `motion/` | does a screen move by itself or show messages that vanish | `screen`, `module` | **yes**, with those |
 | Scorecard | `scorecard/` | findings laid against the WCAG 2.2 rules | nothing | **yes**, alone |
 | Module list | `modules.py` | every module, and how one is picked by name | the modules | no: it is the list |
-| Builder | `builder.py` | runs the picked modules: finds or asks for each walk, files results in `results.json` | kernel, `explore`, `module`, `scorecard` | no |
+| Builder | `builder.py` | runs the picked modules: finds or asks for each walk, files results in `results.json` | kernel, `explore`, `module`, `platform`, `scorecard` | no |
 | Activity | `activity.py` | what a running command is doing, written by the command itself: its steps, the step in hand, how it ended (`activity.json`). It is alive for as long as it holds the lock next to it (`activity.lock`), so a command that was killed is never taken for one that runs | `book`, `errors`, `workspace` | with the kernel |
 | Lessons | `lessons/` | counted facts from a run, suggested changes for a person | `book`, `llm` | with the kernel and `llm` |
 | Phone | `device/` | the `Device` port and the conditions a walk is made under; one adapter a platform (`android/`, `ios/` empty) | `screen`, `errors` | **yes** |
@@ -279,7 +283,7 @@ So any part can be lifted into a repository of its own with exactly the parts it
 To split a part out:
 
 1. Copy its folder and every part its `ALLOWED` entry lists (and what those list). The
-   guard, for example, is `safety/` plus `screen.py`.
+   guard, for example, is `safety/` plus `platform/` and `screen.py`.
 2. Rename the imports (`journey.safety` to the new package's name); nothing else in the
    code refers to journey.
 3. Take its tests (`tests/test_<part>.py`) and the fakes they use from `tests/fakes.py`;
@@ -333,7 +337,7 @@ step's own, and puts the phone back; nothing is pressed meanwhile. The builder t
 is walked for a setting, and none in a language the guard cannot read
 ([Safety](SAFETY.md)).
 
-"The same screen" means the same frame (`screen.frame_of`): the ids the app itself gave
+"The same screen" means the same frame (`PlatformProfile.frame_of`): the ids the app itself gave
 its controls, without what a web page inside it shows. Each picture records whether the
 variant showed the same frame; one that did not is never judged. When a screen is gone
 after it was photographed, code presses nothing: the agent is told and decides (it may

@@ -4,13 +4,21 @@ look at the phone (`Observation`).
 This module depends on nothing else in journey, on purpose. The guard (journey.safety),
 the explorer and every device adapter speak in these types, so any of them can be taken
 out of journey with this one file and nothing more.
+
+It says nothing of one platform: how an id the app gave its own control is written, which
+classes scroll, which packages are the system's are in the platform profiles
+(journey.platform), and the functions here that need one are handed it.
 """
 
 import hashlib
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field, fields
 from typing import Any
 
-SCROLLERS = ("ScrollView", "RecyclerView", "ListView", "GridView", "ViewPager")
+# Kept only for `Element.scroller`, which the Android adapter (journey.device) still asks.
+# Everything else asks its platform profile (journey.platform: `is_scroller`), which is
+# where these names belong; a test keeps the two the same.
+_ANDROID_SCROLLERS = ("ScrollView", "RecyclerView", "ListView", "GridView", "ViewPager")
 
 
 @dataclass(slots=True)
@@ -45,11 +53,21 @@ class Element:
         return own or " ".join(dict.fromkeys(t for t in self.child_text if t)).strip()
 
     @property
+    def kind(self) -> str:
+        """The short name of its class: "android.widget.Button" -> "Button"."""
+        return self.cls.rsplit(".", 1)[-1]
+
+    @property
+    def short_id(self) -> str:
+        """Its id without what comes before the last "/": "org.wikipedia:id/search" ->
+        "search". An id with no "/" is returned whole."""
+        return self.resource_id.rsplit("/", 1)[-1]
+
+    @property
     def scroller(self) -> bool:
-        """A scrolling container (a list, a pager, a scroll view), even one whose content
-        fits and that cannot scroll right now."""
-        kind = self.cls.rsplit(".", 1)[-1]
-        return self.scrollable or kind.endswith(SCROLLERS)
+        """An Android scrolling container, even one that cannot scroll right now. Kept for
+        the Android adapter; other code asks `PlatformProfile.is_scroller`."""
+        return self.scrollable or self.kind.endswith(_ANDROID_SCROLLERS)
 
     @property
     def center(self) -> tuple[int, int]:
@@ -149,7 +167,7 @@ def kind_of(elements: list[Element] | tuple[Element, ...]) -> str:
     also takes in where each control sits, coarsely, and roughly how much text there is.
     Still no words: the same screen in another language is the same kind."""
     shown = [e for e in elements if e.area > 0]
-    parts = sorted({f"{e.cls.rsplit('.', 1)[-1]}|{e.resource_id}" for e in shown
+    parts = sorted({f"{e.kind}|{e.resource_id}" for e in shown
                     if e.resource_id or e.clickable or e.editable})
     if len({e.resource_id for e in shown if e.resource_id}) < MIN_IDS:
         right = max((e.bounds[2] for e in shown), default=1) or 1
@@ -157,41 +175,42 @@ def kind_of(elements: list[Element] | tuple[Element, ...]) -> str:
         for e in shown:
             if e.clickable or e.editable or e.checkable:
                 x, y = e.center
-                parts.append(f"{e.cls.rsplit('.', 1)[-1]}@{min(GRID[0] - 1, x * GRID[0] // right)},"
+                parts.append(f"{e.kind}@{min(GRID[0] - 1, x * GRID[0] // right)},"
                              f"{min(GRID[1] - 1, y * GRID[1] // bottom)}")
         texts = sum(1 for e in shown if e.text.strip() and not e.clickable)
         parts.append(f"texts~{0 if not texts else 1 if texts <= 3 else 2 if texts <= 10 else 3}")
     return hashlib.sha1("\n".join(parts).encode(), usedforsecurity=False).hexdigest()[:12]
 
 
-OWN_ID = ":id/"              # an id the app gave a control: "org.wikipedia:id/search"
 SAME_FRAME = 0.85            # share of own ids two looks must have in common to be one frame
+OwnId = Callable[[str], bool]   # is this id one the app gave its own control? A platform
+#                                 profile says (journey.platform: `is_own_id`)
 
 
-def own_ids(elements: list[Element] | tuple[Element, ...]) -> frozenset[str]:
+def own_ids(elements: list[Element] | tuple[Element, ...], is_own: OwnId) -> frozenset[str]:
     """The ids the app itself gave its controls. A web page shown inside the app has ids
     too (its headings, its footnotes), and they change as it scrolls: those are content."""
-    return frozenset(e.resource_id for e in elements if e.area > 0 and OWN_ID in e.resource_id)
+    return frozenset(e.resource_id for e in elements if e.area > 0 and is_own(e.resource_id))
 
 
-def frame_of(elements: list[Element] | tuple[Element, ...]) -> str:
+def frame_of(elements: list[Element] | tuple[Element, ...], is_own: OwnId) -> str:
     """A fingerprint of the app's own frame of a screen: its own ids, without what a web
     page inside it shows. An article is one frame however far it is scrolled; the same
     article with its contents drawer open is another. A screen with no ids of the app's
     own falls back to `kind_of`."""
-    ids = own_ids(elements)
+    ids = own_ids(elements, is_own)
     if len(ids) < MIN_IDS:
         return kind_of(elements)
     return hashlib.sha1("\n".join(sorted(ids)).encode(), usedforsecurity=False).hexdigest()[:12]
 
 
 def same_frame(a: list[Element] | tuple[Element, ...],
-               b: list[Element] | tuple[Element, ...]) -> bool:
+               b: list[Element] | tuple[Element, ...], is_own: OwnId) -> bool:
     """Do two looks show the same screen? The same frame; or nearly all the same ids of
     the app's own (larger text pushes a few controls off the screen)."""
-    if frame_of(a) == frame_of(b):
+    if frame_of(a, is_own) == frame_of(b, is_own):
         return True
-    ids_a, ids_b = own_ids(a), own_ids(b)
+    ids_a, ids_b = own_ids(a, is_own), own_ids(b, is_own)
     both = ids_a | ids_b
     return bool(both) and len(ids_a & ids_b) / len(both) >= SAME_FRAME
 

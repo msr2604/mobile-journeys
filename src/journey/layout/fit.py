@@ -63,7 +63,7 @@ def fit(screen: Observation) -> list[Problem]:
 
 
 def _name(e: Element) -> str:
-    return " ".join((e.text or e.label or e.cls.rsplit(".", 1)[-1]).split())[:40]
+    return " ".join((e.text or e.label or e.kind).split())[:40]
 
 
 def _inside(a: Element, b: Element) -> bool:

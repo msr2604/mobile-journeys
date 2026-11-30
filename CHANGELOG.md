@@ -233,3 +233,10 @@ First public version, created by Mayuresh Raut.
   the names of the code screens in front, not Android's text, and the screen's
   fingerprint is in `screen.py`. Only `workspace.py` knows the workspace's folder layout,
   the dashboard's screenshot addresses included. Nothing a run does changes.
+- What differs from Android to iOS lives in one part, `platform`: a profile each, with
+  how an app's own ids are written and read, the system's own and permission packages,
+  dialog and sheet ids, which classes scroll and what kind of control each is, the touch
+  target, and whether there is a system back button (iOS has none, and the agent is told
+  so). Jetpack Compose's outer box is a rule of its toolkit there, not of the screen
+  reader. The guard, the replay, the screen reader and colours take the profile they are
+  handed, picked once from the app's platform. Nothing changes on Android.

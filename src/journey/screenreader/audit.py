@@ -17,7 +17,8 @@ platforms' own guidance of 48 dp on Android and 44 pt on iOS):
   sentence (it is as tall as its line); a small control with room around it (a circle 24
   points across at its middle touches no other control); and a control that is cut off
   by the edge of the screen or of the list it is in (it is scrolled half out of view).
-  One that is under 44 points is noted as "tight": less than the platforms advise.
+  One that is under the platform's touch target (44 points; journey.platform) is noted
+  as "tight": less than the platforms advise.
 - order jump: the screen reader goes back up the screen (journey.screenreader.order), so
   the screen is heard out of order. This hinders.
 
@@ -31,12 +32,12 @@ from collections import Counter
 from dataclasses import asdict, dataclass
 from typing import Any
 
+from journey.platform import ANDROID, PlatformProfile
 from journey.screen import Element, Observation
 from journey.screenreader.announce import Announcement, announce
 from journey.screenreader.order import jumps
 
 MIN_TARGET = 24              # points: what WCAG 2.2's 2.5.8 Target Size (Minimum) asks
-GOOD_TARGET = 44             # points: iOS's own minimum; Android's guidance is 48
 SLIVER = 12                  # points: thinner than this and at an edge, it is cut off
 EDGE_SLACK = 2               # pixels: this close to an edge is on it
 PHONE_WIDTH = 400            # points: a typical phone, used when the density is unknown
@@ -70,9 +71,11 @@ class ScreenAudit:
                 "findings": [f.to_dict() for f in self.findings]}
 
 
-def audit(screen: Observation, points_per_pixel: float | None = None) -> ScreenAudit:
+def audit(screen: Observation, points_per_pixel: float | None = None,
+          platform: PlatformProfile = ANDROID) -> ScreenAudit:
     """Every stop of the screen reader on `screen`, and what is wrong with them."""
-    stops = announce(screen.elements)
+    stops = announce(screen.elements, platform)
+    good = platform.touch_target                 # points: under this a control is tight
     scale = points_per_pixel or (PHONE_WIDTH / min(screen.size) if min(screen.size) else 1.0)
     by_index = {e.index: e for e in screen.elements}
     numbers = sum(1 for s in stops if s.actionable and NUMBER.match(s.label))
@@ -95,12 +98,12 @@ def audit(screen: Observation, points_per_pixel: float | None = None) -> ScreenA
         width, height = (x2 - x1) * scale, (y2 - y1) * scale
         size = min(width, height)
         cut_off = size < SLIVER and _cut_off(element, screen)
-        if 0 < size < GOOD_TARGET and not cut_off and not _in_a_sentence(element, screen):
-            # under 24 breaks the rule, unless there is room around it; under 44 is merely
-            # smaller than the platforms advise
+        if 0 < size < good and not cut_off and not _in_a_sentence(element, screen):
+            # under 24 breaks the rule, unless there is room around it; under the touch
+            # target is merely smaller than the platforms advise
             breaks = size < MIN_TARGET and _crowded(element, screen, scale)
             kind, need = ("small_target", MIN_TARGET) if breaks else (
-                "tight_target", GOOD_TARGET)
+                "tight_target", good)
             findings.append(Finding(kind, HINDERS, stop.index,
                                     f"\"{stop.label or UNNAMED}\" is about {width:.0f} by "
                                     f"{height:.0f} points; "
@@ -114,7 +117,7 @@ def audit(screen: Observation, points_per_pixel: float | None = None) -> ScreenA
             findings.append(Finding("same_label", HINDERS, first.index,
                                     f"{count} controls are all named \"{first.label}\": "
                                     "they cannot be told apart by ear"))
-    for before, after in jumps(stops, screen.elements):
+    for before, after in jumps(stops, screen.elements, platform):
         findings.append(Finding("order_jump", HINDERS, after.index,
                                 f"after \"{before.text}\" the screen reader goes back up "
                                 f"the screen to \"{after.text}\": the screen is heard out "

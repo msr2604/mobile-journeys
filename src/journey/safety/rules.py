@@ -167,17 +167,14 @@ CONFIRM_RX = re.compile(rf"(?i)({CONFIRM})")
 CONFIRM_START_RX = re.compile(rf"(?i)({CONFIRM})\b")
 SEARCH_FIELD_RX = re.compile(r"(?i)search|query|find")
 
-PERMISSION_PACKAGES = frozenset({"com.google.android.permissioncontroller",
-                                 "com.android.permissioncontroller"})
+# Which packages are the system's own, and how a dialog's frame is named, differ by
+# platform: they are in the platform profile (journey.platform), not here.
 DENY_LABELS = frozenset({"don't allow", "dont allow", "deny", "not now", "no thanks",
                          "cancel", "never"})
-SYSTEM_UI = frozenset({"com.android.systemui"})
 # In a dialog drawn by the system itself (a screen-recording grant, a full-screen tip)
 # only a way out is pressed, never the button that grants something.
 SYSTEM_SAFE = DENY_LABELS | frozenset({"got it", "ok, got it", "close", "dismiss", "back",
                                        "no", "skip"})
-DIALOG_IDS = ("parentPanel", "alertTitle", "buttonPanel", "design_bottom_sheet",
-              "touch_outside")
 
 MAX_TYPED = 80
 # Typed text is a search word or a short note, never something personal or addressable:

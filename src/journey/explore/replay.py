@@ -10,7 +10,7 @@ One move is replayed only when both hold:
 
 - the screen in front is the same screen the move was made on, by its frame: the ids the
   app gave its own controls, never its words, nor what a web page in it shows. Nearly
-  all the same ids is the same screen (`journey.screen.same_frame`): a search box that
+  all the same ids is the same screen (`PlatformProfile.same_frame`): a search box that
   shows its "clear" button this time is still the search screen
 - the control the move used can be found again without its words (its id, or where it
   sits: `journey.safety.identity.identity`), at the same place among its like
@@ -44,8 +44,9 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from journey.explore.turn import Action, ActionType, JourneyState, Turn
+from journey.platform import ANDROID, PlatformProfile
 from journey.safety.identity import identity, receiver
-from journey.screen import Element, Observation, same_frame
+from journey.screen import Element, Observation
 
 Elements = tuple[Element, ...]
 
@@ -96,8 +97,10 @@ def usable(move: Recorded) -> bool:
 class Replayer:
     """Hands out the next move of each journey's recipe, when the screen matches it."""
 
-    def __init__(self, scripts: Mapping[str, Script]) -> None:
+    def __init__(self, scripts: Mapping[str, Script],
+                 platform: PlatformProfile = ANDROID) -> None:
         self._scripts = scripts
+        self._platform = platform
         self._at: dict[str, int] = {}            # the next move of each journey's recipe
         self._handed: dict[str, Elements] = {}   # the model made the last move: on which screen
         self._model_once: set[str] = set()       # a replayed move missed: the model's turn
@@ -130,14 +133,14 @@ class Replayer:
             return None
         self._at[journey_id] = at
         if at >= len(script.moves):
-            if journey_id in self._off_recipe or not _ends_on(script, kind):
+            if journey_id in self._off_recipe or not _ends_on(script, kind, self._platform):
                 self._model(journey_id, kind)    # how it ended is the model's to say
                 return None
             return Turn(screen=script.end_name, thinking=REPLAYED,
                         state=JourneyState.COMPLETED, note=script.outcome, ops=(),
                         action=Action(ActionType.WAIT))
         move = script.moves[at]
-        action = _action(move, obs) if usable(move) else None
+        action = _action(move, obs, self._platform) if usable(move) else None
         if action is None:
             self._model(journey_id, kind)
             return None
@@ -153,29 +156,29 @@ class Replayer:
         """Where the recipe stands on the screen in front: the move to make next (its
         place in the recipe; past the last one when the recipe is through). None when
         the screen does not say, and the model must decide."""
-        moves = script.moves
+        moves, platform = script.moves, self._platform
         at = self._at.get(journey_id, 0)
         if at >= len(moves):
             return at
         model_was_on = self._handed.get(journey_id)      # None: the last move was replayed
-        if _on(moves[at], kind):
-            if model_was_on is None or not same_frame(model_was_on, kind):
+        if _on(moves[at], kind, platform):
+            if model_was_on is None or not platform.same_frame(model_was_on, kind):
                 return at                        # the recipe, or the model, led here
             # the model has just made a move on this very screen: was it this one?
-            made = _made(moves[at], _after(script, at), obs)
+            made = _made(moves[at], _after(script, at), obs, platform)
             if made is None:
                 return None                      # the control does not show it: not twice
             return at + 1 if made else at
         # another screen than the move in hand was made on
-        made_it = model_was_on is not None and _on(moves[at], model_was_on)
-        if at > 0 and _on(moves[at - 1], kind) and not made_it:
+        made_it = model_was_on is not None and _on(moves[at], model_was_on, platform)
+        if at > 0 and _on(moves[at - 1], kind, platform) and not made_it:
             return None                          # the last move did not hold: skip nothing
         for ahead in range(at + 1, min(at + 1 + LOOK_AHEAD, len(moves))):
-            if _on(moves[ahead], kind):
+            if _on(moves[ahead], kind, platform):
                 if not (made_it and ahead == at + 1):
                     self._off_recipe.add(journey_id)     # moves were skipped, not made
                 return ahead
-        if at == len(moves) - 1 and made_it and _ends_on(script, kind):
+        if at == len(moves) - 1 and made_it and _ends_on(script, kind, platform):
             return len(moves)                    # the model made the recipe's last move
         return None
 
@@ -204,7 +207,8 @@ def _after(script: Script, at: int) -> Observation | None:
     return script.moves[at + 1].screen if at + 1 < len(script.moves) else script.end
 
 
-def _made(move: Recorded, after: Observation | None, obs: Observation) -> bool | None:
+def _made(move: Recorded, after: Observation | None, obs: Observation,
+          platform: PlatformProfile) -> bool | None:
     """Has `move` already been made on `obs`, a screen of the frame it was made on? Told
     from the control it used, where the control shows it: checked or not, selected or not,
     what it says, what is typed in it. True or False when the control on `obs` looks as it
@@ -212,24 +216,26 @@ def _made(move: Recorded, after: Observation | None, obs: Observation) -> bool |
     and after (a plain button), or like neither."""
     if after is None or not usable(move) or ActionType(move.kind) not in PRESSES:
         return None
-    if not same_frame(after.elements, move.screen.elements):
+    if not platform.same_frame(after.elements, move.screen.elements):
         return False                             # the move leaves this screen: still here
-    was, then, now = (_state(move, screen) for screen in (move.screen, after, obs))
+    was, then, now = (_state(move, screen, platform) for screen in (move.screen, after, obs))
     if was is None or then is None or now is None or was == then:
         return None
     return True if now == then else False if now == was else None
 
 
-def _state(move: Recorded, screen: Observation) -> tuple[bool, bool, str, str] | None:
+def _state(move: Recorded, screen: Observation, platform: PlatformProfile
+           ) -> tuple[bool, bool, str, str] | None:
     """What the control `move` used shows on `screen` (None when it is not found there)."""
-    index = locate(move, screen)
+    index = locate(move, screen, platform)
     if index < 0:
         return None
     control = screen.elements[index]
     return control.checked, control.selected, control.text, control.desc
 
 
-def missing_from(before: Observation, index: int, after: Observation) -> str:
+def missing_from(before: Observation, index: int, after: Observation,
+                 platform: PlatformProfile = ANDROID) -> str:
     """The name of the control `index` of `before`, when `after` (the same screen seen
     another way) does not have it. "" when it is there, and "" when that cannot be told:
     only a control with an id of its own, or holding a text with one, can be found again
@@ -237,47 +243,48 @@ def missing_from(before: Observation, index: int, after: Observation) -> str:
     used = next((e for e in before.elements if e.index == index), None)
     if used is None or used.area <= 0:
         return ""
-    name = identity(before, *used.center)
+    name = identity(before, *used.center, platform)
     if not name or "|" in name:                  # named by its place: not for certain
         return ""
-    there = any(e.area > 0 and identity(after, *e.center) == name for e in after.elements)
-    return "" if there else (used.label.strip() or used.resource_id.rsplit("/", 1)[-1])
+    there = any(e.area > 0 and identity(after, *e.center, platform) == name
+                for e in after.elements)
+    return "" if there else (used.label.strip() or used.short_id)
 
 
-def _on(move: Recorded, kind: Elements) -> bool:
+def _on(move: Recorded, kind: Elements, platform: PlatformProfile) -> bool:
     """`kind` (a screen's elements) is the screen `move` was made on."""
-    return same_frame(move.screen.elements, kind)
+    return platform.same_frame(move.screen.elements, kind)
 
 
-def _ends_on(script: Script, kind: Elements) -> bool:
-    return script.end is not None and same_frame(script.end.elements, kind)
+def _ends_on(script: Script, kind: Elements, platform: PlatformProfile) -> bool:
+    return script.end is not None and platform.same_frame(script.end.elements, kind)
 
 
-def _action(move: Recorded, obs: Observation) -> Action | None:
+def _action(move: Recorded, obs: Observation, platform: PlatformProfile) -> Action | None:
     kind = ActionType(move.kind)
     if kind in PLAIN:
         return Action(kind)
     if kind is ActionType.SCROLL:
         return Action(kind, direction=move.direction or "down")
-    element = locate(move, obs)
+    element = locate(move, obs, platform)
     if element < 0:
         return None
     return Action(kind, element=element, text=move.text, submit=move.submit)
 
 
-def locate(move: Recorded, obs: Observation) -> int:
+def locate(move: Recorded, obs: Observation, platform: PlatformProfile = ANDROID) -> int:
     """Where the control `move` used is on `obs`: its place in `obs.elements`, or -1.
     Found without its words: the same identity, at the same place among its like. A row
     of a list that has no id of its own must also sit where it sat on the screen."""
     used = next((e for e in move.screen.elements if e.index == move.target), None)
     if used is None or used.area <= 0:
         return -1
-    before = _like(move.screen, identity(move.screen, *used.center))
+    ident = identity(move.screen, *used.center, platform)
+    before = _like(move.screen, ident, platform)
     taker = receiver(move.screen, *used.center)
     if taker not in before:
         return -1
-    ident = identity(move.screen, *used.center)
-    now = _like(obs, ident)
+    now = _like(obs, ident, platform)
     place = before.index(taker)
     if place >= len(now):
         return -1
@@ -291,13 +298,14 @@ def locate(move: Recorded, obs: Observation) -> int:
     return obs.elements.index(found)
 
 
-def _like(obs: Observation, ident: str) -> list[Element]:
+def _like(obs: Observation, ident: str, platform: PlatformProfile) -> list[Element]:
     """The controls of `obs` with the identity `ident`, in reading order."""
     if not ident:
         return []
     found = [e for e in obs.elements
              if e.area > 0 and (e.clickable or e.long_clickable or e.editable)
-             and receiver(obs, *e.center) is e and _same_name(identity(obs, *e.center), ident)]
+             and receiver(obs, *e.center) is e
+             and _same_name(identity(obs, *e.center, platform), ident)]
     return sorted(found, key=lambda e: (e.bounds[1], e.bounds[0]))
 
 

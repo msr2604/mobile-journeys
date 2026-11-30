@@ -11,6 +11,7 @@ It is stricter than replaying a sighted walk (journey.screenreader.walk): here t
 has to find its own way with nothing but names.
 """
 
+from journey.platform import ANDROID, PlatformProfile
 from journey.screen import Observation
 from journey.screenreader.announce import announce
 
@@ -30,13 +31,17 @@ journey as "blocked" and say what was missing: that is a finding, not a failure 
 
 
 class ByEar:
-    """Perceive the screen as a screen-reader user does."""
+    """Perceive the screen as a screen-reader user does, on `platform` (Android unless
+    told)."""
 
     rules = RULES
     points = False
 
+    def __init__(self, platform: PlatformProfile = ANDROID) -> None:
+        self.platform = platform
+
     def describe(self, obs: Observation) -> tuple[str, tuple[bytes, ...]]:
-        stops = announce(obs.elements)
+        stops = announce(obs.elements, self.platform)
         lines = [f"[{s.index}] {s.text}" for s in stops[:MAX_STOPS]]
         more = (f"\n(+{len(stops) - MAX_STOPS} more items further on; scroll to reach them)"
                 if len(stops) > MAX_STOPS else "")

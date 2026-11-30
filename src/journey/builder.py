@@ -57,9 +57,10 @@ from journey.module import (
     Walked,
     not_checked,
 )
+from journey.platform import ANDROID, PlatformProfile
 from journey.scorecard import Evidence, Scorecard
 from journey.scorecard import build as lay_out
-from journey.screen import Observation, frame_of, kind_of, screen_from_dict, text_grew
+from journey.screen import Observation, kind_of, screen_from_dict, text_grew
 from journey.workspace import AppSpace, RunSpace
 
 Say = Callable[[str], None]
@@ -160,7 +161,7 @@ def _save(space: AppSpace, results: dict[str, Any], rules: Rules) -> None:
 
 # ---- a walk's saved material, as a module's input ------------------------------------------
 def material(space: AppSpace, walk: str, journey: dict[str, Any],
-             lean: bool = False) -> Material | None:
+             lean: bool = False, platform: PlatformProfile = ANDROID) -> Material | None:
     """The newest saved walk of `journey` of the kind `walk`, or None when there is none.
 
     The light walk is the ordinary run that walked the journey, or a newer light walk made
@@ -174,12 +175,13 @@ def material(space: AppSpace, walk: str, journey: dict[str, Any],
     capture of that way of seeing exists at all.
 
     `lean`: only to learn which walk would be picked (`.run`): what the walk's probes found
-    and the theme its pictures show are left out, which is most of the time it takes."""
-    found = _from_scratch(space.walk(walk), walk, journey, lean)
+    and the theme its pictures show are left out, which is most of the time it takes.
+    `platform`: the one the walk was made on (how a screen's frame is told)."""
+    found = _from_scratch(space.walk(walk), walk, journey, lean, platform)
     if walk != LIGHT:
-        captured = _from_capture(space, walk, journey, lean)
+        captured = _from_capture(space, walk, journey, lean, platform)
         return captured if captured is not None else found
-    ordinary = _from_run(space, walk, journey, lean)
+    ordinary = _from_run(space, walk, journey, lean, platform)
     if ordinary is None:
         return found
     # a newer light walk made for the modules replaces the ordinary run's only when it is a
@@ -197,7 +199,7 @@ NO_PICTURES = ("motion",)
 
 
 def _from_capture(space: AppSpace, walk: str, journey: dict[str, Any],
-                  lean: bool = False) -> Material | None:
+                  lean: bool = False, platform: PlatformProfile = ANDROID) -> Material | None:
     """The journey seen another way, from pictures kept of each of its screens: the same
     steps, each with the screen as that way showed it. They are kept by the second pass
     along the saved route (`walks/capture/`), or by a light walk that was asked to capture
@@ -208,16 +210,17 @@ def _from_capture(space: AppSpace, walk: str, journey: dict[str, Any],
         ended = _read(run.walk_ended).get("journeys", {}).get(journey["id"])
         if steps and ended is not None and _captured(run, walk):
             passes.append(lambda run=run, ended=ended, steps=steps: _material(
-                run, walk, journey, ended, steps, variant=walk, lean=lean))
+                run, walk, journey, ended, steps, variant=walk, lean=lean, platform=platform))
     found = _newest_whole(passes)
-    light = material(space, LIGHT, journey, lean)
+    light = material(space, LIGHT, journey, lean, platform)
     if light is not None and light.folder is not None and (found is None or light.run > found.run):
         run = RunSpace(light.folder)
         steps = [s for s in _steps(run, lean) if s.get("journey_id") == journey["id"]]
         if steps and _captured(run, walk):
             ended = {"status": light.walked.ended, "outcome": light.walked.outcome,
                      "stopped_by": light.walked.stopped_by}
-            found = _material(run, walk, journey, ended, steps, variant=walk, lean=lean)
+            found = _material(run, walk, journey, ended, steps, variant=walk, lean=lean,
+                              platform=platform)
     return found
 
 
@@ -225,7 +228,8 @@ def _captured(run: RunSpace, walk: str) -> bool:
     return walk in ((_read(run.meta).get("extra") or {}).get(CAPTURED) or ())
 
 
-def _shown(run: RunSpace, variant: str, lean: bool = False) -> dict[str, dict[str, str]]:
+def _shown(run: RunSpace, variant: str, lean: bool = False, platform: PlatformProfile = ANDROID
+           ) -> dict[str, dict[str, str]]:
     """The files of each screen (by its frame) as `variant` showed it. A screen is
     captured the first time a journey reaches it, which may be in another journey's steps."""
     found: dict[str, dict[str, str]] = {}
@@ -236,14 +240,14 @@ def _shown(run: RunSpace, variant: str, lean: bool = False) -> dict[str, dict[st
         frame = files.get("frame") or ""
         if not frame:                            # saved before pictures named their frame
             tree = _tree(run, s.get("tree", ""), lean)
-            frame = frame_of(tree.elements) if tree is not None else ""
+            frame = platform.frame_of(tree.elements) if tree is not None else ""
         if frame:
             found.setdefault(frame, files)
     return found
 
 
 def _from_run(space: AppSpace, walk: str, journey: dict[str, Any],
-              lean: bool = False) -> Material | None:
+              lean: bool = False, platform: PlatformProfile = ANDROID) -> Material | None:
     """From the ordinary run that walked this journey (the list says which)."""
     if journey.get("run_id"):                    # the list says which run walked it:
         named = space.run(journey["run_id"])     # if that run is gone, no other run's steps
@@ -253,12 +257,12 @@ def _from_run(space: AppSpace, walk: str, journey: dict[str, Any],
     for run in runs:
         steps = [s for s in _steps(run, lean) if s.get("journey_id") == journey["id"]]
         if steps:
-            return _material(run, walk, journey, journey, steps, lean=lean)
+            return _material(run, walk, journey, journey, steps, lean=lean, platform=platform)
     return None
 
 
 def _from_scratch(scratch: AppSpace, walk: str, journey: dict[str, Any],
-                  lean: bool = False) -> Material | None:
+                  lean: bool = False, platform: PlatformProfile = ANDROID) -> Material | None:
     """From the newest walk under `walks/<walk>/` that walked this journey. How it ended is
     kept with the run (`walk.json`); the scratch list only knows the latest walk."""
     listed = {j["id"]: j for j in (read_book(scratch) or {}).get("journeys", [])}
@@ -268,7 +272,7 @@ def _from_scratch(scratch: AppSpace, walk: str, journey: dict[str, Any],
         steps = [s for s in _steps(run, lean) if s.get("journey_id") == journey["id"]]
         if ended is not None and steps:
             walks.append(lambda run=run, ended=ended, steps=steps: _material(
-                run, walk, journey, ended, steps, lean=lean))
+                run, walk, journey, ended, steps, lean=lean, platform=platform))
     return _newest_whole(walks)
 
 
@@ -327,14 +331,15 @@ def _read(path: Path) -> dict[str, Any]:
 
 
 def _material(run: RunSpace, walk: str, journey: dict[str, Any], ended: dict[str, Any],
-              steps: list[dict[str, Any]], variant: str = "", lean: bool = False) -> Material:
+              steps: list[dict[str, Any]], variant: str = "", lean: bool = False,
+              platform: PlatformProfile = ANDROID) -> Material:
     """`variant`: read each step's screen as the walk captured it that way ("dark"), not
     as the walk itself saw it. A way that keeps no pictures of its own (what moved, found
     by a probe) reads the walk's own screens. When no screen of the journey was captured
     that way (the phone could not show it), the material has no screens and is not usable."""
     probed = {} if lean else _probed(run)
     own = bool(variant) and variant not in NO_PICTURES   # it has pictures of its own
-    shown = _shown(run, variant, lean) if own else {}
+    shown = _shown(run, variant, lean, platform) if own else {}
     out = []
     for s in steps:
         screen = _tree(run, s.get("tree", ""), lean)
@@ -342,7 +347,7 @@ def _material(run: RunSpace, walk: str, journey: dict[str, Any], ended: dict[str
         if own:                                  # this kind of screen, as the variant shows
             # it. A screen with no picture kept this way has nothing to judge here: the
             # light screen is never put in its place.
-            files = shown.get(frame_of(screen.elements)) if screen is not None else None
+            files = shown.get(platform.frame_of(screen.elements)) if screen is not None else None
             probes = probed.get(kind_of(screen.elements), {}) \
                 if screen is not None and probed else {}
             light = screen
@@ -353,7 +358,7 @@ def _material(run: RunSpace, walk: str, journey: dict[str, Any], ended: dict[str
                 picture=shot.read_bytes if shot is not None and shot.exists() else None,
                 kind=s.get("kind", ""), action=str(s.get("action", "")),
                 done=bool(s.get("done")), replayed=bool(s.get("replayed")), probed=probes,
-                missing="" if lean else _missing(light, screen, s, variant),
+                missing="" if lean else _missing(light, screen, s, variant, platform),
                 grew=text_grew(light, screen)
                 if variant == LARGE_TEXT and light is not None and screen is not None
                 and not lean else None))
@@ -398,7 +403,7 @@ def _theme_shown(steps: list[Step]) -> str:
 
 
 def _missing(light: Observation | None, shown: Observation | None, step: dict[str, Any],
-             variant: str) -> str:
+             variant: str, platform: PlatformProfile) -> str:
     """The name of the control this move used, when the same screen seen another way
     (`shown`) does not have it. "" when it is there, and "" when that cannot be told.
     Only a picture taken at this very move is of the screen the move was made on: a later
@@ -406,7 +411,7 @@ def _missing(light: Observation | None, shown: Observation | None, step: dict[st
     own = (step.get("variants") or {}).get(variant)
     if not own or own.get("same") is False or light is None or shown is None:
         return ""
-    return missing_from(light, int(step.get("target", -1)), shown)
+    return missing_from(light, int(step.get("target", -1)), shown, platform)
 
 
 # Runs made before a step kept what it typed say it only in the step's words:
@@ -493,33 +498,38 @@ def _build(space: AppSpace, journeys: list[dict[str, Any]], picked: Sequence[Pic
            rules: Rules, tools: Tools, walker: Walker | None, rewalk: bool,
            say: Say, watch: Watch) -> dict[str, Any]:
     walks = _walks_needed(picked)
-    watch.plan(_walks_to_make(space, walks, journeys, rewalk) if walker is not None else [],
-               len(journeys))
+    platform = tools.platform
+
+    def found_for(walk: str, journey: dict[str, Any]) -> Material | None:
+        return material(space, walk, journey, platform=platform)
+
+    watch.plan(_walks_to_make(space, walks, journeys, rewalk, platform)
+               if walker is not None else [], len(journeys))
     have: dict[tuple[str, str], Material | None] = {}
     why_not: dict[tuple[str, str], str] = {}
     # the run each journey has of each walk before anything is walked: one walk can make
     # several of them at once (the light walk captures dark mode, larger text...)
     earlier = {(walk, j["id"]): found.run for walk in walks for j in journeys
-               if (found := material(space, walk, j)) is not None}
+               if (found := found_for(walk, j)) is not None}
     asked: dict[str, tuple[list[dict[str, Any]], dict[str, str]]] = {}
     for walk in walks:                           # the light walk first: others build on it
-        missing = [j for j in journeys if rewalk or not _current(space, walk, j)]
+        missing = [j for j in journeys if rewalk or not _current(space, walk, j, platform)]
         before = {j["id"]: earlier[walk, j["id"]] for j in missing
                   if (walk, j["id"]) in earlier}
         if rewalk:                               # a walk made earlier in this build counts
             missing = [j for j in missing
-                       if (found := material(space, walk, j)) is None
+                       if (found := found_for(walk, j)) is None
                        or not _usable(found) or found.run == before.get(j["id"])]
         if missing and walker is not None:
             if walk != LIGHT:
                 # a walk that sees a journey another way follows its light walk, so that
                 # one is made first where there is none yet
-                first = [j for j in missing if not _usable(material(space, LIGHT, j))]
+                first = [j for j in missing if not _usable(found_for(LIGHT, j))]
                 if first:
                     say(f"walking {len(first)} journeys: {LIGHT}")
                     walker(LIGHT, [j["id"] for j in first], {})
             plain = {j["id"]: found.walked for j in missing
-                     if _usable(found := material(space, LIGHT, j)) and found is not None}
+                     if _usable(found := found_for(LIGHT, j)) and found is not None}
             say(f"walking {len(missing)} journeys: {walk}")
             for jid, why in walker(walk, [j["id"] for j in missing], plain).items():
                 why_not[walk, jid] = why
@@ -529,7 +539,7 @@ def _build(space: AppSpace, journeys: list[dict[str, Any]], picked: Sequence[Pic
     # also be the newest picture of an earlier one (dark mode).
     for walk in walks:
         for j in journeys:
-            have[walk, j["id"]] = material(space, walk, j)
+            have[walk, j["id"]] = found_for(walk, j)
         missing, before = asked[walk]
         for j in missing:                        # a walk that was asked for must be the one
             found = have[walk, j["id"]]          # that is judged: never an older one in its place
@@ -538,7 +548,7 @@ def _build(space: AppSpace, journeys: list[dict[str, Any]], picked: Sequence[Pic
                 why_not.setdefault((walk, j["id"]), "the walk was made again but did not "
                                                     "reach this journey")
     for j in journeys:                           # the light walk, for whoever compares with it
-        have.setdefault((LIGHT, j["id"]), material(space, LIGHT, j))
+        have.setdefault((LIGHT, j["id"]), found_for(LIGHT, j))
     results = read_results(space)
     results.setdefault("journeys", {})
     for number, j in enumerate(journeys):
@@ -563,16 +573,16 @@ def _build(space: AppSpace, journeys: list[dict[str, Any]], picked: Sequence[Pic
 
 
 def _walks_to_make(space: AppSpace, walks: Sequence[str], journeys: list[dict[str, Any]],
-                   rewalk: bool) -> list[str]:
+                   rewalk: bool, platform: PlatformProfile = ANDROID) -> list[str]:
     """The walks a build is about to make, in the order it makes them: each needed walk
     that some journey lacks, and the light walk before the first one that follows it."""
     made: list[str] = []
     for walk in walks:
-        missing = [j for j in journeys if rewalk or not _current(space, walk, j)]
+        missing = [j for j in journeys if rewalk or not _current(space, walk, j, platform)]
         if not missing:
             continue
         if walk != LIGHT and LIGHT not in made and any(
-                not _usable(material(space, LIGHT, j)) for j in missing):
+                not _usable(material(space, LIGHT, j, platform=platform)) for j in missing):
             made.append(LIGHT)
         made.append(walk)
     return made
@@ -589,16 +599,17 @@ def _usable(found: Material | None) -> bool:
     return found is not None and found.usable
 
 
-def _current(space: AppSpace, walk: str, journey: dict[str, Any]) -> bool:
+def _current(space: AppSpace, walk: str, journey: dict[str, Any],
+             platform: PlatformProfile = ANDROID) -> bool:
     """A usable walk of this kind is saved for the journey, and when it is pictures a
     second pass kept, they are not older than the journey's light walk: pictures taken
     along an older route are taken again (as `mark_judged_on` calls them out of date)."""
-    found = material(space, walk, journey)
+    found = material(space, walk, journey, platform=platform)
     if not _usable(found) or found is None:
         return False
     if walk == LIGHT or not found.walked.captured:
         return True
-    light = material(space, LIGHT, journey, lean=True)
+    light = material(space, LIGHT, journey, lean=True, platform=platform)
     return not _older_than_light(found.run, light.run if light is not None else "")
 
 
@@ -664,7 +675,7 @@ def scorecard(results: dict[str, Any], rules: Rules) -> Scorecard:
 
 # ---- how current each result is --------------------------------------------------------------
 def mark_judged_on(space: AppSpace, results: dict[str, Any],
-                   book: dict[str, Any] | None = None) -> int:
+                   book: dict[str, Any] | None = None, platform: PlatformProfile = ANDROID) -> int:
     """Say on each result which walk it was judged on, and whether that walk is still the
     one to judge; return how many are not. `judged_on` is the kind of walk its run is ("the
     light walk", "the second pass", "the by-ear walk"; "" when it names no saved run).
@@ -683,7 +694,7 @@ def mark_judged_on(space: AppSpace, results: dict[str, Any],
 
     def now(walk: str, journey: dict[str, Any]) -> str:
         if (walk, journey["id"]) not in picked:
-            found = material(space, walk, journey, lean=True)
+            found = material(space, walk, journey, lean=True, platform=platform)
             picked[walk, journey["id"]] = found.run if found is not None else ""
         return picked[walk, journey["id"]]
 

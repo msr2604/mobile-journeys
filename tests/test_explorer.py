@@ -21,9 +21,10 @@ from journey.explore import (
     read_tree,
 )
 from journey.explore.executor import Executor
-from journey.explore.prompts import SYSTEM
+from journey.explore.prompts import system
 from journey.explore.turn import TURN_SCHEMA, Action, ActionType, Turn
 from journey.llm import Request
+from journey.platform import ANDROID
 from journey.safety import Guard
 from journey.screen import Observation
 from journey.stopping import QuietWindow
@@ -31,6 +32,7 @@ from journey.workspace import AppSpace
 
 APP = find_app("wikipedia")
 PACKAGE = "com.example"
+SYSTEM = system(ANDROID)             # what the agent is told, on Android
 BG = el(9, "", cls="android.widget.FrameLayout", clickable=False, bounds=(0, 0, 1080, 2400))
 
 
@@ -810,7 +812,7 @@ def test_a_result_still_not_shown_after_the_extra_moves_is_unverified(tmp_path: 
 
 
 def test_the_agent_is_told_to_show_the_result_before_it_says_completed() -> None:
-    text = " ".join(prompts.SYSTEM.split())
+    text = " ".join(SYSTEM.split())
     assert "get the result onto this screen" in text
     assert "never one step before" in text
 

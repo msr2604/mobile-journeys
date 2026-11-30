@@ -20,17 +20,18 @@ the judging: the reader is judged as if going from the content straight on.
 
 from itertools import pairwise
 
+from journey.platform import ANDROID, PlatformProfile
 from journey.screen import Element
 from journey.screenreader.announce import Announcement
 
 MAX_JUMPS = 5
 
 
-def jumps(stops: list[Announcement], elements: tuple[Element, ...] | list[Element]
-          ) -> list[tuple[Announcement, Announcement]]:
+def jumps(stops: list[Announcement], elements: tuple[Element, ...] | list[Element],
+          platform: PlatformProfile = ANDROID) -> list[tuple[Announcement, Announcement]]:
     """Each pair (from, to) where the screen reader has gone back up the screen."""
     box = {e.index: e.bounds for e in elements}
-    stops = [s for s in stops if not _floating(s, stops, elements)]
+    stops = [s for s in stops if not _floating(s, stops, elements, platform)]
     found = []
     for at, (before, after) in enumerate(pairwise(stops)):
         left, top, right, bottom = box[before.index]
@@ -62,7 +63,8 @@ FLOAT_SIZE = 4               # content at least this many times larger than the 
 
 
 def _floating(stop: Announcement, stops: list[Announcement],
-              elements: tuple[Element, ...] | list[Element]) -> bool:
+              elements: tuple[Element, ...] | list[Element], platform: PlatformProfile
+              ) -> bool:
     """The control is compact (less than half as wide as what is under it) and lies over a
     much larger stretch of content that is read before it (a map, an article) or that
     scrolls (a list), and it is not itself an item of a list. Rows of a list are as wide
@@ -79,4 +81,5 @@ def _floating(stop: Announcement, stops: list[Announcement],
         return (e is not control and x1 <= cx1 and y1 <= cy1 and cx2 <= x2 and cy2 <= y2
                 and e.area >= FLOAT_SIZE * control.area and 2 * (cx2 - cx1) < x2 - x1)
 
-    return any(under(e) and (e.scroller or e.index in read_before) for e in elements)
+    return any(under(e) and (platform.is_scroller(e) or e.index in read_before)
+               for e in elements)
