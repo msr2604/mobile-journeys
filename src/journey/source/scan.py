@@ -16,7 +16,8 @@ from journey.source.lang import parse_classes
 
 SKIP_DIRS = re.compile(
     r"(^|/)(build|\.git|\.gradle|Pods|Carthage|node_modules|DerivedData|test|tests|Tests|"
-    r"androidTest|testShared|UITests|[^/]*Tests|[^/]*UITests|Preview Content|fastlane|"
+    r"androidTest|testShared|UITests|[^/]*Tests|[^/]*UITests|[a-z]+Test|Preview Content|"
+    r"fastlane|"
     r"scripts|docs)(/|$)")
 # where a Java or Kotlin package starts: below it, a folder is part of the app's own
 # package names, so "docs" or "test" there is the app's code, not a folder to skip

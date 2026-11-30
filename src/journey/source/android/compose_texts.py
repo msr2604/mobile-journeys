@@ -109,6 +109,7 @@ def _read(root: Path) -> tuple[dict[str, compose.ComposeFile], dict[str, SourceS
             continue
         f = files[rel] = compose.read_file(text)
         compose.find_destinations(rel, f, dests)
+    compose.find_route_destinations(files, dests)
     return files, dests, others
 
 

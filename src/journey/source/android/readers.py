@@ -44,7 +44,7 @@ class ComposeReader:
         self._start = ""
 
     def screens(self, root: Path, notes: list[str]) -> list[SourceScreen]:
-        dests, self._paths, self._start = compose.compose(root)
+        dests, self._paths, self._start = compose.compose(root, notes)
         return dests
 
     def paths(self, root: Path, mine: list[SourceScreen],
