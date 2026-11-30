@@ -43,6 +43,12 @@ sequenceDiagram
     C->>C: is that the control the walk really used?
 ```
 
+Sizes are in points (dp on Android), from the density the phone reported with the
+screen. A screen saved without it is measured as a typical phone of its platform (412 dp
+across on Android, 390 points on iOS; [platform](../platform/README.md)), and a size
+finding measured that way says "about" and "a guess". A 48 dp Android button is not
+tight; under 48 dp on Android or 44 points on iOS is.
+
 The model never sees the screen. Code compares its pick with what the walk did, so a
 control with no name, or a name that points the wrong way, shows up as a step that cannot
 be found.

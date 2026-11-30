@@ -20,7 +20,12 @@ class Device(Protocol):
     serial: str
 
     def observe(self, screenshot: bool = True) -> Observation:
-        """One look. Without the screenshot it is a quick glance: elements and foreground."""
+        """One look. Without the screenshot it is a quick glance: elements and foreground.
+        It carries `units_per_pixel()` too, so sizes can be told in dp or points."""
+        ...
+    def units_per_pixel(self) -> float | None:
+        """How many device-independent units one pixel is (dp on Android, points on iOS),
+        as the device reports its screen; None when it cannot say."""
         ...
     def tap(self, x: int, y: int) -> None: ...
     def long_press(self, x: int, y: int) -> None: ...

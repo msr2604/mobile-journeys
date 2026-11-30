@@ -9,12 +9,16 @@ from fakes import PNG, FakeLLM, el
 from journey.device.android import uitree
 from journey.llm import Request
 from journey.platform import IOS
-from journey.screen import Element, Observation
+from journey.screen import Element, Observation, screen_from_dict, screen_to_dict
 from journey.screenreader import StepView, announce, audit, find, stop_for, walk
 
 
-def screen(*elements: Element) -> Observation:
-    return Observation(png=PNG, elements=elements, foreground="com.example", size=(1080, 2400))
+def screen(*elements: Element, units: float | None = None) -> Observation:
+    return Observation(png=PNG, elements=elements, foreground="com.example", size=(1080, 2400),
+                       units_per_pixel=units)
+
+
+XXHDPI = 160 / 480           # a phone at 480 dpi, as it reports itself: 3 pixels a point
 
 
 HOME = screen(
@@ -61,18 +65,17 @@ def test_controls_with_the_same_name_cannot_be_told_apart() -> None:
 
 
 def test_a_small_target_is_measured_in_points() -> None:
-    # on a 1080-pixel-wide phone a point is about 2.7 pixels: 54 pixels is about 20 points,
-    # 80 pixels about 30
-    report = audit(screen(el(0, "Close", bounds=(0, 0, 54, 54)),
-                          el(1, "Help", bounds=(56, 0, 136, 80)),      # right beside it
-                          el(2, "Open", bounds=(0, 200, 400, 400))))
+    # at 480 dpi a point is 3 pixels: 60 pixels are 20 points, 90 pixels 30
+    report = audit(screen(el(0, "Close", bounds=(0, 0, 60, 60)),
+                          el(1, "Help", bounds=(62, 0, 152, 90)),      # right beside it
+                          el(2, "Open", bounds=(0, 200, 400, 400)), units=XXHDPI))
     small = [f for f in report.findings if f.kind == "small_target"]
     tight = [f for f in report.findings if f.kind == "tight_target"]
     # the rule (WCAG 2.5.8) asks for 24 by 24; under 48 is only less than Android advises
     assert [f.index for f in small] == [0]
-    assert "20 by 20 points; the rule asks for at least 24 by 24" in small[0].detail
+    assert "is 20 by 20 points; the rule asks for at least 24 by 24" in small[0].detail
     assert [f.index for f in tight] == [1]
-    assert "30 by 30 points; the platform advises at least 48 by 48" in tight[0].detail
+    assert "is 30 by 30 points; the platform advises at least 48 by 48" in tight[0].detail
 
 
 def test_a_small_target_with_room_around_it_does_not_break_the_rule() -> None:
@@ -348,3 +351,45 @@ def test_the_comfortable_target_is_the_platforms_own() -> None:
     on_android = [f.index for f in audit(shot).findings if f.kind == "tight_target"]
     on_ios = [f.index for f in audit(shot, platform=IOS).findings if f.kind == "tight_target"]
     assert (on_android, on_ios) == ([0], [])
+
+
+PIXEL = 160 / 420            # 1080 pixels at 420 dpi: the emulator journey walks on
+
+
+def test_a_48_dp_button_is_comfortable_on_android_and_a_40_dp_one_is_tight() -> None:
+    """Measured with the density the phone reported, Android's own 48 dp button is not
+    tight; a 40 dp one is."""
+    shot = screen(el(0, "Play", bounds=(100, 100, 226, 226)),          # 126 px: 48 dp
+                  el(1, "Stop", bounds=(400, 100, 505, 205)),          # 105 px: 40 dp
+                  el(2, "Open", bounds=(0, 600, 1080, 900)), units=PIXEL)
+    tight = [f for f in audit(shot).findings if f.kind == "tight_target"]
+    assert [f.index for f in tight] == [1]
+    assert tight[0].detail.startswith('"Stop" is 40 by 40 points; the platform advises')
+    assert screen_from_dict(screen_to_dict(shot)).units_per_pixel == PIXEL   # kept when saved
+
+
+def test_the_ios_rule_is_44_points_measured_with_the_density() -> None:
+    shot = screen(el(0, "Play", bounds=(100, 100, 232, 232)),          # 44 points
+                  el(1, "Stop", bounds=(400, 100, 526, 226)),          # 42 points
+                  el(2, "Open", bounds=(0, 600, 1080, 900)), units=1 / 3)
+    tight = [f.index for f in audit(shot, platform=IOS).findings if f.kind == "tight_target"]
+    assert tight == [1]
+
+
+def test_a_screen_saved_without_its_density_is_measured_by_a_guess_that_says_so() -> None:
+    """An older walk saved no density: its shorter side is taken to be a typical phone of
+    its platform (412 dp on Android, 390 points on iOS), and the finding says it guessed."""
+    saved = screen_to_dict(screen(el(0, "Play", bounds=(100, 100, 226, 226)),     # 48 dp
+                                  el(1, "Stop", bounds=(400, 100, 505, 205)),     # 40 dp
+                                  el(2, "Open", bounds=(0, 600, 1080, 900))))
+    del saved["units_per_pixel"]
+    old = screen_from_dict(saved)
+    assert old.units_per_pixel is None
+    tight = [f for f in audit(old).findings if f.kind == "tight_target"]
+    assert [f.index for f in tight] == [1]
+    assert "is about 40 by 40 points (a guess: the screen's density was not saved)" \
+        in tight[0].detail
+    # on iOS the same pixels are fewer points: 390 across instead of 412
+    on_ios = [f for f in audit(old, platform=IOS).findings if f.kind == "tight_target"]
+    assert [f.index for f in on_ios] == [1]  # 126 px is 45.5 points: over iOS's 44
+    assert "is about 38 by 38 points (a guess" in on_ios[0].detail

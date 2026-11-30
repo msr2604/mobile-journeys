@@ -94,17 +94,21 @@ class Observation:
     keyboard: bool = False
     keyboard_top: int = 0                        # where the keyboard begins, in pixels from
     #                                              the top; 0 when hidden or not known
+    units_per_pixel: float | None = None         # how many device-independent units (dp on
+    #                                              Android, points on iOS) one pixel is, as
+    #                                              the device reports it; None when not known
 
 
 def screen_to_dict(obs: Observation) -> dict[str, object]:
     """A look at the phone as plain data (without the picture), for saving."""
     return {"foreground": obs.foreground, "size": list(obs.size), "keyboard": obs.keyboard,
-            "keyboard_top": obs.keyboard_top,
+            "keyboard_top": obs.keyboard_top, "units_per_pixel": obs.units_per_pixel,
             "elements": [asdict(e) for e in obs.elements]}
 
 
 def screen_from_dict(raw: dict[str, Any], png: bytes = b"") -> Observation:
-    """The look saved by `screen_to_dict`, with its picture when one is given."""
+    """The look saved by `screen_to_dict`, with its picture when one is given. A look
+    saved before the density was kept loads with `units_per_pixel` None."""
     known = {f.name for f in fields(Element)}
     elements = []
     for item in raw.get("elements", []):
@@ -115,7 +119,14 @@ def screen_from_dict(raw: dict[str, Any], png: bytes = b"") -> Observation:
     return Observation(png=png, elements=tuple(elements),
                        foreground=str(raw.get("foreground", "")), size=(int(width), int(height)),
                        keyboard=bool(raw.get("keyboard", False)),
-                       keyboard_top=int(raw.get("keyboard_top", 0) or 0))
+                       keyboard_top=int(raw.get("keyboard_top", 0) or 0),
+                       units_per_pixel=_positive(raw.get("units_per_pixel")))
+
+
+def _positive(value: object) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, int | float) or value <= 0:
+        return None
+    return float(value)
 
 
 GREW = 1.1                   # a text box this much taller than before has grown

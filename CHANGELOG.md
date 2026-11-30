@@ -283,6 +283,13 @@ First public version, created by Mayuresh Raut.
   handed, picked once from the app's platform. Nothing changes on Android.
 - A control smaller than its platform advises is noted as tight against that platform's
   own number: 48 dp on Android, 44 points on iOS.
+- Sizes are measured with the density the phone reports. The Android adapter reads it once
+  a walk (`wm density`; an override wins) and every screen carries it and is saved with
+  it (`units_per_pixel`, which a screen saved before loads without). A screen saved
+  without it is measured as a typical phone of its platform, 412 dp across on Android and
+  390 points on iOS, no longer 400 for both, and a size finding measured that way says it
+  is a guess. A standard 48 dp Android button is no longer noted as tight: at 400 it
+  measured 46.7.
 - A dashboard that outlives its code says so. `journey serve` notes a fingerprint of
   journey's own files when it starts and, when they change on disk, every answer says the
   code is newer: the page asks for a restart and the terminal says it once. A failed check

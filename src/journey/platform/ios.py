@@ -43,5 +43,6 @@ IOS = PlatformProfile(
     drawer_id_words=(),
     underlined_fields=False,
     touch_target=44,                             # Apple's own minimum, in points
+    typical_width=390,                           # points: a 6.1-inch iPhone
     toolkits=(UIKIT, SWIFTUI),
 )

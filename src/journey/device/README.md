@@ -25,7 +25,9 @@ phone.close()
 ## What a walk can ask of it
 
 - **Read:** `observe()`, `foreground()`, and `showing(package)`: which of the app's code
-  screens are in front, as plain names. The adapter reads its own output; the explorer
+  screens are in front, as plain names. `units_per_pixel()` is the screen's density: how
+  many dp (points on iOS) one pixel is, or None when the phone cannot say; every look
+  carries it (`Observation.units_per_pixel`) and a walk saves it with the screen. The adapter reads its own output; the explorer
   never parses a platform's text.
 - **Touch:** tap, long press, swipe, type, empty a field, back, Enter. Only the explorer's
   executor calls these, after the guard.

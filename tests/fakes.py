@@ -108,6 +108,9 @@ class FakePhone:
                            keyboard=self.keyboard,
                            keyboard_top=KEYBOARD_TOP if self.keyboard else 0)
 
+    def units_per_pixel(self) -> float | None:
+        return None                          # as a phone that cannot say its density
+
     def tap(self, x: int, y: int) -> None:
         self.inputs.append(f"tap {x},{y}")
         screen = self.screens[self.current]

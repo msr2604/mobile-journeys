@@ -142,12 +142,14 @@ class ColourReview:
 
 def review(llm: LLM, png: bytes,
            elements: tuple[Element, ...] | list[Element] = (),
-           platform: PlatformProfile = ANDROID) -> ColourReview:
+           platform: PlatformProfile = ANDROID,
+           units_per_pixel: float | None = None) -> ColourReview:
     """Review one screenshot. `elements`: the screen's elements, when known; with them the
     contrast of each text is measured, without them only the model's view is given.
-    `platform`: the one the screen is from (its names for sheets, dialogs, drawers)."""
+    `platform`: the one the screen is from (its names for sheets, dialogs, drawers).
+    `units_per_pixel`: the screen's density as the device reported it, when known."""
     notes = []
-    measured = measure(png, elements, platform=platform) if elements else []
+    measured = measure(png, elements, units_per_pixel, platform) if elements else []
     parts = measure_parts(png, elements, platform) if elements else []
     if not elements:
         notes.append("no screen elements were given, so contrast was not measured: give "

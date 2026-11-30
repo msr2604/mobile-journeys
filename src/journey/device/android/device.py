@@ -46,6 +46,15 @@ def escape_input(text: str) -> str:
     return re.sub(r"([\\()<>|;&*~\"'$`!?#\[\]{}])", r"\\\1", text).replace(" ", "%s")
 
 
+def parse_density(out: str) -> float | None:
+    """dp per pixel from `wm density`'s output ("Physical density: 420", and "Override
+    density: 440" when one is set, which wins). None when no density is in it."""
+    found = {kind.lower(): int(dpi) for kind, dpi in
+             re.findall(r"(Physical|Override) density:\s*(\d+)", out)}
+    dpi = found.get("override") or found.get("physical")
+    return 160 / dpi if dpi else None
+
+
 # Where a walk says "this emulator is mine": one file per emulator, locked while a walk
 # drives it. In the user's home, not in a workspace, because two workspaces (or two apps in
 # one) share the same emulators.
@@ -69,6 +78,8 @@ class AndroidDevice:
         self.reader = reader or best_reader(self._adb, sleep)
         self._last_input: float | None = None
         self._size: tuple[int, int] | None = None
+        self._units: float | None = None         # dp per pixel, once read
+        self._units_read = False
         self._claim: IO[str] | None = None
 
     def claim(self) -> None:
@@ -110,7 +121,8 @@ class AndroidDevice:
         elements = uitree.in_front(uitree.parse(xml), foreground) if xml else []
         shown, top = self._keyboard()
         return Observation(png=png, elements=tuple(elements), foreground=foreground,
-                           size=self.screen_size(), keyboard=shown, keyboard_top=top)
+                           size=self.screen_size(), keyboard=shown, keyboard_top=top,
+                           units_per_pixel=self.units_per_pixel())
 
     def close(self) -> None:
         self.reader.close()
@@ -142,6 +154,17 @@ class AndroidDevice:
                 raise DeviceError("could not read the screen size")
             self._size = (int(m.group(1)), int(m.group(2)))
         return self._size
+
+    def units_per_pixel(self) -> float | None:
+        """dp per pixel: 160 / the screen's density in dpi (`wm density`; an override, when
+        one is set, is what apps lay out with). Read once; None when the phone does not say."""
+        if not self._units_read:
+            try:
+                self._units = parse_density(self._adb.text("shell", "wm", "density", timeout=10))
+            except DeviceError:
+                self._units = None
+            self._units_read = True
+        return self._units
 
     def keyboard_shown(self) -> bool:
         return self._keyboard()[0]

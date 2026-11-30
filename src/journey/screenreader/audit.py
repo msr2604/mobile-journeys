@@ -22,9 +22,11 @@ platforms' own guidance of 48 dp on Android and 44 pt on iOS):
 - order jump: the screen reader goes back up the screen (journey.screenreader.order), so
   the screen is heard out of order. This hinders.
 
-Sizes are in points (dp on Android, pt on iOS). When the screen's density is not given it
-is estimated from the screen's shorter side (a phone is about 400 points across, whichever
-way it is held), which is right to within a few points on phones and too large on tablets.
+Sizes are in points (dp on Android, pt on iOS), from the density the device reported with
+the screen (`Observation.units_per_pixel`). A screen saved without it (an older walk) is
+measured by a guess, and the finding says so: its shorter side is taken to be a typical
+phone's width on its platform (journey.platform: 411 dp on Android, 390 points on iOS),
+which is right to within a few points on phones and too large on tablets.
 """
 
 import re
@@ -40,7 +42,6 @@ from journey.screenreader.order import jumps
 MIN_TARGET = 24              # points: what WCAG 2.2's 2.5.8 Target Size (Minimum) asks
 SLIVER = 12                  # points: thinner than this and at an edge, it is cut off
 EDGE_SLACK = 2               # pixels: this close to an edge is on it
-PHONE_WIDTH = 400            # points: a typical phone, used when the density is unknown
 # A placeholder a developer left, or a resource name that leaked through. Real words that
 # happen to be short ("None", "View", "Item") are names like any other.
 VAGUE = re.compile(r"(?i)^(button|btn|image|img|imageview|imagebutton|unlabeled|untitled|"
@@ -73,10 +74,14 @@ class ScreenAudit:
 
 def audit(screen: Observation, points_per_pixel: float | None = None,
           platform: PlatformProfile = ANDROID) -> ScreenAudit:
-    """Every stop of the screen reader on `screen`, and what is wrong with them."""
+    """Every stop of the screen reader on `screen`, and what is wrong with them.
+    `points_per_pixel`: the density to measure with, over the one the screen carries."""
     stops = announce(screen.elements, platform)
     good = platform.touch_target                 # points: under this a control is tight
-    scale = points_per_pixel or (PHONE_WIDTH / min(screen.size) if min(screen.size) else 1.0)
+    scale, guessed = platform.units_per_pixel(screen.size,
+                                              points_per_pixel or screen.units_per_pixel)
+    # a screen saved without its density is measured as a typical phone: say so
+    guess = " (a guess: the screen's density was not saved)" if guessed else ""
     by_index = {e.index: e for e in screen.elements}
     numbers = sum(1 for s in stops if s.actionable and NUMBER.match(s.label))
     findings = []
@@ -105,8 +110,9 @@ def audit(screen: Observation, points_per_pixel: float | None = None,
             kind, need = ("small_target", MIN_TARGET) if breaks else (
                 "tight_target", good)
             findings.append(Finding(kind, HINDERS, stop.index,
-                                    f"\"{stop.label or UNNAMED}\" is about {width:.0f} by "
-                                    f"{height:.0f} points; "
+                                    f"\"{stop.label or UNNAMED}\" is "
+                                    + ("about " if guessed else "")
+                                    + f"{width:.0f} by {height:.0f} points{guess}; "
                                     + (f"the rule asks for at least {need} by {need}"
                                        if kind == "small_target" else
                                        f"the platform advises at least {need} by {need}")))

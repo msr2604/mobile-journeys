@@ -118,6 +118,31 @@ def device(adb: FakeAdb) -> AndroidDevice:
                          reader=DumpReader(adb, lambda s: None))
 
 
+class DenseAdb(FakeAdb):
+    """A phone whose `wm density` says `out`."""
+
+    def __init__(self, out: bytes) -> None:
+        super().__init__()
+        self.out = out
+
+    def run(self, *args: str, timeout: float = 30) -> bytes:
+        if " ".join(args) == "shell wm density":
+            self.calls.append(args)
+            return self.out
+        return super().run(*args, timeout=timeout)
+
+
+def test_the_screen_density_is_read_once_and_an_override_wins() -> None:
+    adb = DenseAdb(b"Physical density: 420\n")
+    phone = device(adb)
+    assert phone.units_per_pixel() == 160 / 420            # dp per pixel
+    assert phone.observe().units_per_pixel == 160 / 420     # every look carries it
+    assert adb.calls.count(("shell", "wm", "density")) == 1
+    overridden = device(DenseAdb(b"Physical density: 420\nOverride density: 480\n"))
+    assert overridden.units_per_pixel() == 160 / 480        # what apps lay out with
+    assert device(DenseAdb(b"")).observe().units_per_pixel is None    # cannot say: unknown
+
+
 def test_only_an_emulator_is_picked_unless_a_phone_is_allowed() -> None:
     adb = FakeAdb()
     assert pick_serial(adb) == "emulator-5554"

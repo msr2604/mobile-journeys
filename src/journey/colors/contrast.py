@@ -74,7 +74,6 @@ LARGE_TEXT_POINTS = 18       # a font this size is large text (WCAG: 18 pt, or 1
 CAP_SHARE, SMALL_SHARE, BELOW_SHARE = 0.72, 0.53, 0.21
 RISES, HANGS = set("bdfhijklt"), set("gjpqy")
 LARGE_TEXT_CHARS = 40        # ...in a box of one line: longer text wraps and cannot be sized
-PHONE_WIDTH = 400            # points: a typical phone, used when the density is unknown
 HIDDEN = 1.5                 # below this ratio nothing readable is drawn in the box
 BUSY_COLOURS = 60            # more distinct colours than this: a picture, not a flat ground
 MAX_BOXES = 150
@@ -116,8 +115,8 @@ def measure(png: bytes, elements: tuple[Element, ...] | list[Element],
     except Exception:
         return []
     width, height = image.size
-    # a phone is about 400 points across its shorter side, whichever way it is held
-    scale = points_per_pixel or PHONE_WIDTH / min(width, height)
+    # without the density the device reported, a typical phone of the platform is assumed
+    scale = platform.units_per_pixel((width, height), points_per_pixel)[0]
     found = []
     listed = list(elements)
     place = {id(e): n for n, e in enumerate(listed)}

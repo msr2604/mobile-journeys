@@ -48,5 +48,8 @@ ANDROID = PlatformProfile(
     drawer_id_words=("drawer", "nav_view", "navigation_view"),
     underlined_fields=True,                      # a classic Android field draws one, inset
     touch_target=48,                             # Android's own guidance: 48 dp
+    # dp across a Pixel-class phone: 1080 px at 420 dpi is 411.4 dp, called 412. Not 411:
+    # a 48 dp control there is 126 px, which 411 would measure as 47.95, under 48.
+    typical_width=412,
     toolkits=(VIEWS, COMPOSE),
 )

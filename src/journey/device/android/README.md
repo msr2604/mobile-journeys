@@ -28,7 +28,7 @@ phone.close()
 | File | Takes in | Gives back |
 |---|---|---|
 | `adb.py` | adb's location, a serial | `Adb`: one command run for one device; the one emulator to drive |
-| `device.py` | an `Adb` | `AndroidDevice`: looking, input, the app, snapshots, the claim on the emulator |
+| `device.py` | an `Adb` | `AndroidDevice`: looking, input, the app, snapshots, the claim on the emulator; the density, read once from `wm density` (an override wins): dp per pixel is 160 / dpi |
 | `reader.py` | an `Adb` | the screen's UiAutomator XML: `uiautomator dump`, or the faster helper |
 | `uitree.py` | UiAutomator XML | a flat list of `Element`s, named as TalkBack would read them |
 | `showing.py` | `dumpsys activity top` | the resumed activity and the fragments really visible |

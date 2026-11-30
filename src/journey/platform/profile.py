@@ -70,6 +70,8 @@ class PlatformProfile:
     # ---- sizes -----------------------------------------------------------------------
     touch_target: int                            # points: a control smaller than this
     #                                              is noted as tight
+    typical_width: int                           # points across a typical phone's shorter
+    #                                              side: the guess when the density is unknown
 
     toolkits: tuple[Toolkit, ...] = ()           # the toolkits its apps are built with
 
@@ -101,6 +103,17 @@ class PlatformProfile:
         """A scrolling container (a list, a pager, a scroll view), even one whose content
         fits and that cannot scroll right now."""
         return e.scrollable or e.kind.endswith(self.scrollers)
+
+    def units_per_pixel(self, size: tuple[int, int],
+                        known: float | None = None) -> tuple[float, bool]:
+        """How many points (dp on Android) one pixel is on a screen `size` pixels across,
+        and whether that is a guess. `known` is what the device reported; without it the
+        screen's shorter side is taken to be a typical phone's width, whichever way it is
+        held (right to within a few points on phones, too large on tablets)."""
+        if known:
+            return known, False
+        short = min(size)
+        return (self.typical_width / short if short > 0 else 1.0), True
 
     def wraps_same_size(self) -> bool:
         """One of its toolkits wraps an item in an outer box of the same size."""

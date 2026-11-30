@@ -71,7 +71,8 @@ def _judge(tools: Tools, walked: Walked) -> Result:
         if memo not in tools.memo and step.picture is not None:
             try:
                 found = review(tools.model(), step.picture(),
-                               step.screen.elements if step.screen else (), tools.platform)
+                               step.screen.elements if step.screen else (), tools.platform,
+                               step.screen.units_per_pixel if step.screen else None)
             except LLMError as err:
                 if type(err) is not LLMError:
                     raise                        # a plan limit stops the whole command
@@ -106,7 +107,7 @@ def _judge_shot(tools: Tools, shot: Shot) -> Result:
     if not can_measure():
         return not_checked(NEEDS_PILLOW)
     found = review(tools.model(), shot.png, shot.screen.elements if shot.screen else (),
-                   tools.platform)
+                   tools.platform, shot.screen.units_per_pixel if shot.screen else None)
     findings = findings_of(found, shot.name)
     return Result(verdict_of(findings), found.summary, tuple(findings),
                   {"texts_measured": len(found.measured),
