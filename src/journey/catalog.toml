@@ -56,6 +56,17 @@ android_repo = "OneBusAway/onebusaway-android"
 ios_repo = "OneBusAway/onebusaway-ios"
 
 [[app]]
+id = "mbta-go"
+name = "MBTA Go"
+kind = "transit"
+framework = "native"
+account = "none"
+android_package = "com.mbta.tid.mbta_app"
+ios_bundle = "com.mbta.tid.mbtaapp"
+android_repo = "mbta/mobile_app"
+ios_repo = "mbta/mobile_app"
+
+[[app]]
 id = "joplin"
 name = "Joplin"
 kind = "notes"

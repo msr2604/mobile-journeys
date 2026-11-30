@@ -17,11 +17,11 @@ from journey.research.sources import SourceChecker
 from journey.workspace import Workspace
 
 
-def test_the_catalog_has_the_five_starting_apps() -> None:
+def test_the_catalog_has_the_six_starting_apps() -> None:
     apps = all_apps()
-    assert len(apps) == 5
+    assert len(apps) == 6
     assert apps[0].id == "wikipedia"
-    assert len({a.id for a in apps}) == 5
+    assert len({a.id for a in apps}) == 6
     assert all(a.android_package and a.ios_bundle and a.android_repo for a in apps)
 
 
