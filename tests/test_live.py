@@ -87,8 +87,8 @@ def test_an_app_with_no_data_yet_is_still_a_valid_state(tmp_path: Path) -> None:
 def test_the_app_list_says_which_apps_have_data(ws: Workspace) -> None:
     listed = {a["id"]: a["platforms"] for a in list_apps(ws)}
     assert listed["wikipedia"] == ["android"]
-    assert listed["lichess"] == []
-    assert len(listed) == 10
+    assert listed["joplin"] == []
+    assert len(listed) == 5
 
 
 def test_the_terminal_view_shows_the_same_picture(ws: Workspace) -> None:
@@ -153,7 +153,7 @@ def test_the_dashboard_serves_the_page_the_state_and_screenshots(server: str) ->
     status, body, _ = get(server + "/api/state?app=wikipedia&platform=android")
     assert status == 200
     assert json.loads(body)["book"]["app"] == "wikipedia"
-    assert len(json.loads(get(server + "/api/apps")[1])) == 10
+    assert len(json.loads(get(server + "/api/apps")[1])) == 5
     status, shot, kind = get(server + "/files/wikipedia/android/runs/run-1/shots/0001.png")
     assert (status, shot, kind) == (200, PNG, "image/png")
 

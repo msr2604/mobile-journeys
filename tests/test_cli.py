@@ -17,11 +17,11 @@ from journey.research.sources import SourceChecker
 from journey.workspace import Workspace
 
 
-def test_the_catalog_has_the_ten_starting_apps() -> None:
+def test_the_catalog_has_the_five_starting_apps() -> None:
     apps = all_apps()
-    assert len(apps) == 10
+    assert len(apps) == 5
     assert apps[0].id == "wikipedia"
-    assert len({a.id for a in apps}) == 10
+    assert len({a.id for a in apps}) == 5
     assert all(a.android_package and a.ios_bundle and a.android_repo for a in apps)
 
 
@@ -59,7 +59,7 @@ def test_apps_command_lists_the_catalog(capsys: pytest.CaptureFixture[str]) -> N
     assert cli.main(["apps"]) == 0
     out = capsys.readouterr().out
     assert "wikipedia" in out
-    assert "ente-auth" in out
+    assert "open-food-facts" in out
 
 
 def test_errors_are_one_clear_line_not_a_traceback(
