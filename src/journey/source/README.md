@@ -42,7 +42,7 @@ a screen alone draws. The app's `framework` in the catalog picks the readers
 | `uikit` | `ios/uikit.py` | view controllers |
 | `swiftui` | `ios/swiftui.py` | SwiftUI views opened as a screen |
 | `compose-multiplatform` | as `native` | |
-| `flutter` | `flutter/` | not read yet |
+| `flutter` | `flutter/` ([what it reads](flutter/README.md)) | widgets shown as routes: GoRouter, page routes, named routes |
 | `react-native` | `react_native/` | not read yet ([what it would read](react_native/README.md)) |
 
 ## Scope
@@ -54,11 +54,13 @@ screen the phone does not name that draws no words of its own).
 
 ## Screens the phone does not name
 
-Android says which activity is in front, not which Compose destination. So such a screen
-gets the words only it draws: for Compose, the string resources and on-screen literals its
-code uses, through every function it calls, kept only when no other screen and no code
-outside the screens uses them (`android/compose_texts.py`, `words.py`). Coverage sees the
-screen when one of those words is on the phone's screen.
+Android says which activity is in front, not which Compose destination or Flutter route.
+So such a screen gets the words only it draws: for Compose, the string resources and
+on-screen literals its code uses, through every function it calls (`android/compose_texts.py`);
+for Flutter, the literals and translated words (ARB) in all the code it runs
+(`flutter/texts.py`). A word is kept only when no other screen and no code outside the
+screens uses it (`words.py`). Coverage sees the screen when one of those words is on the
+phone's screen.
 
 Compose apps seldom call `navigate()` right inside a destination: they call a screen
 function that navigates, an extension that always goes to one place, a wrapper handed the
@@ -69,7 +71,8 @@ it navigates, and a call to it counts as a path from the destination the call is
 
 `analyzer.py` runs the readers · `reader.py` what a reader gives · `registry.py` which
 readers a framework needs · `android/` views, Compose, string resources · `ios/` UIKit,
-SwiftUI · `flutter/` · `react_native/` · `lang/` class declarations a language ·
+SwiftUI · `flutter/` routes, a screen's code, its words · `react_native/` · `lang/` class
+declarations a language (Kotlin, Java, Swift, Objective-C, Dart) ·
 `code.py` reading one file · `scan.py` reading a repository · `words.py` a screen's own
 words · `scope.py` the scope rules · `checkout.py` getting the source · `model.py` the
 source map

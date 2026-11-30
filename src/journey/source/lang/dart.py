@@ -14,15 +14,18 @@ CLASS_HEAD = re.compile(
     r"^[ \t]*((?:(?:abstract|base|final|sealed|interface|mixin)[ \t]+)*)class[ \t]+(\w+)",
     re.M)
 _SUPER = re.compile(r"\b(extends|with|implements)\b")
-# `Type name(`, `static Future<void> name<T>(`, `void name(`: a declaration's head; what
-# follows its brackets says whether it has a body
-_FUNCTION = re.compile(r"(?:^|[;{}\n])[ \t]*(?:@\w+[ \t]+)*(?:(?:static|external|late|final|"
-                       r"const|override)[ \t]+)*(?:[\w$<>?,. \[\]]+?[ \t]+)?(\w+)[ \t]*"
-                       r"(?:<[^>()\n]*>)?[ \t]*\(")
+# a name and its brackets (`name(`, `name<T>(`): a call or a declaration's head
+_NAME_PAREN = re.compile(r"\b([A-Za-z_$][\w$]*)[ \t]*(?:<[^<>()\n]*(?:<[^<>()\n]*>[^<>()\n]*)*>)?"
+                         r"[ \t]*\(")
+# what may stand before a declared name on its line: annotations, modifiers, a return type
+# (`static Future<List<int>> `)
+_HEAD = re.compile(r"[ \t]*(?:@\w+(?:\([^()\n]*\))?[ \t]+)*(?:(?:static|external|late|final|"
+                   r"const|override)[ \t]+)*(?:[\w$<>?,.\[\] ]*[\w$>?\]][ \t]+)?")
 _GETTER = re.compile(r"\bget[ \t]+(\w+)[ \t]*(?:async[ \t]*)?(=>|\{)")
 _BODY = re.compile(r"\s*(?:async\*?|sync\*)?\s*(=>|\{)")
 NOT_FUNCTIONS = frozenset({"if", "for", "while", "switch", "catch", "return", "assert",
-                           "super", "this", "new", "await", "throw", "else", "do", "try"})
+                           "super", "this", "new", "await", "throw", "else", "do", "try",
+                           "yield", "case", "is", "as", "in", "print"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,6 +35,7 @@ class Span:
     name: str
     start: int
     end: int
+    at: int = -1                 # where the name is written in its declaration
 
 
 def mask_strings(text: str) -> str:
@@ -120,8 +124,10 @@ def class_bodies(text: str) -> list[Span]:
     for m in CLASS_HEAD.finditer(masked):
         brace = masked.find("{", m.end())
         if brace >= 0:
-            found.append(Span(m.group(2), brace, close_of(masked, brace, "{", "}")))
+            found.append(Span(m.group(2), brace, close_of(masked, brace, "{", "}"),
+                              m.start(2)))
     return found
+
 
 
 def functions(text: str) -> list[Span]:
@@ -129,21 +135,26 @@ def functions(text: str) -> list[Span]:
     (a `{ block }` or an `=> expression;`). Calls and control words are not declarations."""
     masked = mask_strings(text)
     found = []
-    for m in _FUNCTION.finditer(masked):
+    for m in _NAME_PAREN.finditer(masked):
         name = m.group(1)
-        if name in NOT_FUNCTIONS:
+        line_start = max(masked.rfind(c, 0, m.start()) for c in "\n;{}") + 1
+        head = masked[line_start:m.start()]
+        if (name in NOT_FUNCTIONS or not _HEAD.fullmatch(head)
+                or NOT_FUNCTIONS & set(head.split())):
             continue
         close = close_of(masked, m.end() - 1, "(", ")")
         body = _BODY.match(masked, close + 1)
         if body is not None:
-            found.append(Span(name, body.start(1), _body_end(masked, body.start(1))))
+            found.append(Span(name, body.start(1), body_end(masked, body.start(1)),
+                              m.start(1)))
     for m in _GETTER.finditer(masked):
-        found.append(Span(m.group(1), m.start(2), _body_end(masked, m.start(2))))
+        found.append(Span(m.group(1), m.start(2), body_end(masked, m.start(2)), m.start(1)))
     return found
 
 
-def _body_end(masked: str, at: int) -> int:
-    """Where the body opening at `at` (`{` or `=>`) ends."""
+def body_end(masked: str, at: int) -> int:
+    """Where the body opening at `at` (`{` or `=>`) of masked text ends: its closing brace,
+    or the end of the expression."""
     if masked[at] == "{":
         return close_of(masked, at, "{", "}")
     depth = 0
