@@ -106,6 +106,14 @@ trusting a new app's source count or coverage:
 - Try a change to how the phone is driven on a short walk you watch before a long one,
   and time one journey before estimating a long run.
 
+## Changing what telemetry records
+
+A new field in an event goes in two places on purpose: its dataclass in
+`telemetry/schema.py` and its kind's allowlist in `telemetry/redact.py` (a test fails when
+they differ), with a line in [docs/TELEMETRY.md](docs/TELEMETRY.md). A field that names an
+app, a journey, a person or a screen's content is never added. Bump the kind's `VERSION`
+when its body changes.
+
 ## Changing the safety rules
 
 The words are in `safety/rules.py`, the logic in `safety/guard.py`, and which packages are

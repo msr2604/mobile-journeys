@@ -1,0 +1,455 @@
+"""What journey records of its own use: only allowed fields, nothing sent unless the person
+set it up, the preview is what would be sent, and a failed send never breaks a command.
+
+No test here reaches the network: the sender is handed a fake, or a server on 127.0.0.1.
+"""
+
+import json
+import random
+import socket
+import threading
+from collections.abc import Iterator
+from dataclasses import fields
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+from typing import Any, ClassVar
+
+import pytest
+
+from journey import __version__, cli, pipeline, telemetry
+from journey.catalog import Platform, find_app
+from journey.config import Settings, load_settings
+from journey.doctor import telemetry_check
+from journey.errors import ConfigError
+from journey.telemetry import Consent, otel, redact, schema
+from journey.workspace import Workspace
+
+AT = "2026-11-30T10:00:00Z"
+
+
+class Posts:
+    """A sender that keeps what it was given instead of sending it."""
+
+    def __init__(self, status: int = 200) -> None:
+        self.calls: list[tuple[str, dict[str, Any], dict[str, str]]] = []
+        self.status = status
+
+    def __call__(self, url: str, body: bytes, headers: dict[str, str], timeout: float) -> int:
+        assert timeout <= otel.TIMEOUT
+        self.calls.append((url, json.loads(body), headers))
+        return self.status
+
+
+def every_key(value: Any) -> Iterator[str]:
+    if isinstance(value, dict):
+        for key, inner in value.items():
+            yield key
+            yield from every_key(inner)
+    elif isinstance(value, list | tuple):
+        for inner in value:
+            yield from every_key(inner)
+
+
+STEP_KEYS = ("seq", "at", "journey_id", "screen", "showing", "thinking", "action", "outcome",
+             "done", "shot", "signature", "thumb", "prev_worked", "prev_note", "tree", "target",
+             "text", "settled", "look_s", "act_s", "tokens_in", "tokens_out", "cost_usd", "kind",
+             "reads", "variants", "screen_kind", "png", "screenshot", "name", "goal", "url")
+
+
+def a_step(rng: random.Random) -> dict[str, Any]:
+    """A step dict with the step log's fields, the allowlists' fields and made-up ones, each
+    holding a value of any type."""
+    allowed = sorted({k for spec in redact.ALLOWED.values() for k in spec}
+                     | {k for row in (redact.SIGNAL_ROW, redact.SOURCE_ROW) for k in row})
+    pool = [*STEP_KEYS, *redact.FORBIDDEN, *allowed, *(f"x{rng.randrange(999)}" for _ in range(5))]
+    values: list[Any] = ["Tap Sign in with jo@example.com", "/Users/jo/app", 7, 0.5, True, None,
+                         ["a", 3], {"thinking": "secret", "screen": "Home"},
+                         [{"id": "x", "count": 1, "total": 2, "examples": ["Jo's list"]}],
+                         {"completed": 3, "shot": 9, "Bad Key!": 1}]
+    return {k: rng.choice(values) for k in rng.sample(pool, rng.randrange(1, len(pool)))}
+
+
+def test_no_forbidden_or_unknown_field_survives_redaction() -> None:
+    rng = random.Random(7)  # noqa: S311 (made-up data, not secrets)
+    for _ in range(400):
+        step = a_step(rng)
+        for kind, spec in redact.ALLOWED.items():
+            body = redact.body(kind, step)
+            assert set(body) <= set(spec), kind
+            assert not set(every_key(body)) & redact.FORBIDDEN, (kind, body)
+            text = json.dumps(body)
+            assert "jo@example.com" not in text
+            assert "/Users/jo" not in text
+            assert "secret" not in text
+    assert redact.body("no such kind", {"command": "apps"}) == {}
+
+
+def test_values_of_the_wrong_type_are_dropped() -> None:
+    body = redact.body("run_summary", {"moves": "12", "cost_usd": True, "app": 3,
+                                       "journeys": {"completed": 2, "Not a key": 1,
+                                                    "thinking": 1, "partial": "x"},
+                                       "signals": [{"id": "guard_refusals", "count": 2,
+                                                    "total": 9, "fact": "The guard..."}]})
+    assert body == {"journeys": {"completed": 2},
+                    "signals": [{"id": "guard_refusals", "count": 2, "total": 9}]}
+
+
+def test_no_list_names_a_forbidden_field_and_every_kind_is_listed_in_full() -> None:
+    """A field added to an event but not to its list would be dropped without a word; a
+    forbidden field on a list would be sent."""
+    for kind, spec in redact.ALLOWED.items():
+        assert not set(every_key(dict(spec))) & redact.FORBIDDEN, kind
+    for kind, made in schema.KINDS.items():
+        assert {f.name for f in fields(made)} == set(redact.ALLOWED[kind]), kind
+
+
+@pytest.mark.parametrize(("text", "gone"), [
+    ("from jo.bloggs+x@mail.example.org", "bloggs"),
+    ("in /Users/jo/projects", "/Users/jo"),
+    ("in /home/jo/x", "/home/jo"),
+    ("Authorization: Bearer abc.def.ghi", "abc.def"),
+    ("key sk-ant-api03-AAAAAAAAAAAAAAAA", "AAAAAAAA"),
+    ("api_key=hunter2", "hunter2"),
+    ("card 4242 4242 4242 4242", "4242"),
+    ("call +1 555-123-4567", "555"),
+    ("x" * 300, "x" * 81),
+])
+def test_text_is_scrubbed(text: str, gone: str) -> None:
+    assert gone not in redact.scrub(text)
+
+
+def test_short_numbers_and_plain_words_stay() -> None:
+    assert redact.scrub("explore-14 at 3.13, 12 moves") == "explore-14 at 3.13, 12 moves"
+
+
+def test_a_built_in_app_is_named_and_any_other_is_hashed() -> None:
+    assert redact.app_label("wikipedia", True, "abc") == "wikipedia"
+    mine = redact.app_label("com.acme.secret", False, "abc")
+    assert mine.startswith("app-")
+    assert "acme" not in mine
+    assert mine == redact.app_label("com.acme.secret", False, "abc")
+    assert mine != redact.app_label("com.acme.secret", False, "another install")
+
+
+def test_flags_are_kept_by_name_only() -> None:
+    argv = ["build", "my-app", "--with=reader,colours:dark", "--journey", "j-1", "-v",
+            "--snapshot", "/Users/jo/snap", "-5"]
+    assert redact.flag_names(argv) == ("--with", "--journey", "-v", "--snapshot")
+
+
+def workspace(tmp_path: Path) -> Workspace:
+    return Workspace(tmp_path / "ws")
+
+
+def a_command() -> telemetry.Command:
+    return telemetry.Command("apps", ("--json",), 0, "<1s", "3.13", "darwin")
+
+
+def a_run() -> telemetry.RunSummary:
+    return telemetry.RunSummary(command="run", app="wikipedia", platform="android",
+                                toolkit="native", ended="done", moves=12, cost_usd=0.5,
+                                seconds=300.0, signals=({"id": "guard_refusals", "count": 1,
+                                                         "total": 12},))
+
+
+def test_the_preview_is_exactly_what_the_sender_sends(tmp_path: Path) -> None:
+    ws, posts = workspace(tmp_path), Posts()
+    agreed = Consent("2", "https://otlp.example.com:4318", "api-key=k")
+    kept = [telemetry.record(ws, agreed, event, __version__, post=posts)
+            for event in (a_command(), a_run())]
+    sent = [(url, body) for url, body, _ in posts.calls]
+    shown = [p for event in kept if event
+             for p in telemetry.preview([event], 2, __version__)]
+    assert sent == [(f"https://otlp.example.com:4318/{path}", body) for path, body in shown]
+    assert [url.rsplit("/", 2)[-2:] for url, _ in sent] == [["v1", "logs"], ["v1", "metrics"]] * 2
+    assert all(headers["api-key"] == "k" for _, _, headers in posts.calls)
+
+
+def test_the_share_preview_prints_the_payload_the_sender_builds(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.setenv("JOURNEY_HOME", str(tmp_path / "ws"))
+    monkeypatch.setenv("JOURNEY_TELEMETRY", "local")
+    assert cli.main(["apps"]) == 0
+    events = telemetry.local.read(Workspace(tmp_path / "ws"))
+    capsys.readouterr()
+    assert cli.main(["share", "--preview", "--level", "1"]) == 0
+    printed = json.loads(capsys.readouterr().out)
+    assert printed == [{"path": p, "body": b}
+                       for p, b in otel.payloads(events, 1, __version__)]
+
+
+@pytest.mark.parametrize(("level", "endpoint"), [
+    ("off", "https://otlp.example.com"), ("local", "https://otlp.example.com"),
+    ("1", ""), ("2", "")])
+def test_nothing_is_sent_without_both_a_level_and_an_endpoint(
+        tmp_path: Path, level: str, endpoint: str) -> None:
+    posts = Posts()
+    for event in (a_command(), a_run()):
+        telemetry.record(workspace(tmp_path), Consent(level, endpoint), event, __version__,
+                         post=posts)
+    assert posts.calls == []
+
+
+def test_level_1_sends_counters_and_never_a_run_summary(tmp_path: Path) -> None:
+    posts = Posts()
+    agreed = Consent("1", "https://otlp.example.com")
+    telemetry.record(workspace(tmp_path), agreed, a_run(), __version__, post=posts)
+    assert posts.calls == []
+    telemetry.record(workspace(tmp_path), agreed, a_command(), __version__, post=posts)
+    assert len(posts.calls) == 2
+    assert "run_summary" not in json.dumps(posts.calls)
+
+
+def test_off_writes_nothing_at_all(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("JOURNEY_HOME", str(tmp_path / "ws"))
+    monkeypatch.setenv("JOURNEY_TELEMETRY", "off")
+    assert cli.main(["apps"]) == 0
+    assert cli.main(["status", "no-such-app"]) == 2
+    assert not (tmp_path / "ws" / "telemetry").exists()
+    assert telemetry.record(workspace(tmp_path), Consent("off"), a_command(), "1") is None
+    assert not (tmp_path / "ws").exists()
+
+
+def test_local_keeps_command_events_with_flag_names_only(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("JOURNEY_HOME", str(tmp_path / "ws"))
+    monkeypatch.setenv("JOURNEY_TELEMETRY", "local")
+    assert cli.main(["build", "com.acme.private", "--with", "reader", "--journey", "j9"]) == 2
+    written = (tmp_path / "ws" / "telemetry" / "events.jsonl").read_text(encoding="utf-8")
+    for secret in ("acme", "reader", "j9", str(tmp_path)):
+        assert secret not in written
+    events = telemetry.local.read(Workspace(tmp_path / "ws"))
+    assert [e["kind"] for e in events] == ["command", "error"]
+    assert events[0]["body"]["flags"] == ["--with", "--journey"]
+    assert events[0]["body"]["exit_code"] == 2
+    assert events[1]["body"]["type"] == "ConfigError"
+    assert all(f.startswith("journey/") for f in events[1]["body"]["frames"])
+    assert all(e["schema"] == telemetry.SCHEMA for e in events)
+
+
+def test_a_crash_is_recorded_by_type_and_journeys_frames_and_still_raised(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("JOURNEY_HOME", str(tmp_path / "ws"))
+    monkeypatch.setenv("JOURNEY_TELEMETRY", "local")
+
+    def broken(args: object) -> int:
+        raise RuntimeError("at /Users/jo/secret")
+
+    monkeypatch.setattr(cli, "_dispatch", broken)
+    with pytest.raises(RuntimeError):
+        cli.main(["apps"])
+    written = (tmp_path / "ws" / "telemetry" / "events.jsonl").read_text(encoding="utf-8")
+    assert "secret" not in written
+    error = telemetry.local.read(Workspace(tmp_path / "ws"))[-1]
+    assert error["body"]["type"] == "RuntimeError"
+    assert error["body"]["frames"][-1] == "journey/cli.py:_guarded"
+
+
+class Collector(BaseHTTPRequestHandler):
+    """A stand-in OpenTelemetry collector on 127.0.0.1."""
+
+    got: ClassVar[list[tuple[str, dict[str, str], dict[str, Any]]]] = []
+    status = 200
+
+    def do_POST(self) -> None:
+        length = int(self.headers["Content-Length"])
+        Collector.got.append((self.path, {k.lower(): v for k, v in self.headers.items()},
+                              json.loads(self.rfile.read(length))))
+        self.send_response(Collector.status)
+        self.end_headers()
+
+    def log_message(self, *args: object) -> None:
+        pass
+
+
+@pytest.fixture
+def collector() -> Iterator[str]:
+    Collector.got, Collector.status = [], 200
+    server = HTTPServer(("127.0.0.1", 0), Collector)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    yield f"http://127.0.0.1:{server.server_address[1]}"
+    server.shutdown()
+    server.server_close()
+
+
+def test_the_sender_posts_valid_otlp_json_to_a_collector(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, collector: str) -> None:
+    monkeypatch.setenv("JOURNEY_HOME", str(tmp_path / "ws"))
+    monkeypatch.setenv("JOURNEY_TELEMETRY", "1")
+    monkeypatch.setenv("JOURNEY_OTEL_ENDPOINT", collector)
+    monkeypatch.setenv("JOURNEY_OTEL_HEADERS", "api-key=abc%3D,x-team=mobile")
+    assert cli.main(["apps"]) == 0
+    paths = [path for path, _, _ in Collector.got]
+    assert paths == ["/v1/logs", "/v1/metrics"]
+    _, headers, logs = Collector.got[0]
+    assert headers["content-type"] == "application/json"
+    assert headers["api-key"] == "abc="
+    assert headers["x-team"] == "mobile"
+    resource = logs["resourceLogs"][0]["resource"]["attributes"]
+    named = {a["key"]: a["value"] for a in resource}
+    assert named["service.name"] == {"stringValue": "journey"}
+    assert named["service.version"] == {"stringValue": __version__}
+    record = logs["resourceLogs"][0]["scopeLogs"][0]["logRecords"][0]
+    assert int(record["timeUnixNano"]) > 0
+    assert record["severityNumber"] == 9
+    attrs = {a["key"]: a["value"] for a in record["attributes"]}
+    assert attrs["journey.command"] == {"stringValue": "apps"}
+    assert attrs["journey.exit_code"] == {"intValue": "0"}
+    for attr in record["attributes"]:
+        assert set(attr) == {"key", "value"}
+        assert len(attr["value"]) == 1
+    metric = Collector.got[1][2]["resourceMetrics"][0]["scopeMetrics"][0]["metrics"][0]
+    assert metric["name"] == "journey.commands"
+    assert metric["sum"]["dataPoints"][0]["asInt"] == "1"
+
+
+def a_closed_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
+
+
+def test_a_failed_send_never_breaks_the_command(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, collector: str) -> None:
+    monkeypatch.setenv("JOURNEY_HOME", str(tmp_path / "ws"))
+    monkeypatch.setenv("JOURNEY_TELEMETRY", "2")
+    monkeypatch.setenv("JOURNEY_OTEL_ENDPOINT", f"http://127.0.0.1:{a_closed_port()}")
+    assert cli.main(["apps"]) == 0
+    Collector.status = 500
+    monkeypatch.setenv("JOURNEY_OTEL_ENDPOINT", collector)
+    assert cli.main(["apps"]) == 0
+    assert len(telemetry.local.read(Workspace(tmp_path / "ws"))) == 2   # kept all the same
+
+    def explodes(*args: object) -> int:
+        raise ValueError("anything at all")
+
+    assert not otel.send(collector, "", [("v1/logs", {})], post=explodes)
+    assert not otel.send("file:///etc/passwd", "", [("v1/logs", {})], post=explodes)
+
+
+def test_doctor_shows_the_level_and_the_host_never_the_headers() -> None:
+    settings = Settings(telemetry="2", otel_endpoint="https://jo:pw@otlp.example.com:4318/v1"
+                                                     "?token=t", otel_headers="api-key=SECRET")
+    detail = telemetry_check(settings).detail
+    assert "level 2" in detail
+    assert "otlp.example.com:4318" in detail
+    for hidden in ("SECRET", "jo:", "pw", "token", "/v1"):
+        assert hidden not in detail
+    assert "SECRET" not in repr(settings)
+    assert "nothing is sent" in telemetry_check(Settings()).detail
+    assert "nothing is recorded" in telemetry_check(Settings(telemetry="off")).detail
+
+
+def test_the_level_and_endpoint_come_from_the_environment_and_are_checked() -> None:
+    assert load_settings({}).telemetry == "local"
+    assert load_settings({"JOURNEY_TELEMETRY": "OFF"}).telemetry == "off"
+    with pytest.raises(ConfigError):
+        load_settings({"JOURNEY_TELEMETRY": "3"})
+    with pytest.raises(ConfigError):
+        load_settings({"JOURNEY_OTEL_ENDPOINT": "otlp.example.com"})
+
+
+def a_walked_app(home: Path) -> pipeline.Context:
+    ws = Workspace(home)
+    ctx = pipeline.Context(Settings(home=home), ws, find_app("wikipedia"), Platform.ANDROID)
+    space = ctx.space
+    space.root.mkdir(parents=True)
+    space.book.write_text(json.dumps({"journeys": [
+        {"id": "j1", "name": "Read Jo's saved list", "status": "completed",
+         "origin": "research", "shots": []},
+        {"id": "j2", "name": "Search", "status": "partial", "stopped_by": "out_of_moves",
+         "origin": "research", "shots": []}]}), encoding="utf-8")
+    space.source.write_text(json.dumps({"summary": {"screens": 10, "paths": 4},
+                                        "notes": ["not read: Foo.kt"]}), encoding="utf-8")
+    run = space.run("20261130T100000Z")
+    run.root.mkdir(parents=True)
+    run.meta.write_text(json.dumps({
+        "run_id": "r", "model": "claude-opus-5-5", "effort": "medium",
+        "prompt_version": "explore-14", "device": "emulator-5554", "moves": 2,
+        "stopped": "no new journey", "started_at": "2026-11-30T10:00:00Z",
+        "finished_at": "2026-11-30T10:05:00Z",
+        "extra": {"screen_reads": {"median_s": 0.3, "p90_s": 1.5, "reads": 2}}}),
+        encoding="utf-8")
+    run.steps.write_text("\n".join(json.dumps({
+        "seq": n, "journey_id": "j1", "screen": "Jo's private list", "thinking": "hmm",
+        "outcome": "refused by the guard: sign in", "cost_usd": 0.25, "shot": "shots/1.png"})
+        for n in (1, 2)) + "\n", encoding="utf-8")
+    space.answer_key.write_text(json.dumps({"journeys": {
+        "j1": {"name": "x", "real": True, "shown": True},
+        "j2": {"name": "y", "real": False}}, "missed": ["Z"]}), encoding="utf-8")
+    return ctx
+
+
+def test_a_run_summary_is_counted_facts_only(tmp_path: Path) -> None:
+    ctx = a_walked_app(tmp_path / "ws")
+    summary = pipeline.run_summary(ctx, "explore", "wikipedia")
+    assert summary is not None
+    kept = telemetry.build(summary, "i", __version__, AT)["body"]
+    text = json.dumps(kept)
+    for private in ("Jo", "hmm", "shots/", "emulator-5554", "sign in", "Search"):
+        assert private not in text
+    assert kept["moves"] == 2
+    assert kept["cost_usd"] == 0.5
+    assert kept["seconds"] == 300.0
+    assert kept["journeys"] == {"completed": 1, "partial": 1}
+    assert kept["stop_reasons"] == {"out_of_moves": 1}
+    assert kept["source"] == {"screens": 10, "paths": 4}
+    assert kept["screen_read_median_s"] == 0.3
+    assert {"id": "guard_refusals", "count": 2, "total": 2} in kept["signals"]
+    assert all(set(s) == {"id", "count", "total"} for s in kept["signals"])
+    assert kept["prompt_versions"][0] == "explore-14"
+    gap = pipeline.reader_gap(ctx)
+    assert gap is not None
+    assert gap.notes == 1
+    scored = pipeline.score_summary(ctx, "wikipedia")
+    assert scored is not None
+    assert scored.precision == 0.5
+    assert scored.recall == 0.5
+
+
+def test_a_walk_records_its_summary_after_the_command(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    a_walked_app(tmp_path / "ws")
+    monkeypatch.setenv("JOURNEY_HOME", str(tmp_path / "ws"))
+    monkeypatch.setenv("JOURNEY_TELEMETRY", "local")
+
+    def walked(ctx: pipeline.Context, args: Any) -> int:
+        args.walked = True
+        return 0
+
+    monkeypatch.setitem(cli.APP_COMMANDS, "explore", walked)
+    assert cli.main(["explore", "wikipedia"]) == 0
+    kinds = [e["kind"] for e in telemetry.local.read(Workspace(tmp_path / "ws"))]
+    assert kinds == ["command", "run_summary", "score"]
+
+
+def test_usage_adds_up_what_was_recorded(tmp_path: Path) -> None:
+    ws, agreed = workspace(tmp_path), Consent("local")
+    for event in (a_command(), a_command(), a_run(),
+                  telemetry.Command("status", (), 2, "<1s"),
+                  telemetry.Error("status", "ConfigError")):
+        telemetry.record(ws, agreed, event, __version__)
+    totals = telemetry.local.usage(telemetry.local.read(ws))
+    assert totals["commands"] == {"apps": 2, "status": 1}
+    assert totals["failed"] == {"status": 1}
+    assert totals["errors"] == {"ConfigError": 1}
+    assert totals["walks"] == {"runs": 1, "moves": 12, "cost_usd": 0.5, "seconds": 300.0}
+
+
+def test_the_bench_reads_saved_source_maps_and_keys_and_changes_nothing(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    ctx = a_walked_app(tmp_path / "ws")
+    before = sorted(p.stat().st_mtime_ns for p in ctx.space.root.rglob("*"))
+    monkeypatch.setenv("JOURNEY_HOME", str(tmp_path / "ws"))
+    monkeypatch.setenv("JOURNEY_TELEMETRY", "local")
+    out = tmp_path / "bench" / "results.json"
+    assert cli.main(["bench", "--out", str(out)]) == 0
+    results = json.loads(out.read_text(encoding="utf-8"))
+    assert results["sources"] == [{"app": "wikipedia", "platform": "android", "screens": 10,
+                                   "paths": 4, **dict.fromkeys(pipeline.SOURCE_COUNTS[2:], 0)}]
+    assert results["scores"][0]["precision"] == 0.5
+    assert sorted(p.stat().st_mtime_ns for p in ctx.space.root.rglob("*")) == before
+    kinds = [e["kind"] for e in telemetry.local.read(Workspace(tmp_path / "ws"))]
+    assert kinds == ["benchmark", "command"]

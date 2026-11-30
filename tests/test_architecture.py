@@ -207,6 +207,7 @@ CHECKS = MODULES | {"scorecard"}
 STAGES_AND_BELOW = KERNEL | CHECKS | {
     "activity", "builder", "config", "coverage", "device", "explore", "imaging", "lessons",
     "live", "llm", "module", "modules", "platform", "report", "research", "safety", "score",
+    "telemetry",
     "screen", "source", "stopping"}
 ALLOWED: dict[str, set[str]] = {
     # shared, depending on (almost) nothing
@@ -231,6 +232,9 @@ ALLOWED: dict[str, set[str]] = {
                          "stopping"},
     "lessons": {"book", "llm"},
     "score": {"book", "errors"},
+    # what journey records of its own use: it is handed plain facts by the program and
+    # never reads a book, a step log or a lesson signal itself
+    "telemetry": {"workspace"},
     # the modules: one contract, and each module standing on it, the screen types, (where
     # it reads a platform's names) the platform profiles and (where it uses a model) the
     # model interface. None knows another module.
@@ -294,6 +298,16 @@ def test_the_guard_stands_alone_with_the_screen_types() -> None:
                if package(m) == "safety")
     assert all(parts_used(m) <= {"screen"} for m in IMPORTS if package(m) == "platform")
     assert parts_used("screen") == set()
+
+
+def test_telemetry_is_handed_facts_and_reads_no_record_itself() -> None:
+    """What journey records of its own use is built from plain numbers the program hands
+    it: it never opens a journey list, a step log, a lesson or a score, never a model or a
+    phone, so nothing it was not given can slip into an event."""
+    used = set().union(*(parts_used(m) for m in IMPORTS if package(m) == "telemetry"))
+    assert used <= {"workspace"}, used
+    assert offenders("telemetry", "book", "lessons", "score", "explore", "llm", "device",
+                     "source", "research", "live") == {}
 
 
 def test_the_explorer_never_sees_the_measuring_stick() -> None:

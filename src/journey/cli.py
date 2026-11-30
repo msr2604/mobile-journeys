@@ -5,16 +5,18 @@ import json
 import logging
 import signal
 import sys
+import time
+import traceback
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from journey import __version__, builder, modules, pipeline, score, scorecard
+from journey import __version__, builder, modules, pipeline, score, scorecard, telemetry
 from journey.activity import DONE, FAILED, PAUSED, STOPPED, how_ended, running
 from journey.book import read_book, read_events
 from journey.catalog import Platform, all_apps, find_app
-from journey.config import RESETS, Settings, load_settings
+from journey.config import RESETS, TELEMETRY_LEVELS, Settings, load_settings
 from journey.doctor import run_checks
 from journey.errors import JourneyError, PlanLimitError
 from journey.lessons import Decision, LessonBook
@@ -92,7 +94,25 @@ def build_parser() -> argparse.ArgumentParser:
     review.add_argument("--note", default="", help="why")
     dash = sub.add_parser("serve", help="the live dashboard (local web page)")
     dash.add_argument("--port", type=int, default=8787)
+    _telemetry_commands(sub)
     return parser
+
+
+def _telemetry_commands(sub: Any) -> None:
+    """The commands about what journey records of its own use (docs/TELEMETRY.md)."""
+    sub.add_parser("usage", help="totals of what journey recorded of its own use, here")
+    share = sub.add_parser("share", help="what journey records and sends of its own use, and "
+                                         "where (nothing is sent unless you set it up)")
+    share.add_argument("--preview", action="store_true",
+                       help="print exactly what would be sent, as OpenTelemetry JSON")
+    share.add_argument("--level", choices=["1", "2"], default="",
+                       help="preview at this level (default: yours, else 1)")
+    share.add_argument("--last", type=int, default=10, metavar="N",
+                       help="preview the last N recorded events (default 10)")
+    bench = sub.add_parser("bench", help="offline benchmark: source counts of the built-in "
+                                         "apps' saved source maps and the answer keys' scores")
+    bench.add_argument("--out", type=Path, default=Path("bench/results.json"),
+                       help="where to write the results (default bench/results.json)")
 
 
 STAGES = ("research", "source", "walk")
@@ -164,21 +184,35 @@ def _end_like_ctrl_c() -> None:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+    given = list(sys.argv[1:] if argv is None else argv)
+    args = build_parser().parse_args(given)
     _end_like_ctrl_c()
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
                         format="%(asctime)s %(levelname)s %(message)s", datefmt="%H:%M:%S")
+    started, code, failure = time.monotonic(), 1, None
     try:
-        return _dispatch(args)
+        code, failure = _guarded(args)
+    except Exception as err:                 # a crash: recorded (type and frames), raised
+        failure = err
+        raise
+    finally:
+        _record_use(args, given, code, time.monotonic() - started, failure)
+    return code
+
+
+def _guarded(args: argparse.Namespace) -> tuple[int, BaseException | None]:
+    """The command's exit code, and the error it ended with (if one is worth counting)."""
+    try:
+        return _dispatch(args), None
     except PlanLimitError as err:            # paused, not broken: run it again later
         print(f"journey: paused: {err}", file=sys.stderr)
-        return 3
+        return 3, None
     except JourneyError as err:
         print(f"journey: {err}", file=sys.stderr)
-        return 2
+        return 2, err
     except KeyboardInterrupt:
         print("journey: interrupted", file=sys.stderr)
-        return 130
+        return 130, None
 
 
 def _dispatch(args: argparse.Namespace) -> int:
@@ -248,6 +282,7 @@ def _researched(ctx: pipeline.Context) -> str:
 
 def _analyze(ctx: pipeline.Context, args: argparse.Namespace) -> None:
     source = pipeline.analyze_source(ctx, args.source, args.version_tag)
+    args.counted = True
     print(_source_line(source.summary()))
     for note in source.notes:
         print(f"  note: {note}")
@@ -255,6 +290,7 @@ def _analyze(ctx: pipeline.Context, args: argparse.Namespace) -> None:
 
 def _explore(ctx: pipeline.Context, args: argparse.Namespace) -> int:
     _warn_without_snapshot(ctx, args)
+    args.walked = True
     result = pipeline.explore(ctx, args.serial, args.snapshot, args.rewalk,
                               capture=_capture(args), reset=args.reset)
     print(f"explore: {result.moves} moves; {result.stopped}")
@@ -305,6 +341,7 @@ def _run(ctx: pipeline.Context, args: argparse.Namespace) -> int:
         else:
             activity.step(pipeline.SOURCE[0])
             print(_source_line(pipeline.analyze_source(ctx, args.source).summary()))
+            args.counted = True
         if not ran_its_course(done.stopped):
             print(f"walk: not started, because research {_why_not(done.stopped)}")
             return exit_code(done.stopped)
@@ -374,8 +411,10 @@ def _build(ctx: pipeline.Context, args: argparse.Namespace) -> int:
         if "source" in stages:
             activity.step(pipeline.SOURCE[0])
             print(_source_line(pipeline.analyze_source(ctx).summary()))
+            args.counted = True
         if "walk" in stages and ran_its_course(ended):
             _warn_without_snapshot(ctx, args)
+            args.walked = True
             result = pipeline.explore(ctx, args.serial, args.snapshot, reset=args.reset)
             print(f"explore: {result.moves} moves; {result.stopped}")
             ended = result.stopped
@@ -576,9 +615,135 @@ def _decide(book: LessonBook, args: argparse.Namespace) -> int:
     return 0
 
 
+# ---- what journey records of its own use (journey.telemetry) -------------------------
+DURATIONS = ((1, "<1s"), (10, "1-10s"), (60, "10-60s"), (600, "1-10min"), (3600, "10-60min"))
+
+
+def duration_bucket(seconds: float) -> str:
+    return next((label for limit, label in DURATIONS if seconds < limit), ">1h")
+
+
+def consent(settings: Settings) -> telemetry.Consent:
+    return telemetry.Consent(settings.telemetry, settings.otel_endpoint, settings.otel_headers)
+
+
+def journey_frames(err: BaseException) -> tuple[str, ...]:
+    """Where in journey an error was raised: file and function, journey's own frames only
+    (no line text, no other library, no path outside the package)."""
+    package = Path(__file__).resolve().parent
+    frames = []
+    for frame in traceback.extract_tb(err.__traceback__):
+        where = Path(frame.filename).resolve()
+        if where.is_relative_to(package):
+            inside = where.relative_to(package.parent).as_posix()
+            frames.append(f"{inside}:{frame.name}")
+    return tuple(frames[-8:])
+
+
+def _record_use(args: argparse.Namespace, argv: Sequence[str], code: int, seconds: float,
+                failure: BaseException | None) -> None:
+    """Keep a `command` event (and an `error`, a walk's `run_summary`, a `score`), as far
+    as the person's telemetry level allows. Whatever goes wrong here, the command's own
+    result stands."""
+    try:
+        settings = load_settings()
+    except JourneyError:
+        return
+    agreed = consent(settings)
+    if not agreed.records:
+        return
+    workspace = Workspace(settings.home)
+    events: list[telemetry.Event] = [telemetry.Command(
+        args.command, telemetry.redact.flag_names(argv), code, duration_bucket(seconds),
+        "{}.{}".format(*sys.version_info[:2]), sys.platform)]
+    try:
+        if failure is not None:
+            events.append(telemetry.Error(args.command, type(failure).__name__,
+                                          journey_frames(failure)))
+        if code != 2 and (getattr(args, "walked", False) or getattr(args, "counted", False)):
+            events += _run_events(settings, workspace, args)
+    except Exception as err:                 # a damaged record: the command still counts
+        logging.getLogger(__name__).debug("telemetry: %s", err)
+    for event in events:
+        telemetry.record(workspace, agreed, event, __version__)
+
+
+def _run_events(settings: Settings, workspace: Workspace,
+                args: argparse.Namespace) -> list[telemetry.Event]:
+    app = find_app(args.app, workspace.catalog)
+    ctx = pipeline.Context(settings, workspace, app, Platform(args.platform))
+    label = telemetry.redact.app_label(app.id, not app.own,
+                                       telemetry.local.install_id(workspace))
+    found: list[telemetry.Event | None] = [
+        pipeline.reader_gap(ctx) if getattr(args, "counted", False) else None]
+    if getattr(args, "walked", False):
+        found += [pipeline.run_summary(ctx, args.command, label),
+                  pipeline.score_summary(ctx, label)]
+    return [event for event in found if event is not None]
+
+
+def _usage(settings: Settings, workspace: Workspace, args: argparse.Namespace) -> int:
+    totals = telemetry.local.usage(telemetry.local.read(workspace))
+    print(f"telemetry: {settings.telemetry} (see `journey share`); "
+          f"{totals['events']} events recorded in {workspace.telemetry}"
+          + (f" since {totals['since']}" if totals["since"] else ""))
+    for name, count in totals["commands"].items():
+        failed = totals["failed"].get(name, 0)
+        print(f"  {name:12} {count:5}" + (f"  ({failed} did not succeed)" if failed else ""))
+    for kind, count in totals["errors"].items():
+        print(f"  error {kind}: {count}")
+    walks = totals["walks"]
+    if walks["runs"]:
+        print(f"  walks: {walks['runs']}, {walks['moves']} moves, "
+              f"${walks['cost_usd']:.2f}, {walks['seconds'] / 3600:.1f} h")
+    return 0
+
+
+def _share(settings: Settings, workspace: Workspace, args: argparse.Namespace) -> int:
+    agreed = consent(settings)
+    if not args.preview:
+        where = otel_host(settings.otel_endpoint) or "nowhere (JOURNEY_OTEL_ENDPOINT is not set)"
+        print(f"level: {settings.telemetry} (one of {', '.join(TELEMETRY_LEVELS)}; "
+              f"JOURNEY_TELEMETRY sets it)\nsent to: "
+              f"{where if agreed.sends else 'nothing is sent'}\n"
+              "`journey share --preview` prints exactly what would be sent; "
+              "docs/TELEMETRY.md says what each level holds.")
+        return 0
+    level = int(args.level or agreed.number or 1)
+    events = telemetry.local.read(workspace, last=max(1, args.last))
+    sent = telemetry.preview(events, level, __version__)
+    print(json.dumps([{"path": path, "body": body} for path, body in sent], indent=2))
+    if not sent:
+        print(f"(nothing recorded at level {level} yet)", file=sys.stderr)
+    elif not agreed.sends:
+        print(f"(not sent: your level is {settings.telemetry!r}"
+              + ("" if settings.otel_endpoint else " and JOURNEY_OTEL_ENDPOINT is not set")
+              + ")", file=sys.stderr)
+    return 0
+
+
+def otel_host(endpoint: str) -> str:
+    return telemetry.otel.host_of(endpoint) if endpoint else ""
+
+
+def _bench(settings: Settings, workspace: Workspace, args: argparse.Namespace) -> int:
+    """Read only and offline: nothing is walked, cloned or asked of a model."""
+    found = pipeline.benchmark(workspace)
+    body = telemetry.redact.body("benchmark", {"sources": found.sources,
+                                               "scores": found.scores})
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    args.out.write_text(json.dumps({"schema": "journey.bench/1", "journey": __version__,
+                                    **body}, indent=2) + "\n", encoding="utf-8")
+    telemetry.record(workspace, consent(settings), found, __version__)
+    print(f"bench: {len(found.sources)} source maps, {len(found.scores)} answer keys; "
+          f"saved to {args.out}")
+    return 0
+
+
 WORKSPACE_COMMANDS: dict[str, Callable[[Settings, Workspace, argparse.Namespace], int]] = {
     "apps": _apps, "doctor": _doctor, "serve": _serve, "lessons": _lessons,
-    "modules": _modules, "use": _use, "snapshot": _snapshot}
+    "modules": _modules, "use": _use, "snapshot": _snapshot, "usage": _usage,
+    "share": _share, "bench": _bench}
 APP_COMMANDS: dict[str, Callable[[pipeline.Context, argparse.Namespace], int | None]] = {
     "research": _research, "analyze": _analyze, "explore": _explore, "run": _run,
     "status": _status, "watch": _watch, "report": _report, "reflect": _reflect,

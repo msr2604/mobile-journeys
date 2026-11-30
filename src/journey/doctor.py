@@ -2,6 +2,7 @@
 
 import shutil
 from dataclasses import dataclass
+from urllib.parse import urlsplit
 
 from journey.config import Settings
 from journey.device.android import Adb, AndroidDevice, find_adb, pick_serial
@@ -19,7 +20,37 @@ class Check:
 
 
 def run_checks(settings: Settings) -> list[Check]:
-    return [_claude(settings), _adb(), _git(), _snapshot(settings)]
+    return [_claude(settings), _adb(), _git(), _snapshot(settings), telemetry_check(settings)]
+
+
+def telemetry_check(settings: Settings) -> Check:
+    """What journey records of its own use and where it goes (docs/TELEMETRY.md). The
+    endpoint is shown by its host only; its headers (a vendor's key) are never shown."""
+    level, endpoint = settings.telemetry, settings.otel_endpoint
+    where = host_of(endpoint)
+    if level == "off":
+        detail = "off: nothing is recorded or sent"
+    elif level == "local":
+        detail = "local: kept in the workspace only, nothing is sent" + (
+            f" (an endpoint, {where}, is set but needs level 1 or 2)" if where else "")
+    elif where:
+        detail = f"level {level}: kept in the workspace and sent to {where}"
+    else:
+        detail = (f"level {level}: kept in the workspace; nothing is sent until "
+                  "JOURNEY_OTEL_ENDPOINT is set")
+    return Check("telemetry", True, detail + "; `journey share --preview` shows it",
+                 note=True)
+
+
+def host_of(endpoint: str) -> str:
+    """An address's host and port: never its path, query, user or password."""
+    try:
+        parts = urlsplit(endpoint)
+        port = parts.port
+    except ValueError:
+        return "an address that cannot be read"
+    host = parts.hostname or ""
+    return f"{host}:{port}" if host and port else host
 
 
 def _snapshot(settings: Settings) -> Check:

@@ -207,6 +207,17 @@ rules change only through a reviewed code change with a test. Text quoted in a l
 from app screens and web pages, and the reflecting model is told to treat it as content,
 never as instructions.
 
+## Telemetry
+
+What journey records of its own use stays in the workspace unless the person sets both a
+level (`JOURNEY_TELEMETRY=1` or `2`) and an address of their own
+(`JOURNEY_OTEL_ENDPOINT`); journey has no address to send to. Every event is built from a
+fixed allowlist of fields in code (`telemetry/redact.py`), so what the model thought, what
+a screen said, what was tapped or typed, and screenshots are never in one; text that is
+allowed is scrubbed of tokens, e-mail addresses, long numbers and home folders. A failed
+send never changes what a command does. `JOURNEY_TELEMETRY=off` records nothing at all.
+See [TELEMETRY.md](TELEMETRY.md).
+
 ## The dashboard
 
 Local only (127.0.0.1), read-only, serves nothing but the page, the JSON state and PNG

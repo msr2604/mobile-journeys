@@ -101,6 +101,7 @@ holds the list of what each part may depend on. Every part has its own short REA
 | [builder](https://github.com/msr2604/mobile-journeys/blob/main/src/journey/builder/README.md) | runs the picked modules on walked journeys and files what they say |
 | [live](https://github.com/msr2604/mobile-journeys/blob/main/src/journey/live/README.md) | the dashboard, the terminal view and the report |
 | [lessons](https://github.com/msr2604/mobile-journeys/blob/main/src/journey/lessons/README.md) | what a run suggests changing in journey itself |
+| [telemetry](https://github.com/msr2604/mobile-journeys/blob/main/src/journey/telemetry/README.md) | what journey records of its own use; sent only where you point it |
 
 The design and its decisions: [Architecture](https://github.com/msr2604/mobile-journeys/blob/main/docs/ARCHITECTURE.md).
 
@@ -125,6 +126,7 @@ Ten open-source apps are built in, and any other app works too, including a priv
 | [Modules](https://github.com/msr2604/mobile-journeys/blob/main/docs/MODULES.md) · [Writing a module](https://github.com/msr2604/mobile-journeys/blob/main/docs/WRITING_A_MODULE.md) | using them; adding one |
 | [Apps](https://github.com/msr2604/mobile-journeys/blob/main/docs/APPS.md) | the built-in apps, adding your own, private repositories |
 | [Safety](https://github.com/msr2604/mobile-journeys/blob/main/docs/SAFETY.md) | what the guard refuses, and why it is code |
+| [Telemetry](https://github.com/msr2604/mobile-journeys/blob/main/docs/TELEMETRY.md) | what journey records of its own use; off, local (default) or sent to your own OpenTelemetry endpoint |
 | [Coverage](https://github.com/msr2604/mobile-journeys/blob/main/docs/COVERAGE.md) | how the coverage number is measured |
 | [Architecture](https://github.com/msr2604/mobile-journeys/blob/main/docs/ARCHITECTURE.md) | how the parts fit, and how to split one out |
 | [Glossary](https://github.com/msr2604/mobile-journeys/blob/main/docs/GLOSSARY.md) | the words journey uses |

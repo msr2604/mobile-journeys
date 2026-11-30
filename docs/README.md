@@ -11,6 +11,7 @@ Start with the [README](../README.md) for what journey is. Then:
 | add a question of your own | [Writing a module](WRITING_A_MODULE.md) |
 | use it on your own app | [Apps](APPS.md) |
 | know what it will never do | [Safety](SAFETY.md) |
+| know what it records of its own use, and where that goes | [Telemetry](TELEMETRY.md) |
 | trust the coverage number | [Coverage](COVERAGE.md) |
 | change the code or take a part of it | [Architecture](ARCHITECTURE.md), [Contributing](../CONTRIBUTING.md) |
 | look up a word | [Glossary](GLOSSARY.md) |

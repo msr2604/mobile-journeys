@@ -342,3 +342,16 @@ First public version, created by Mayuresh Raut.
   `--reset snapshot` (or `JOURNEY_RESET=snapshot`) loads the snapshot again as before.
   Without a snapshot each journey now starts from cleared data too, so `fresh_start` is
   true there, and the warning says set-up must be redone each journey.
+- Telemetry, recorded locally by default and sent nowhere unless you set it up
+  (`JOURNEY_TELEMETRY`: `off`, `local`, `1`, `2`). Each command keeps a `command` event
+  (its name, flag names only, exit code, a duration bucket) in
+  `<workspace>/telemetry/events.jsonl`; a walk adds a `run_summary` (counts only: moves,
+  cost, time, stop reasons, lesson signal ids, source scope counts) and, with an answer
+  key, a `score`. Every body is built from an allowlist; screen text, the model's
+  thinking and screenshots are never recorded. At level 1 or 2 events are sent as
+  OpenTelemetry (OTLP/HTTP JSON) to the endpoint you name in `JOURNEY_OTEL_ENDPOINT`, your
+  own collector or a vendor's, and nowhere else. `journey usage` shows the totals,
+  `journey share --preview` prints exactly what would be sent, and `journey doctor` shows
+  the level and the endpoint's host ([docs/TELEMETRY.md](docs/TELEMETRY.md)).
+- `make bench` (`journey bench`): an offline benchmark of the built-in apps' saved source
+  maps and the answer keys' numbers, written to `bench/results.json`.

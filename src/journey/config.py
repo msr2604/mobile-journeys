@@ -14,6 +14,11 @@ BACKENDS = ("plan", "api")
 # cleared ("clear"), or the emulator snapshot loaded again ("snapshot"). Loading a snapshot
 # many times in a row can crash some emulators' graphics, so clearing is the default.
 RESETS = ("clear", "snapshot")
+# What journey records about its own use (journey.telemetry, docs/TELEMETRY.md): "off"
+# nothing at all; "local" (the default) a file in the workspace and nothing sent; "1"
+# command counters and "2" run summaries too, sent only to an OpenTelemetry endpoint the
+# person sets themselves (JOURNEY_OTEL_ENDPOINT). Without an endpoint, 1 and 2 send nothing.
+TELEMETRY_LEVELS = ("off", "local", "1", "2")
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,6 +52,13 @@ class Settings:
     # How the app is put back between journeys (RESETS). The snapshot is loaded once at the
     # start of a walk either way. --reset goes before it.
     reset: str = "clear"
+    # TELEMETRY_LEVELS; JOURNEY_TELEMETRY sets it.
+    telemetry: str = "local"
+    # Where events go at level 1 or 2: the person's own OpenTelemetry collector or a
+    # vendor's OTLP/HTTP address ("" = nowhere). journey has no address of its own.
+    otel_endpoint: str = ""
+    # Headers sent with them ("api-key=...,x-team=..."), e.g. a vendor's key. Never shown.
+    otel_headers: str = field(default="", repr=False)
 
     def __post_init__(self) -> None:
         for effort in (self.effort, self.explore_effort, self.access_effort):
@@ -57,6 +69,11 @@ class Settings:
                               f"{self.backend!r}")
         if self.reset not in RESETS:
             raise ConfigError(f"JOURNEY_RESET must be one of {RESETS}, not {self.reset!r}")
+        if self.telemetry not in TELEMETRY_LEVELS:
+            raise ConfigError(f"JOURNEY_TELEMETRY must be one of {TELEMETRY_LEVELS}, not "
+                              f"{self.telemetry!r}")
+        if self.otel_endpoint and not self.otel_endpoint.startswith(("http://", "https://")):
+            raise ConfigError("JOURNEY_OTEL_ENDPOINT must start with http:// or https://")
         if self.quiet_seconds <= 0 or self.research_parallel < 1:
             raise ConfigError("quiet_seconds must be positive and research_parallel at least 1")
 
@@ -81,6 +98,9 @@ def load_settings(env: dict[str, str] | None = None) -> Settings:
             settle_seconds=float(e.get("JOURNEY_SETTLE_SECONDS", base.settle_seconds)),
             snapshot=e.get("JOURNEY_SNAPSHOT", base.snapshot),
             reset=e.get("JOURNEY_RESET", base.reset),
+            telemetry=e.get("JOURNEY_TELEMETRY", base.telemetry).strip().lower(),
+            otel_endpoint=e.get("JOURNEY_OTEL_ENDPOINT", base.otel_endpoint).strip(),
+            otel_headers=e.get("JOURNEY_OTEL_HEADERS", base.otel_headers),
         )
     except ValueError as err:
         raise ConfigError(f"bad JOURNEY_* setting: {err}") from err

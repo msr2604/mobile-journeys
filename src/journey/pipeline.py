@@ -12,17 +12,18 @@ only knows the interfaces. It is also where the app's platform profile is picked
 
 import json
 import logging
+from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from journey import builder, modules
+from journey import builder, modules, score, telemetry
 from journey.activity import FAILED, PAUSED, Activity, how_ended, running
 from journey.book import BookStore, read_book, read_events, write_json
-from journey.catalog import App, Platform
+from journey.catalog import App, Platform, all_apps
 from journey.config import Settings
 from journey.coverage import Coverage, measure, seen_from_steps
 from journey.device.android import AndroidDevice
@@ -63,6 +64,7 @@ from journey.module import LIGHT, Tools, Walked
 from journey.platform import PlatformProfile, profile_for
 from journey.report import write_report
 from journey.research import Researcher, ResearchResult
+from journey.research import prompts as research_prompts
 from journey.research.sources import SourceChecker
 from journey.safety import Guard
 from journey.source import SourceMap, analyze, commit_of, ensure_checkout
@@ -705,3 +707,97 @@ def finish_run(ctx: Context, run_id: str) -> Coverage | None:
         write_json(run_space.coverage, coverage.to_dict())
     write_report(run_space.report, app_state(ctx.workspace, ctx.app, ctx.platform))
     return coverage
+
+
+# ---- what a command tells journey about itself (journey.telemetry) --------------------
+# The facts are gathered here, from the run's own records, and handed to telemetry as
+# plain numbers: the telemetry part never reads a book, a step log or a lesson signal.
+def _seconds_between(start: str, end: str) -> float:
+    try:
+        return max(0.0, (datetime.fromisoformat(end.replace("Z", "+00:00"))
+                         - datetime.fromisoformat(start.replace("Z", "+00:00"))).total_seconds())
+    except ValueError:
+        return 0.0
+
+
+def _source_summary(ctx: Context) -> dict[str, Any]:
+    try:
+        data = json.loads(ctx.space.source.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def run_summary(ctx: Context, command: str, app_label: str) -> telemetry.RunSummary | None:
+    """The latest run of `ctx`'s app, counted: moves, cost, time, how its journeys ended,
+    the lesson signals' ids and counts (never their examples), the source's scope counts."""
+    run = ctx.space.latest_run()
+    if run is None or not run.meta.exists():
+        return None
+    meta = json.loads(run.meta.read_text(encoding="utf-8"))
+    steps = read_steps(run)
+    book = read_book(ctx.space)
+    journeys = [j for j in (book or {}).get("journeys", []) if j.get("status") != "removed"]
+    reads = (meta.get("extra") or {}).get("screen_reads") or {}
+    signals = collect(book, steps, read_events(ctx.space, 5000))
+    return telemetry.RunSummary(
+        command=command, app=app_label, platform=ctx.platform.value,
+        toolkit=ctx.app.framework, ended=how_ended(str(meta.get("stopped", ""))),
+        model=str(meta.get("model", "")), effort=str(meta.get("effort", "")),
+        prompt_versions=(str(meta.get("prompt_version", "")), research_prompts.VERSION),
+        moves=int(meta.get("moves", len(steps))),
+        cost_usd=round(sum(float(s.get("cost_usd") or 0) for s in steps), 4),
+        seconds=_seconds_between(str(meta.get("started_at", "")),
+                                 str(meta.get("finished_at", ""))),
+        screen_read_median_s=float(reads.get("median_s", 0.0)),
+        screen_read_p90_s=float(reads.get("p90_s", 0.0)),
+        journeys=dict(Counter(str(j.get("status", "")) for j in journeys)),
+        stop_reasons=dict(Counter(str(j["stopped_by"]) for j in journeys
+                                  if j.get("stopped_by"))),
+        source=dict(_source_summary(ctx).get("summary") or {}),
+        signals=tuple({"id": s.id, "count": s.count, "total": s.total} for s in signals))
+
+
+def score_summary(ctx: Context, app_label: str) -> telemetry.Score | None:
+    """The app's numbers against its answer key, when a person has written one."""
+    key, book = score.read_key(ctx.space.answer_key), read_book(ctx.space)
+    if key is None or book is None:
+        return None
+    s = score.score(key, book, score.second_looks(read_events(ctx.space, 1_000_000)))
+    return telemetry.Score(app=app_label, platform=ctx.platform.value,
+                           precision=s.precision, recall=s.recall,
+                           check_accuracy=s.check_accuracy, judged=s.judged, real=s.real,
+                           missed=s.missed, to_judge=s.to_judge)
+
+
+def reader_gap(ctx: Context) -> telemetry.ReaderGap | None:
+    """How much the source reader for the app's toolkit left unread (counts only)."""
+    found = _source_summary(ctx)
+    notes = len(found.get("notes") or [])
+    unseen = int((found.get("summary") or {}).get("screens_unseen", 0))
+    if not notes and not unseen:
+        return None
+    return telemetry.ReaderGap(toolkit=ctx.app.framework, platform=ctx.platform.value,
+                               notes=notes, screens_unseen=unseen)
+
+
+SOURCE_COUNTS = ("screens", "paths", "screens_in_scope", "paths_in_scope", "screens_sign_in",
+                 "screens_internal", "screens_unlinked", "screens_safety", "screens_unseen")
+
+
+def benchmark(workspace: Workspace) -> telemetry.Benchmark:
+    """`make bench`, read only and offline: the source counts of every built-in app's saved
+    source map, and the numbers of every answer key a person wrote. Nothing is walked,
+    cloned or asked of a model, and nothing in the workspace is changed."""
+    sources, scores = [], []
+    for app in all_apps():                       # the built-in list only: never your own
+        for platform in Platform:
+            ctx = Context(Settings(home=workspace.home), workspace, app, platform)
+            summary = _source_summary(ctx).get("summary") or {}
+            if summary:
+                sources.append({"app": app.id, "platform": platform.value,
+                                **{k: int(summary.get(k, 0)) for k in SOURCE_COUNTS}})
+            scored = score_summary(ctx, app.id)
+            if scored is not None:
+                scores.append(telemetry.redact.body("score", asdict(scored)))
+    return telemetry.Benchmark(sources=tuple(sources), scores=tuple(scores))

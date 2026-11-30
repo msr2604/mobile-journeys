@@ -62,15 +62,20 @@ NETWORK = re.compile(r"^\s*(?:import|from)\s+(urllib\.request|http\.client|reque
                      r"aiohttp|socket|anthropic)\b", re.MULTILINE)
 
 
-def test_the_tool_itself_reports_nothing_about_its_use() -> None:
-    """Traffic is read from GitHub about the repository. journey has no usage tracking: the
-    only parts that reach out over the network are research (reading public pages) and
-    the model backend."""
+def test_the_tool_itself_reports_its_use_nowhere_of_its_own() -> None:
+    """Traffic is read from GitHub about the repository. The parts that reach out over the
+    network are research (reading public pages), the model backend, and telemetry's one
+    sender, which sends only to the address a person set (docs/TELEMETRY.md): it holds no
+    address of its own."""
     source = ROOT / "src" / "journey"
-    callers = {path.relative_to(source).parts[0] for path in source.rglob("*.py")
+    callers = {path.relative_to(source).as_posix() for path in source.rglob("*.py")
                if NETWORK.search(path.read_text(encoding="utf-8"))}
-    assert "research" in callers                             # the rule sees real imports
-    assert callers <= {"research", "llm"}, callers
+    assert any(c.startswith("research/") for c in callers)   # the rule sees real imports
+    assert {c.split("/")[0] for c in callers} <= {"research", "llm", "telemetry"}, callers
+    assert {c for c in callers if c.startswith("telemetry/")} == {"telemetry/otel.py"}
+    for path in (source / "telemetry").rglob("*.py"):
+        assert not re.search(r"https?://(?!127\.0\.0\.1)[\w.-]+",
+                             path.read_text(encoding="utf-8")), path.name
 
 
 # ---- the package check --------------------------------------------------------------------------

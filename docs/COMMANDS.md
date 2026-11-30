@@ -30,6 +30,9 @@ counted from source, and every command that walks an app is Android only.
 | `journey scorecard APP [--json] [--save FILE]` | the accessibility findings against the WCAG 2.2 rules |
 | `journey reflect APP` | suggest changes to journey itself from the latest run |
 | `journey lessons [accept\|reject\|done ID --note "..."]` | read those suggestions and decide on them |
+| `journey usage` | totals of what journey recorded of its own use in this workspace ([TELEMETRY.md](TELEMETRY.md)) |
+| `journey share [--preview] [--level 1\|2] [--last N]` | your telemetry level and where events go; `--preview` prints exactly what would be sent, as OpenTelemetry JSON |
+| `journey bench [--out FILE]` | offline benchmark (`make bench`): source counts of the built-in apps' saved source maps and the answer keys' numbers, to `bench/results.json` |
 
 How a command ends, for scripts:
 
@@ -62,6 +65,9 @@ All optional, as environment variables:
 | `JOURNEY_IMAGE_SIDE` | `1200` | longest side of the model's copy of a screenshot (0 = full size) |
 | `JOURNEY_SETTLE_SECONDS` | `3` | longest wait for the screen to stop changing (0 = no wait) |
 | `JOURNEY_CLAUDE` | found on `PATH` | where the `claude` program is |
+| `JOURNEY_TELEMETRY` | `local` | what journey records of its own use: `off`, `local` (kept in the workspace, nothing sent), `1` or `2` (also sent, only to `JOURNEY_OTEL_ENDPOINT`). See [TELEMETRY.md](TELEMETRY.md) |
+| `JOURNEY_OTEL_ENDPOINT` | none | your OpenTelemetry collector or a vendor's OTLP/HTTP address; nothing is sent without it |
+| `JOURNEY_OTEL_HEADERS` | none | headers sent with each event (`api-key=...,x-team=...`); never shown |
 
 ## What journey writes
 
@@ -93,6 +99,8 @@ workspace/apps/wikipedia/android/
                        screenshot), the slowest 1 in 10, and how many reads there were
 workspace/lessons.json suggested changes to journey itself
 workspace/apps.toml    your own apps (optional)
+workspace/telemetry/   events.jsonl: what journey recorded of its own use; install: a
+                       random id for this workspace (docs/TELEMETRY.md)
 workspace/sources/     source checkouts, one folder per repository
 ```
 

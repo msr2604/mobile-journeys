@@ -279,6 +279,7 @@ So any part can be lifted into a repository of its own with exactly the parts it
 | Builder | `builder/` | runs the picked modules: finds or asks for each walk, files results in `results.json` | kernel, `explore`, `module`, `platform`, `scorecard` | no |
 | Activity | `activity.py` | what a running command is doing, written by the command itself: its steps, the step in hand, how it ended (`activity.json`). It is alive for as long as it holds the lock next to it (`activity.lock`), so a command that was killed is never taken for one that runs | `book`, `errors`, `workspace` | with the kernel |
 | Lessons | `lessons/` | counted facts from a run, suggested changes for a person | `book`, `llm` | with the kernel and `llm` |
+| Telemetry | `telemetry/` | what journey records of its own use: versioned events built from an allowlist, a local file, OpenTelemetry JSON sent only to an endpoint the person sets. It is handed plain facts by `cli.py` and `pipeline.py` and reads no record itself | `workspace` | **yes**, with `workspace.py` |
 | Phone | `device/` | the `Device` port and the conditions a walk is made under; one adapter a platform (`android/`, `ios/` empty) | `screen`, `errors`, `platform` (an adapter reads its platform's profile) | **yes** |
 | Models | `llm/` | one structured answer per request (Claude plan or API) | `errors`, `imaging` | **yes** |
 | Views | `live/`, `report.py` | dashboard, terminal view, the run report (read only) | the other parts' records | no |

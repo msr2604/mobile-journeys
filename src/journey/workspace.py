@@ -12,6 +12,8 @@
     <home>/sources/<owner>_<repo>/                source checkouts
     <home>/lessons.json                           suggested changes to journey itself
     <home>/apps.toml                              your own apps (journey.catalog)
+    <home>/telemetry/events.jsonl                 what journey recorded of its own use
+    <home>/telemetry/install                      a random id for this workspace (telemetry)
 """
 
 import re
@@ -147,6 +149,17 @@ class Workspace:
     @property
     def lessons(self) -> Path:
         return self.home / "lessons.json"
+
+    @property
+    def telemetry(self) -> Path:
+        """What journey recorded of its own use (journey.telemetry), one event a line."""
+        return self.home / "telemetry" / "events.jsonl"
+
+    @property
+    def install(self) -> Path:
+        """A random id for this workspace, so its events can be told apart from another's
+        without saying whose they are."""
+        return self.home / "telemetry" / "install"
 
     @property
     def catalog(self) -> Path:
