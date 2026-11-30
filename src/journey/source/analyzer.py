@@ -8,7 +8,7 @@ coverage compares what the explorer reached with what the code says exists and i
 from pathlib import Path
 
 from journey.catalog import App, Platform
-from journey.source import android, ios, scan, scope
+from journey.source import android, compose, ios, scan, scope
 from journey.source.model import SourceMap, SourcePath, SourceScreen
 
 # Frameworks whose screens this reader understands. Others (Flutter, React Native) keep
@@ -32,7 +32,7 @@ def analyze(app: App, platform: Platform, root: Path, commit: str = "") -> Sourc
         screens = android.screens(code_root, notes)
         paths = android.paths(code_root, screens)
         start = android.launcher(code_root)
-        dests, nav, nav_start = android.compose(code_root)
+        dests, nav, nav_start = compose.compose(code_root)
         known = {s.name for s in screens}
         screens += [d for d in dests if d.name not in known]
         paths += nav

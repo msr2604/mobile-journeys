@@ -37,7 +37,17 @@ It reads native Android (activities, fragments, Compose navigation) and native i
 (UIKit, SwiftUI). Flutter and React Native keep their screens inside one host screen and
 are not counted yet.
 
+Compose apps seldom call `navigate()` right inside a destination. They call a screen
+function that navigates, an extension that always goes to one place
+(`nav.showDetail(id)`), a wrapper handed the route (`nav.goFromHome(Routes.SETTINGS)`), or
+a launcher that puts the route in an Intent to the host activity. Each function is read
+once for where it navigates, and a call to it counts as a path from the destination the
+call is made in. Calls are matched by name, as no types are read: the same file first,
+then the class it is called on (`ReportLauncher.open()`), then the one file that declares
+that name. A name declared in several files is not followed. Code outside every
+destination (the host activity, a service) is credited to the start destination.
+
 ## Inside
 
-`android.py` · `ios.py` the readers · `scan.py` reading code without building it ·
+`android.py` · `ios.py` · `compose.py` the readers · `scan.py` reading code without building it ·
 `scope.py` the scope rules · `checkout.py` getting the source · `model.py` the source map

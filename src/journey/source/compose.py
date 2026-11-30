@@ -1,0 +1,318 @@
+"""Jetpack Compose navigation: the destinations, the navigate() calls between them, and the
+start destination. Apps built this way keep most of their screens inside one activity.
+
+A navigate() call is credited to the destination whose block it sits in. Apps seldom call it
+right there: the block draws a screen function that navigates (`DetailScreen(nav)`), calls an
+extension that always goes to one place (`fun NavController.showDetail(id) =
+navigate(Routes.detail(id))`), or a wrapper that is handed the route (`fun
+NavController.go(route: String) = navigate(route) { launchSingleTop = true }`). So every
+function is read once for where it navigates, and a call to it counts as those navigate()
+calls, made where the call is. An Intent that carries a route to the host activity
+(`putExtra(EXTRA_ROUTE, route)`) is read as navigating there too.
+
+Without types a call is matched to a function by name: in the same file first, then in the
+file of the class it is called on (`Launcher.open(...)`), then the one file that declares a
+function of that name. A name declared in several files is not followed.
+"""
+
+import bisect
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from journey.source import scan
+from journey.source.model import SourcePath, SourceScreen
+
+# composable("route") { }, composable<Route>(args) { } and composable<Route> { }
+_DESTINATION = re.compile(r"\b(composable|dialog|bottomSheet)(?:<\s*([\w.]+)\s*>)?\s*([({])")
+_START = re.compile(r"startDestination\s*=\s*([\w.]+)")
+# `fun name(`, `fun Receiver.name(`, `fun <T> Receiver<T>.name(`
+_FUN = re.compile(r"\bfun\s+(?:<[^>\n]*>\s*)?(?:[\w.?]+(?:<[^>\n]*>)?\.)?(\w+)\s*\(")
+_DECLARED = re.compile(r"\bfun\s+(?:<[^>\n]*>\s*)?(?:[\w.?]+(?:<[^>\n]*>)?\.)?$")
+_CALL = re.compile(r"\b(\w+)\s*\(")
+_RECEIVER = re.compile(r"\b([A-Z]\w*)\s*\.\s*$")
+_CLASS = re.compile(r"\b(?:class|object|interface)\s+(\w+)")
+_PARAM = re.compile(r"\s*(?:@[\w.]+(?:\([^)]*\))?\s+)*(?:(?:vararg|noinline|crossinline|val|var)"
+                    r"\s+)*(\w+)\s*:")
+_ROUTE_KEY = re.compile(r"(?i)route|destination|screen")
+# the calls that navigate by themselves, and which argument is the route
+_NAVIGATES = {"navigate": 0, "putExtra": 1}
+
+
+@dataclass(slots=True)
+class _Function:
+    """A function that may navigate: its body, and where calling it goes."""
+
+    name: str
+    file: str
+    body: tuple[int, int]
+    params: list[str]
+    dests: set[str] = field(default_factory=set)       # where a call always goes
+    forwards: set[int] = field(default_factory=set)    # parameters it navigates to
+
+
+@dataclass(slots=True)
+class _Call:
+    """A navigate() call, a route put in an Intent, or a call to functions that may
+    navigate (`helpers`, more than one for overloads)."""
+
+    file: str
+    at: int
+    name: str
+    args: list[str]
+    helpers: tuple[_Function, ...] = ()
+
+
+@dataclass(slots=True)
+class _File:
+    text: str
+    lines: list[int]                                   # offsets of each newline
+    blocks: list[tuple[int, int, str]] = field(default_factory=list)   # destination bodies
+    functions: list[_Function] = field(default_factory=list)
+
+    def line(self, at: int) -> int:
+        return bisect.bisect_right(self.lines, at) + 1
+
+
+def key(name: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", name.lower())
+
+
+def _named(dotted: str) -> str:
+    """The destination a dotted name stands for: its last part, except that
+    `Screen.Detail.route` names `Detail`, not `route`."""
+    parts = [p for p in dotted.split(".") if p]
+    if len(parts) > 1 and parts[-1] == "route":
+        parts.pop()
+    return parts[-1] if parts else ""
+
+
+def _close(text: str, start: int, opener: str, closer: str) -> int:
+    depth = 0
+    for i in range(start, len(text)):
+        if text[i] == opener:
+            depth += 1
+        elif text[i] == closer:
+            depth -= 1
+            if depth == 0:
+                return i
+    return len(text) - 1
+
+
+def _expression_end(text: str, start: int) -> int:
+    """Where a `= expression` body that starts at `start` ends: the first line break outside
+    brackets, once something has been written."""
+    depth = 0
+    for i in range(start, len(text)):
+        ch = text[i]
+        if ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth -= 1
+            if depth < 0:
+                return i
+        elif ch == "\n" and depth == 0 and text[start:i].strip():
+            return i
+    return len(text)
+
+
+def _route_name(type_arg: str | None, args: str) -> str:
+    if type_arg:
+        return type_arg.split(".")[-1]
+    first = scan.split_top(args)[0] if args.strip() else ""
+    first = re.sub(r"^\s*route\s*=\s*", "", first)
+    if first.strip().startswith(("\"", "'")):
+        literal = re.match(r"\s*\"([^\"/?{]+)", first)
+        return literal.group(1) if literal else ""
+    ids = re.findall(r"[A-Za-z_]\w*", first.split("(")[0])
+    return _named(".".join(ids))
+
+
+def _resolve(dotted: str, dests: dict[str, SourceScreen]) -> str:
+    """The destination a route expression names, read from its last part back:
+    `Routes.HOME`, `Screen.Detail.route` and `Screen.Detail.createRoute` all name one."""
+    for part in reversed([p for p in dotted.split(".") if p]):
+        if key(part) in dests:
+            return key(part)
+    return ""
+
+
+def _destinations(rel: str, f: _File, dests: dict[str, SourceScreen]) -> None:
+    text = f.text
+    for m in _DESTINATION.finditer(text):
+        opened = -1
+        if m.group(3) == "(":
+            close = _close(text, m.end() - 1, "(", ")")
+            name = _route_name(m.group(2), text[m.end():close])
+            brace = re.match(r"\s*\{", text[close + 1:])
+            if brace:
+                opened = close + brace.end()
+        else:                                # a trailing lambda: only with a typed route
+            name = (m.group(2) or "").split(".")[-1]
+            opened = m.end() - 1
+        if not name or name in ("route", "it"):
+            continue
+        dests.setdefault(key(name), SourceScreen(name, "compose", rel, f.line(m.start())))
+        if opened >= 0:
+            f.blocks.append((opened, _close(text, opened, "{", "}"), key(name)))
+
+
+def _functions(rel: str, f: _File) -> None:
+    """The functions declared in a file. One that declares destinations builds the graph and
+    is not a helper: calling it opens nothing by itself."""
+    text = f.text
+    for m in _FUN.finditer(text):
+        close = _close(text, m.end() - 1, "(", ")")
+        head = re.match(r"\s*(?::\s*[^={\n]*?)?\s*([={])", text[close + 1:])
+        if head is None or m.group(1) in _NAVIGATES:
+            continue                         # no body: abstract or in an interface
+        opened = close + 1 + head.start(1)
+        end = (_close(text, opened, "{", "}") if head.group(1) == "{"
+               else _expression_end(text, opened + 1))
+        if any(opened <= b[0] <= end for b in f.blocks):
+            continue
+        params = [p.group(1) for part in scan.split_top(text[m.end():close])
+                  if (p := _PARAM.match(part))]
+        f.functions.append(_Function(m.group(1), rel, (opened, end), params))
+
+
+class _Names:
+    """Which functions a call by name may mean (see the module's docstring)."""
+
+    def __init__(self, files: dict[str, _File]) -> None:
+        self.in_file: dict[tuple[str, str], list[_Function]] = {}
+        self.files_of: dict[str, set[str]] = {}
+        self.class_file: dict[str, str] = {}
+        for rel, f in files.items():
+            for fn in f.functions:
+                self.in_file.setdefault((rel, fn.name), []).append(fn)
+                self.files_of.setdefault(fn.name, set()).add(rel)
+            for m in _CLASS.finditer(f.text):
+                self.class_file.setdefault(m.group(1), rel)
+
+    def lookup(self, rel: str, name: str, receiver: str) -> tuple[_Function, ...]:
+        owner = self.class_file.get(receiver, "")
+        if owner and (owner, name) in self.in_file:
+            return tuple(self.in_file[owner, name])
+        if (rel, name) in self.in_file:
+            return tuple(self.in_file[rel, name])
+        homes = self.files_of.get(name, set())
+        return tuple(self.in_file[next(iter(homes)), name]) if len(homes) == 1 else ()
+
+
+def _calls(rel: str, f: _File, names: _Names) -> list[_Call]:
+    text, calls = f.text, []
+    for m in _CALL.finditer(text):
+        name, before = m.group(1), text[max(0, m.start() - 80):m.start()]
+        if _DECLARED.search(before):
+            continue
+        receiver = _RECEIVER.search(before)
+        helpers = () if name in _NAVIGATES else names.lookup(
+            rel, name, receiver.group(1) if receiver else "")
+        if name not in _NAVIGATES and not helpers:
+            continue
+        close = _close(text, m.end() - 1, "(", ")")
+        args = scan.split_top(text[m.end():close])
+        if name == "putExtra" and not (args and _ROUTE_KEY.search(args[0])):
+            continue                         # an extra that is not a route
+        calls.append(_Call(rel, m.start(), name, args, helpers))
+    return calls
+
+
+def _argument(call: _Call, index: int, param: str) -> str:
+    """The route expression handed to parameter `param` (at `index`) by a call."""
+    named = [a for a in call.args if re.match(rf"\s*{re.escape(param)}\s*=", a)]
+    arg = (named[0].split("=", 1)[1] if named
+           else call.args[index] if index < len(call.args) else "")
+    arg = re.sub(r"^\s*route\s*=", "", arg)
+    found = re.match(r"\s*([\w.]+)", arg)
+    return found.group(1) if found else ""
+
+
+def _targets(call: _Call, dests: dict[str, SourceScreen],
+             params: list[str]) -> tuple[set[str], set[int]]:
+    """Where a call goes, and which of the calling function's `params` it hands on as the
+    route (so that function is a wrapper too)."""
+    if call.name in _NAVIGATES:
+        routes = [_argument(call, _NAVIGATES[call.name], "route")]
+    else:
+        routes = [_argument(call, i, h.params[i]) for h in call.helpers
+                  for i in sorted(h.forwards) if i < len(h.params)]
+    found = {d for h in call.helpers for d in h.dests}
+    handed: set[int] = set()
+    for route in routes:
+        if route in params:
+            handed.add(params.index(route))
+        elif target := _resolve(route, dests):
+            found.add(target)
+    return found, handed
+
+
+def _innermost(at: int, f: _File) -> str | _Function | None:
+    """The destination block or function body a position sits in, the nearest one."""
+    spans: list[tuple[int, str | _Function]] = [
+        (end - start, k) for start, end, k in f.blocks if start <= at <= end]
+    spans += [(fn.body[1] - fn.body[0], fn) for fn in f.functions
+              if fn.body[0] <= at <= fn.body[1]]
+    return min(spans, key=lambda s: s[0])[1] if spans else None
+
+
+def _settle(calls: list[tuple[_Call, str | _Function | None]],
+            dests: dict[str, SourceScreen]) -> None:
+    """Work out where each function goes, through functions that call functions, until
+    nothing changes."""
+    for _ in range(len(calls) + 1):
+        changed = False
+        for call, owner in calls:
+            if not isinstance(owner, _Function):
+                continue
+            found, handed = _targets(call, dests, owner.params)
+            if not found <= owner.dests or not handed <= owner.forwards:
+                owner.dests |= found
+                owner.forwards |= handed
+                changed = True
+        if not changed:
+            return
+
+
+def _edges(files: dict[str, _File], dests: dict[str, SourceScreen],
+           start: str) -> dict[tuple[str, str], SourcePath]:
+    for rel, f in files.items():
+        _functions(rel, f)
+    names = _Names(files)
+    calls = [(c, _innermost(c.at, f)) for rel, f in files.items() for c in _calls(rel, f, names)]
+    _settle(calls, dests)
+    called = {id(h) for c, _ in calls for h in c.helpers}
+    edges: dict[tuple[str, str], SourcePath] = {}
+    for call, owner in calls:
+        if isinstance(owner, _Function) and id(owner) in called:
+            continue                         # counted where that function is called
+        # outside every destination, and in nothing the code calls by name: the code that
+        # runs as the app starts (the host activity), so the start destination
+        src = owner if isinstance(owner, str) else start
+        for dst in _targets(call, dests, [])[0]:
+            if src in dests and src != dst:
+                path = edges.setdefault((src, dst), SourcePath(dests[src].name, dests[dst].name))
+                path.sites.append(f"{call.file}:{files[call.file].line(call.at)}")
+    return edges
+
+
+def compose(root: Path) -> tuple[list[SourceScreen], list[SourcePath], str]:
+    """Compose destinations, the navigate() calls between them, and the start destination."""
+    files: dict[str, _File] = {}
+    dests: dict[str, SourceScreen] = {}
+    start_name = ""
+    for path in scan.source_files(root, (".kt",)):
+        text = scan.read_code(path)
+        rel = path.relative_to(root).as_posix()
+        f = files[rel] = _File(text, [i for i, ch in enumerate(text) if ch == "\n"])
+        _destinations(rel, f, dests)
+        first = _START.search(text)
+        if first and not start_name:
+            start_name = first.group(1)
+    if not dests:
+        return [], [], ""
+    start = _resolve(start_name, dests) or key(_named(start_name))
+    ordered = sorted(_edges(files, dests, start).values(), key=lambda p: (p.src, p.dst))
+    return (sorted(dests.values(), key=lambda s: s.name), ordered,
+            dests[start].name if start in dests else "")

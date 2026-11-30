@@ -140,6 +140,10 @@ First public version, created by Mayuresh Raut.
   end of a line, an annotated class on one line, and a Compose destination named
   `Screen.Home.route`; a manifest activity with a library base class is a screen (said in
   a note), and an `<activity-alias>` is no longer read as an activity.
+- The source count follows Compose navigation through the app's own functions: a screen
+  function a destination draws, an extension that always goes to one place, a wrapper
+  handed the route, and an Intent that carries a route to the host activity. A call to a
+  function is credited to the destination it is made from.
 - Research: two quotes from one page each get their own verdict; a cited page on a
   source-code host is never opened by the quote check ("blocked"); "duplicate of" is read
   however it is written, and two journeys named as each other's duplicate are never both

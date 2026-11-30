@@ -1,8 +1,8 @@
 """Android screens and paths from Kotlin/Java source.
 
 Screens: activities declared in a manifest; concrete Fragment / DialogFragment subclasses
-(any depth inside the repository); Jetpack Compose navigation destinations.
-Paths: screen A's code refers to screen B; `navigate(X)` inside a Compose destination.
+(any depth inside the repository). Paths: screen A's code refers to screen B. Compose
+navigation destinations are read by `compose.py`.
 """
 
 import re
@@ -98,97 +98,3 @@ def paths(root: Path, found: list[SourceScreen]) -> list[SourcePath]:
     refs = scan.find_references(root, owners, {s.name for s in found}, EXTS)
     return [SourcePath(src, dst, sites) for (src, dst), sites in sorted(refs.items())]
 
-
-# ---- Jetpack Compose navigation (single-activity apps) -----------------------------------
-
-# composable("route") { }, composable<Route>(args) { } and composable<Route> { }
-_DESTINATION = re.compile(r"\b(composable|dialog|bottomSheet)(?:<\s*([\w.]+)\s*>)?\s*([({])")
-_NAVIGATE = re.compile(r"\.navigate\(\s*(?:route\s*=\s*)?([\w.]+)")
-_START = re.compile(r"startDestination\s*=\s*([\w.]+)")
-
-
-def _key(name: str) -> str:
-    return re.sub(r"[^a-z0-9]", "", name.lower())
-
-
-def _named(dotted: str) -> str:
-    """The destination a dotted name stands for: its last part, except that
-    `Screen.Detail.route` names `Detail`, not `route`."""
-    parts = [p for p in dotted.split(".") if p]
-    if len(parts) > 1 and parts[-1] == "route":
-        parts.pop()
-    return parts[-1] if parts else ""
-
-
-def _close(text: str, start: int, opener: str, closer: str) -> int:
-    depth = 0
-    for i in range(start, len(text)):
-        if text[i] == opener:
-            depth += 1
-        elif text[i] == closer:
-            depth -= 1
-            if depth == 0:
-                return i
-    return len(text) - 1
-
-
-def _route_name(type_arg: str | None, args: str) -> str:
-    if type_arg:
-        return type_arg.split(".")[-1]
-    first = scan.split_top(args)[0] if args.strip() else ""
-    first = re.sub(r"^\s*route\s*=\s*", "", first)
-    if first.strip().startswith(("\"", "'")):
-        literal = re.match(r"\s*\"([^\"/?{]+)", first)
-        return literal.group(1) if literal else ""
-    ids = re.findall(r"[A-Za-z_]\w*", first.split("(")[0])
-    return _named(".".join(ids))
-
-
-def compose(root: Path) -> tuple[list[SourceScreen], list[SourcePath], str]:
-    """Compose destinations, the navigate() calls between them, and the start destination."""
-    dests: dict[str, SourceScreen] = {}
-    blocks: dict[str, list[tuple[int, int, str]]] = {}
-    texts: dict[str, str] = {}
-    start = ""
-    for f in scan.source_files(root, (".kt",)):
-        text = scan.read_code(f)
-        if "navigate(" not in text and "composable" not in text:
-            continue
-        rel = f.relative_to(root).as_posix()
-        texts[rel] = text
-        for m in _DESTINATION.finditer(text):
-            opened = -1
-            if m.group(3) == "(":
-                close = _close(text, m.end() - 1, "(", ")")
-                name = _route_name(m.group(2), text[m.end():close])
-                brace = re.match(r"\s*\{", text[close + 1:])
-                if brace:
-                    opened = close + brace.end()
-            else:                                # a trailing lambda: only with a typed route
-                name = (m.group(2) or "").split(".")[-1]
-                opened = m.end() - 1
-            if not name or name in ("route", "it"):
-                continue
-            key = _key(name)
-            line = text.count("\n", 0, m.start()) + 1
-            dests.setdefault(key, SourceScreen(name, "compose", rel, line))
-            if opened >= 0:
-                blocks.setdefault(rel, []).append((opened, _close(text, opened, "{", "}"), key))
-        first = _START.search(text)
-        if first and not start:
-            start = _key(_named(first.group(1)))
-    edges: dict[tuple[str, str], SourcePath] = {}
-    for rel, text in texts.items():
-        for m in _NAVIGATE.finditer(text):
-            dst = _key(_named(m.group(1)))
-            if dst not in dests:
-                continue
-            inside = [b for b in blocks.get(rel, []) if b[0] <= m.start() <= b[1]]
-            src = min(inside, key=lambda b: b[1] - b[0])[2] if inside else start
-            if not src or src not in dests or src == dst:
-                continue
-            path = edges.setdefault((src, dst), SourcePath(dests[src].name, dests[dst].name))
-            path.sites.append(f"{rel}:{text.count(chr(10), 0, m.start()) + 1}")
-    ordered = sorted(edges.values(), key=lambda p: (p.src, p.dst))
-    return (sorted(dests.values(), key=lambda s: s.name), ordered,
-            dests[start].name if start in dests else "")

@@ -516,3 +516,107 @@ def test_compose_destinations_named_by_a_route_property_are_counted(tmp_path: Pa
     paths = {(p.src, p.dst) for p in source.paths}
     assert ("Home", "Detail") in paths
     assert ("MainActivity", "Home") in paths
+
+
+ONE_ACTIVITY = """<manifest><application>
+  <activity android:name=".MainActivity"><intent-filter>
+    <category android:name="android.intent.category.LAUNCHER" /></intent-filter></activity>
+</application></manifest>"""
+
+
+def compose_paths(tmp_path: Path, code: dict[str, str]) -> set[tuple[str, str]]:
+    root = small_app(tmp_path, ONE_ACTIVITY,
+                     {"MainActivity.kt": "class MainActivity : ComponentActivity()", **code})
+    source = analyze(demo_app(framework="compose-multiplatform"), Platform.ANDROID, root)
+    return {(p.src, p.dst) for p in source.paths}
+
+
+def test_a_wrapper_handed_the_route_is_read_as_navigating(tmp_path: Path) -> None:
+    paths = compose_paths(tmp_path, {
+        "Nav.kt": """
+        fun NavController.goFromHome(route: String) = navigate(route) {
+            launchSingleTop = true
+        }
+        fun Graph(nav: NavController) {
+            NavHost(nav, startDestination = Routes.HOME) {
+                composable(Routes.HOME) {
+                    fun row(route: String, label: Int) { nav.goFromHome(route) }
+                    Home(onSettings = { row(Routes.SETTINGS, 1) },
+                         onSearch = { nav.goFromHome(route = Routes.search(it)) })
+                }
+                composable(Routes.SETTINGS) { Settings() }
+                composable(Routes.SEARCH) { Search() }
+            }
+        }"""})
+    assert {("HOME", "SETTINGS"), ("HOME", "SEARCH")} <= paths
+
+
+def test_a_screen_function_or_extension_that_navigates_counts_where_it_is_called(
+        tmp_path: Path) -> None:
+    """The navigate() call sits in a function the destination calls, not in the
+    destination's own block: it belongs to the destination that calls it."""
+    paths = compose_paths(tmp_path, {
+        "Ext.kt": "fun NavController.showDetail(id: String) = navigate(Routes.detail(id))",
+        "Nav.kt": """
+        fun Graph(nav: NavController) {
+            NavHost(nav, startDestination = Routes.HOME) {
+                composable(Routes.HOME) { Home(onOpen = { nav.showDetail(it) }) }
+                composable(Routes.LIST) { ListBoard(nav) }
+                composable(Routes.DETAIL) { Detail() }
+                composable(Routes.ABOUT) { About() }
+            }
+        }
+        @Composable
+        private fun ListBoard(nav: NavController) {
+            Button(onClick = { nav.navigate(Routes.ABOUT) })
+        }"""})
+    assert ("HOME", "DETAIL") in paths
+    assert ("LIST", "ABOUT") in paths
+    assert ("HOME", "ABOUT") not in paths     # not taken for the start's
+
+
+def test_a_route_put_in_an_intent_by_a_launcher_object_is_a_way_in(tmp_path: Path) -> None:
+    """`Launcher.open(context)` builds an Intent to the host activity that carries the
+    route; the call is matched to the object's own function, overloads and all, though
+    another file declares a function of the same name."""
+    paths = compose_paths(tmp_path, {
+        "Host.kt": """
+        object Host {
+            fun navIntent(context: Context, route: String): Intent =
+                Intent(context, MainActivity::class.java).putExtra(EXTRA_NAV_ROUTE, route)
+        }""",
+        "Launcher.kt": """
+        object ReportLauncher {
+            fun open(context: Context) { open(context, 0.0) }
+            fun open(context: Context, lat: Double) {
+                context.startActivity(Host.navIntent(context, Routes.report(lat)))
+            }
+        }""",
+        "Other.kt": "class Player { fun open(context: Context) { play() } }",
+        "Nav.kt": """
+        fun Graph(nav: NavController) {
+            NavHost(nav, startDestination = Routes.HOME) {
+                composable(Routes.HOME) { Home(onReport = { ReportLauncher.open(context) }) }
+                composable(Routes.REPORT) { Report() }
+            }
+        }"""})
+    assert ("HOME", "REPORT") in paths
+
+
+def test_a_function_that_builds_part_of_the_graph_opens_nothing_by_itself(
+        tmp_path: Path) -> None:
+    paths = compose_paths(tmp_path, {
+        "Settings.kt": """
+        fun NavGraphBuilder.settingsGraph(nav: NavController) {
+            composable(Routes.SETTINGS) { Settings(onAbout = { nav.navigate(Routes.ABOUT) }) }
+            composable(Routes.ABOUT) { About() }
+        }""",
+        "Nav.kt": """
+        fun Graph(nav: NavController) {
+            NavHost(nav, startDestination = Routes.HOME) {
+                composable(Routes.HOME) { Home() }
+                settingsGraph(nav)
+            }
+        }"""})
+    assert ("SETTINGS", "ABOUT") in paths
+    assert ("HOME", "ABOUT") not in paths
