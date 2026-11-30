@@ -203,6 +203,19 @@ def _typing_into(after: Observation, field: Element) -> Element | None:
     return same[0] if same else None
 
 
+def target_of(action: Action, obs: Observation) -> Element | None:
+    """The control a tap or a long press would land on: the element picked, else the one
+    under the point given. None for other actions, or when nothing is there."""
+    if action.type not in (ActionType.TAP, ActionType.LONG_PRESS):
+        return None
+    el = _element(obs, action.element)
+    if el is not None:
+        return el
+    point = _point(obs, action.x, action.y)
+    index = _index_at(obs, *point) if point else -1
+    return next((e for e in obs.elements if e.index == index), None) if index >= 0 else None
+
+
 def _element(obs: Observation, index: int) -> Element | None:
     return obs.elements[index] if 0 <= index < len(obs.elements) else None
 

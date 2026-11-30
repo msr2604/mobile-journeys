@@ -127,7 +127,8 @@ around* for journeys the list is missing. One move:
 6. save the screenshot, the screen's elements and the move
 
 Three habits keep a walk honest. The model judges its own previous action against the new
-screen, and two misses in a row earn it a nudge. "Completed" is a claim: a separate call
+screen, and two misses in a row earn it a nudge; a control whose press changed nothing is
+not pressed again on that screen (`no_effect.py`). "Completed" is a claim: a separate call
 sees only the journey and the last screenshots and decides whether the result is shown.
 The walk waits for it, so an agent that stopped one step early (a message still covering
 the result) is told why and gets 3 more moves to show it, once. And every walk that stops
@@ -160,8 +161,8 @@ never abandons journeys it has not tried. Two safety valves exist and are named 
 
 1. `signals.collect` reads the step log, the journey list and the change log and counts
    plain facts: guard refusals, moves held back because the screen changed, moves that
-   missed, unconfirmed "done" claims, walks that ran out of moves, research the app
-   contradicted, quotes not found on their page, cited sources on source-code hosts that
+   missed, presses made again on a control whose press changed nothing, unconfirmed
+   "done" claims, walks that ran out of moves, research the app contradicted, quotes not found on their page, cited sources on source-code hosts that
    were never opened (counted apart, never as "not found"), a phone slow to read its
    screen.
 2. `reflect` gives those facts to a model and asks what journey should do differently. A

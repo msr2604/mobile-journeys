@@ -53,12 +53,16 @@ def same_element(a: Element, b: Element, size: tuple[int, int]) -> bool:
     return identity(a) == identity(b) and near(a.bounds, b.bounds, size)
 
 
+def is_again(a: Element, b: Element, size: tuple[int, int]) -> bool:
+    """`b` is `a` again with the very same label: a number in a control's own name counts
+    ("Bus 44" is not "Bus 45")."""
+    return a.label == b.label and same_element(a, b, size)
+
+
 def find_again(obs: Observation, wanted: Element) -> Element | None:
-    """The element of `obs` that is `wanted` again, with the very same label, the nearest
-    one if several are. None when it is gone, says something else (a number in a control's
-    own name counts: "Bus 44" is not "Bus 45"), or moved more than a little."""
-    found = [e for e in obs.elements if e.area > 0 and e.label == wanted.label
-             and same_element(wanted, e, obs.size)]
+    """The element of `obs` that is `wanted` again (`is_again`), the nearest one if several
+    are. None when it is gone, says something else, or moved more than a little."""
+    found = [e for e in obs.elements if e.area > 0 and is_again(wanted, e, obs.size)]
     return min(found, key=lambda e: _distance(e.bounds, wanted.bounds), default=None)
 
 

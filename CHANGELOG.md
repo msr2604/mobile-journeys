@@ -197,3 +197,7 @@ First public version, created by Mayuresh Raut.
   places, with numbers that tick and moves inside a small area let pass. Before a tap the
   control picked must still be there with the same label and about the same bounds; it is
   tapped where it is now, and nothing is held back for a change elsewhere on the screen.
+- A control whose tap or long press changed nothing is not pressed again on the same
+  screen: the agent is told so in its rules and, if it tries, the move is refused with the
+  reason, until the screen changes (explore prompts `explore-11`). Lessons count such
+  repeats.

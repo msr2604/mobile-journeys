@@ -40,6 +40,9 @@ sequenceDiagram
     X->>X: save the screenshot, the elements and the move
 ```
 
+- **No press twice for nothing.** A control whose tap left the screen as it was is not
+  tapped again on that screen: the agent is told so and picks something else. On a screen
+  that is alive (a live map) "as it was" means the same structure, ticking apart.
 - **The second look.** When the agent says a journey is done, a separate check sees only
   the last screenshots and decides whether the result is really shown. The walk waits for
   it: when it is not shown, the agent is told why and has 3 more moves to show it, once.
@@ -65,6 +68,6 @@ sequenceDiagram
 `agent.py` the loop over journeys · `mover.py` one move · `executor.py` the only code
 that touches the phone · `replay.py` following an earlier walk · `verifier.py`,
 `second_look.py` the second look · `settle.py` waiting for the screen · `alike.py` when a
-screen that is alive (a live map, a countdown) is the same screen · `recorder.py` what is
-saved · `prompts.py` what the agent is told · `turn.py` what it may answer · `view.py` the
-hooks
+screen that is alive (a live map, a countdown) is the same screen · `no_effect.py`
+presses that changed nothing · `recorder.py` what is saved · `prompts.py` what the agent
+is told · `turn.py` what it may answer · `view.py` the hooks

@@ -11,7 +11,8 @@ The loop over journeys lives in `agent.py`; this is what happens inside it, once
 6. save the screenshot and log the step
 
 It also remembers the little that the next move needs: whether the last action changed
-anything, how many moves in a row missed, whether the guard just refused.
+anything (and so which presses on this screen did nothing, `no_effect`), how many moves in
+a row missed, whether the guard just refused.
 """
 
 import logging
@@ -29,7 +30,9 @@ from journey.device.port import Device
 from journey.device.showing import parse_showing
 from journey.errors import DeviceError, LLMError, NotRestoredError, PlanLimitError
 from journey.explore import prompts
-from journey.explore.executor import Executor, Outcome
+from journey.explore.alike import alike
+from journey.explore.executor import Executor, Outcome, target_of
+from journey.explore.no_effect import NoEffect
 from journey.explore.recorder import Recorder, RunRecord, Step
 from journey.explore.replay import Replayer
 from journey.explore.second_look import SecondLooks
@@ -160,6 +163,10 @@ class Mover:
         # whether that was the same screen
         self._variant_shots: tuple[str, dict[str, tuple[Observation, bool]]] = ("", {})
         self._settled = True
+        self._restless = False                      # the last look saw it alive (`settle`)
+        self._no_effect = NoEffect()                # presses that changed nothing here
+        # the screen the last move was made on, and whether it was alive
+        self._last_seen: tuple[Observation | None, bool] = (None, False)
         self._visited: Counter[str] = Counter()     # the agent's names for screens seen
         self._structures: set[str] = set()          # kinds of screen seen (no model)
         self._executor = Executor(device, guard, sleep)
@@ -202,6 +209,7 @@ class Mover:
         over (a refusal at its end, a run of misses, where its recipe stood)."""
         self._last_refused = False
         self._misses = 0
+        self._no_effect.forget()
         self._showing_left.pop(journey_id, None)    # nothing carries over from a walk before
         if self._replayer is not None:
             self._replayer.begin(journey_id)
@@ -220,6 +228,7 @@ class Mover:
         self._last_acted = False
         self._fresh_start = True
         self._last_move = None
+        self._no_effect.forget()
 
     @property
     def last_screen(self) -> bytes:
@@ -305,11 +314,17 @@ class Mover:
             self._sleep(wait)                    # see REPLAY_PACE_S
         pointed = (turn.action.type in (ActionType.TAP, ActionType.LONG_PRESS)
                    and not 0 <= turn.action.element < len(obs.elements))
+        pressed = target_of(turn.action, obs)
+        again = self._no_effect.refusal(turn.action.type, pressed, obs.size)
         if pointed and not self._view.points:
             outcome = Outcome(False, "refused: in this walk only the listed items can be "
                                      "used, not a point on the screen")
+        elif again:
+            outcome = Outcome(False, again, pressed.label if pressed else "",
+                              pressed.index if pressed else -1)
         else:
             outcome = self._executor.run(turn.action, obs)
+        self._no_effect.pressed(turn.action.type, pressed if outcome.done else None)
         self._acted_at = time.monotonic()
         if not outcome.done:
             notices.append(outcome.detail)
@@ -324,12 +339,23 @@ class Mover:
         if self._guard.left_app(obs.foreground):
             notices.append(self._executor.return_to_app())
             obs = self._look()
-        # the element list alone can miss a change (web content, a canvas), so the
-        # screenshot must be identical too before the agent is told nothing happened
-        if (self._last_acted and obs.png == self._last_png
-                and uitree.signature(obs.elements) == self._last_signature):
-            notices.append("your last action changed nothing on the screen; do something else")
+        if self._last_acted:
+            unchanged = self._unchanged(obs)
+            self._no_effect.saw(not unchanged)
+            if unchanged:
+                notices.append("your last action changed nothing on the screen; do something "
+                               "else")
         return obs
+
+    def _unchanged(self, obs: Observation) -> bool:
+        """The screen is as the last move found it. The element list alone can miss a
+        change (web content, a canvas), so on a screen that held still the screenshot must
+        be identical too. A screen that is alive (a live map) never gives the same picture
+        twice: there it is the same when it is `alike`, ticking and small moves apart."""
+        if obs.png == self._last_png and uitree.signature(obs.elements) == self._last_signature:
+            return True
+        last, alive = self._last_seen
+        return alive and last is not None and alike(last, obs)
 
     def _look(self, limit: float = 0.0) -> Observation:
         """A look at a screen that has come to rest (see `settle`), waiting for that at
@@ -337,7 +363,7 @@ class Mover:
         does not wait (0) does not wait here either."""
         wait = max(limit, self._settle_seconds) if self._settle_seconds > 0 else 0
         look = settled_look(self._device, self._sleep, wait)
-        self._relooks, self._settled = look.relooks, look.settled
+        self._relooks, self._settled, self._restless = look.relooks, look.settled, look.restless
         self._reads += look.reads
         self._step_reads += look.reads
         return look.obs
@@ -587,6 +613,7 @@ class Mover:
         self._step_reads = []
         self._last_signature = signature
         self._last_png = obs.png
+        self._last_seen = (obs, self._restless)
         self._last_refused = "refused by the guard" in outcome.detail
         self._last_acted = outcome.done and turn.action.type not in (
             ActionType.WAIT, ActionType.RESTART)

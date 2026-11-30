@@ -62,6 +62,7 @@ def _from_steps(steps: Sequence[Mapping[str, Any]]) -> list[Signal]:
                for s in steps if "refused by the guard" in s.get("outcome", "")]
     changed = [s for s in steps if "screen changed while" in s.get("outcome", "")]
     missed = [s for s in steps if s.get("prev_worked") == "no"]
+    repeated = [s for s in steps if "changed nothing on this screen" in s.get("outcome", "")]
     before_first = next((i for i, s in enumerate(steps) if s.get("journey_id")), moves)
     # The walk already waits for a screen to come to rest before the model sees it, by
     # glancing again until two glances agree (journey.explore.settle). A glance taken again
@@ -81,6 +82,9 @@ def _from_steps(steps: Sequence[Mapping[str, Any]]) -> list[Signal]:
         Signal("moves_that_missed", f"By the agent's own verdict, {len(missed)} of {moves} "
                "moves did not do what it intended.", len(missed), moves,
                _top(str(s.get("prev_note", ""))[:90] for s in missed)),
+        Signal("taps_repeated", f"{len(repeated)} of {moves} moves pressed again a control "
+               "whose press had changed nothing on that screen, and were held back.",
+               len(repeated), moves, _top(str(s.get("screen", ""))[:60] for s in repeated)),
         Signal("setup_moves", f"{before_first} moves were spent before the first journey "
                "started (first-launch screens).", before_first if before_first > 6 else 0, moves),
     ]

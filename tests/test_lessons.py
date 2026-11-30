@@ -54,13 +54,16 @@ def test_signals_are_counted_from_the_runs_own_records() -> None:
     steps = [step(outcome="refused by the guard: 'post' is never pressed ('Post')"),
              step(outcome="refused by the guard: 'post' is never pressed ('Post')"),
              step(outcome="the screen changed while you were deciding, so nothing was pressed"),
-             step(prev_worked="no", prev_note="nothing opened"), step()]
+             step(prev_worked="no", prev_note="nothing opened"), step(),
+             step(outcome='refused: your last tap on "Weather" changed nothing on this '
+                          "screen, so it is not made again here")]
     events = [{"actor": "explorer", "kind": "updated", "journey_id": "search",
                "data": {"reason": "Search is a tab, not a button"}}]
     found = {s.id: s for s in collect(book, steps, events)}
     assert found["guard_refusals"].count == 2
     assert found["guard_refusals"].examples == ("'post' is never pressed ('Post') (2x)",)
     assert found["screen_changed"].count == 1
+    assert found["taps_repeated"].count == 1
     assert found["moves_that_missed"].examples == ("nothing opened",)
     assert (found["unverified_claims"].count, found["unverified_claims"].total) == (1, 4)
     assert found["unverified_claims"].examples == ("Save: a dialog is still open",)

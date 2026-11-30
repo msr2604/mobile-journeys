@@ -25,6 +25,7 @@ from journey.explore.prompts import SYSTEM
 from journey.explore.turn import Action, ActionType
 from journey.llm import Request
 from journey.safety import Guard
+from journey.screen import Observation
 from journey.stopping import QuietWindow
 from journey.workspace import AppSpace
 
@@ -338,6 +339,77 @@ def test_a_tap_is_held_back_when_the_picked_control_moved_away_or_says_something
         assert not outcome.done
         assert "screen changed" in outcome.detail
         assert not any(i.startswith("tap") for i in device.inputs)
+
+
+def chip_phone() -> FakePhone:
+    """A start screen with a chip that looks tappable and does nothing."""
+    return FakePhone([
+        FakeScreen("home", [BG, el(0, "Weather"), el(1, "Search")], taps={"Search": "search"}),
+        FakeScreen("search", [BG, el(0, "Marie Curie")]),
+    ], start="home", package=PACKAGE)
+
+
+def test_a_tap_that_changed_nothing_is_not_made_again_on_the_same_screen(
+        tmp_path: Path) -> None:
+    """The agent tapped a weather chip twice with no visible change. The second tap is
+    refused, with a reason it reads; once the screen has changed, the chip may be tried
+    again."""
+    clock, device = FakeClock(), chip_phone()
+    script = iter([turn(tap(1)), turn(tap(1)),                    # Weather, Weather again
+                   turn(tap(2)), turn({"type": "back"}),          # Search, back home
+                   turn(tap(1)), turn(state="completed")])        # Weather: a new screen
+    llm = FakeLLM(lambda request: next(script, turn()), clock, seconds=70)
+    explorer, _, space = setup(tmp_path, llm, clock, device, ["See the weather"])
+    explorer.run()
+    taps = [i for i in device.inputs if i.startswith("tap")]
+    assert len(taps) == 3                                        # not the repeat
+    assert "changed nothing on this screen" in llm.requests[2].prompt
+    assert '"Weather"' in llm.requests[2].prompt
+    steps = read_steps(space.run("run-1"))
+    assert [s["done"] for s in steps[:5]] == [True, False, True, True, True]
+
+
+def test_a_tap_on_a_live_screen_that_changed_nothing_is_not_made_again(
+        tmp_path: Path) -> None:
+    """On a screen that is alive the picture and the labels never repeat (a countdown
+    ticks), so "changed nothing" is judged by the screen's structure there."""
+
+    class TickingPhone(FakePhone):
+        ticks = 0
+
+        def observe(self, screenshot: bool = True) -> Any:
+            self.ticks += 1
+            seen = super().observe(screenshot)
+            clock = el(5, f"Arrives in {self.ticks % 9} min", clickable=False,
+                       bounds=(40, 2050, 700, 2110))
+            return Observation(png=f"png {self.ticks}".encode() if screenshot else b"",
+                               elements=(*seen.elements, clock), foreground=seen.foreground,
+                               size=seen.size)
+
+    clock, device = FakeClock(), TickingPhone(list(chip_phone().screens.values()), "home", PACKAGE)
+    script = iter([turn(tap(1)), turn(tap(1)), turn(state="completed")])
+    llm = FakeLLM(lambda request: next(script, turn()), clock, seconds=70)
+    explorer, _, _ = setup(tmp_path, llm, clock, device, ["See the weather"])
+    explorer.run()
+    assert len([i for i in device.inputs if i.startswith("tap")]) == 1
+    assert "changed nothing on this screen" in llm.requests[2].prompt
+
+
+def test_a_still_screen_whose_number_changed_after_a_tap_has_changed(tmp_path: Path) -> None:
+    """A stepper's "+" turns 1 into 2: on a screen that holds still that is a change, so
+    "+" may be pressed again."""
+    first = FakeScreen("one", [BG, el(0, "+"), el(1, "1", clickable=False)], taps={"+": "two"})
+    second = FakeScreen("two", [BG, el(0, "+"), el(1, "2", clickable=False)])
+    clock, device = FakeClock(), FakePhone([first, second], "one", PACKAGE)
+    script = iter([turn(tap(1)), turn(tap(1)), turn(state="completed")])
+    llm = FakeLLM(lambda request: next(script, turn()), clock, seconds=70)
+    explorer, _, _ = setup(tmp_path, llm, clock, device, ["Add two"])
+    explorer.run()
+    assert len([i for i in device.inputs if i.startswith("tap")]) == 2
+
+
+def test_the_agent_is_told_not_to_press_again_what_changed_nothing() -> None:
+    assert "do not press it again on this screen" in SYSTEM
 
 
 def test_a_journey_reopened_while_looking_around_is_walked(tmp_path: Path) -> None:
