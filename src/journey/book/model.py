@@ -1,7 +1,7 @@
 """What a user journey is. Plain immutable data; no I/O, no model calls."""
 
 import re
-from dataclasses import asdict, dataclass, field, replace
+from dataclasses import asdict, dataclass, field, fields, replace
 from enum import StrEnum
 from typing import Any, Self
 
@@ -161,7 +161,7 @@ class Journey:
             status=Status(raw.get("status", Status.PROPOSED)),
             needs_account=bool(raw.get("needs_account", False)),
             evidence=tuple(_evidence(e) for e in raw.get("evidence", ())),
-            shots=tuple(Shot(**s) for s in raw.get("shots", ())),
+            shots=tuple(_shot(s) for s in raw.get("shots", ())),
             outcome=raw.get("outcome", ""),
             run_id=raw.get("run_id", ""),
             updated_at=raw.get("updated_at", ""),
@@ -191,6 +191,14 @@ class Event:
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
+
+
+_SHOT_FIELDS = frozenset(f.name for f in fields(Shot))
+
+
+def _shot(raw: dict[str, Any]) -> Shot:
+    """A saved screenshot entry; a field a newer journey added (`variants`...) is left out."""
+    return Shot(**{k: v for k, v in raw.items() if k in _SHOT_FIELDS})
 
 
 def _evidence(raw: dict[str, Any]) -> Evidence:

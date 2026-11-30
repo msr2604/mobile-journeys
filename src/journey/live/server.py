@@ -16,12 +16,25 @@ screenshots from inside the workspace, and never writes.
 The page asks for the state every couple of seconds. The answer carries an `ETag`, a
 fingerprint of the files behind it; when the page sends that tag back and nothing changed,
 the answer is an empty "304 Not Modified" and the picture is not even rebuilt.
+
+A server that runs for days can outlive the code it was started from: journey is updated
+on disk while the old code stays in memory, and a part it loads late, or a saved file in
+a newer shape, then fails. So the server notes a fingerprint of journey's own files when it
+starts (`CodeWatch`), looks again every few seconds when asked, and says in each state
+answer whether the code on disk is newer (`code.newer`, and on a failed answer a line
+saying so). The page then asks for a restart. It does not restart itself: the dashboard
+starts no program, itself included, and code caught half-way through an update could not
+even start again.
 """
 
+import contextlib
+import hashlib
 import json
 import logging
 import re
-from collections.abc import Mapping, Sequence
+import threading
+import time
+from collections.abc import Callable, Mapping, Sequence
 from functools import lru_cache
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -41,6 +54,49 @@ log = logging.getLogger(__name__)
 LOCAL_NAMES = ("127.0.0.1", "localhost", "::1")
 _SHOT = re.compile(rf"^/(files|{THUMBS})/{SHOT_PATH}")
 THUMB_SIDE = 520
+CODE_ROOT = Path(__file__).resolve().parents[1]      # journey's own package folder
+CODE_FILES = ("*.py", "*.js", "*.html", "*.css", "*.toml")
+CODE_CHECK_SECONDS = 3.0
+UPDATED = ("journey was updated on disk since this dashboard started: restart it "
+           "(Ctrl-C in its terminal, then journey serve again).")
+
+
+def code_stamp(root: Path = CODE_ROOT) -> str:
+    """A fingerprint of journey's own code on disk: every source file's path, size and
+    modification time. A file added, removed or changed gives another fingerprint."""
+    parts = []
+    for pattern in CODE_FILES:
+        for path in root.rglob(pattern):
+            if "__pycache__" in path.parts:
+                continue
+            try:
+                stat = path.stat()
+            except OSError:              # removed while we looked: the next look sees it
+                continue
+            parts.append(f"{path.relative_to(root)}:{stat.st_size}:{stat.st_mtime_ns}")
+    return hashlib.sha1("\n".join(sorted(parts)).encode(),
+                        usedforsecurity=False).hexdigest()[:16]
+
+
+class CodeWatch:
+    """Is the code on disk still the code this server started with? It looks again at most
+    every `every` seconds, so a page asking every two seconds costs one look in a few."""
+
+    def __init__(self, stamp: Callable[[], str] = code_stamp,
+                 clock: Callable[[], float] = time.monotonic,
+                 every: float = CODE_CHECK_SECONDS) -> None:
+        self._stamp, self._clock, self._every = stamp, clock, every
+        self.started_with = stamp()
+        self._seen, self._looked = self.started_with, clock()
+        self._lock = threading.Lock()
+        self.told = False                # the terminal was told once
+
+    def newer(self) -> bool:
+        with self._lock:
+            now = self._clock()
+            if now - self._looked >= self._every:
+                self._seen, self._looked = self._stamp(), now
+            return self._seen != self.started_with
 
 
 @lru_cache(maxsize=512)
@@ -56,6 +112,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
     modules: Sequence[dict[str, Any]] = ()  # the modules there are to pick from
     walks: Mapping[str, str] = {}           # what each walk is, in a sentence, by its name
     judged_on: JudgedOn | None = None       # marks the walk each result was judged on
+    code: CodeWatch | None = None           # whether journey changed on disk since the start
 
     def do_GET(self) -> None:
         url = urlsplit(self.path)
@@ -78,6 +135,28 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 self._send(HTTPStatus.NOT_FOUND, b"not found", "text/plain")
         except (JourneyError, ValueError) as err:
             self._send(HTTPStatus.BAD_REQUEST, str(err).encode(), "text/plain; charset=utf-8")
+        except Exception as err:
+            # anything else (often code that changed on disk under this server) is said in
+            # words: a dropped connection looks to the page like a server that is gone
+            log.exception("dashboard: %s failed", url.path)
+            self._failed(f"The dashboard server could not answer ({type(err).__name__}: {err}).")
+
+    def _newer(self) -> bool:
+        """Is journey's code on disk newer than the code running here?"""
+        if self.code is None or not self.code.newer():
+            return False
+        if not self.code.told:
+            self.code.told = True
+            print(UPDATED, flush=True)
+        return True
+
+    def _failed(self, message: str) -> None:
+        newer = self._newer()
+        if newer:
+            message += " " + UPDATED
+        with contextlib.suppress(OSError):  # the page went away, or the answer was half sent
+            self._send(HTTPStatus.INTERNAL_SERVER_ERROR, message.encode(),
+                       "text/plain; charset=utf-8", newer=newer)
 
     def _asked_locally(self) -> bool:
         try:
@@ -90,9 +169,10 @@ class DashboardHandler(BaseHTTPRequestHandler):
         app = find_app(query.get("app", [""])[0], self.workspace.catalog)
         platform = Platform(query.get("platform", ["android"])[0])
         run_id = query.get("run", [""])[0]
-        tag = f'"{state_token(self.workspace, app, platform, run_id)}"'
+        newer = self._newer()
+        tag = f'"{state_token(self.workspace, app, platform, run_id)}{"-newer" if newer else ""}"'
         if self.headers.get("If-None-Match") == tag:
-            self._send(HTTPStatus.NOT_MODIFIED, b"", "application/json", tag=tag)
+            self._send(HTTPStatus.NOT_MODIFIED, b"", "application/json", tag=tag, newer=newer)
             return
         try:
             picture = app_state(self.workspace, app, platform, run_id, self.modules,
@@ -100,12 +180,10 @@ class DashboardHandler(BaseHTTPRequestHandler):
         except (ValueError, KeyError, TypeError, OSError) as err:
             # a saved file that is damaged or was edited by hand: say which app and why
             where = self.workspace.app(app, platform).root
-            message = (f"A saved file of {app.name} could not be read "
-                       f"({type(err).__name__}: {err}). Look in {where}")
-            self._send(HTTPStatus.INTERNAL_SERVER_ERROR, message.encode(),
-                       "text/plain; charset=utf-8")
+            self._failed(f"A saved file of {app.name} could not be read "
+                         f"({type(err).__name__}: {err}). Look in {where}")
             return
-        self._json(picture, tag=tag)
+        self._json({**picture, "code": {"newer": newer}}, tag=tag, newer=newer)
 
     def _shot(self, small: bool, app_id: str, platform: str, run_id: str,
               number: int, walk: str = "", look: str = "") -> None:
@@ -125,12 +203,12 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 return
         self._send(HTTPStatus.OK, full.read_bytes(), "image/png", cache=True)
 
-    def _json(self, data: Any, tag: str = "") -> None:
+    def _json(self, data: Any, tag: str = "", newer: bool = False) -> None:
         self._send(HTTPStatus.OK, json.dumps(data, ensure_ascii=False).encode(),
-                   "application/json", tag=tag)
+                   "application/json", tag=tag, newer=newer)
 
     def _send(self, status: HTTPStatus, body: bytes, kind: str, cache: bool = False,
-              tag: str = "") -> None:
+              tag: str = "", newer: bool = False) -> None:
         self.send_response(status)
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(body)))
@@ -138,6 +216,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         if tag:
             self.send_header("ETag", tag)
+        if newer:                        # the page asks for a restart, whatever the answer
+            self.send_header("X-Journey-Code", "newer")
         self.end_headers()
         self.wfile.write(body)
 
@@ -147,15 +227,18 @@ class DashboardHandler(BaseHTTPRequestHandler):
 
 def make_handler(ws: Workspace, catalogue: Sequence[dict[str, Any]] = (),
                  walks_about: Mapping[str, str] | None = None,
-                 judged_on: JudgedOn | None = None) -> type[BaseHTTPRequestHandler]:
+                 judged_on: JudgedOn | None = None,
+                 code_watch: CodeWatch | None = None) -> type[BaseHTTPRequestHandler]:
     """The handler class for one workspace (the server makes one object per request).
     `catalogue`: the modules there are, described for a person choosing. `walks_about`:
     what each walk is, in a sentence. `judged_on`: marks which walk each module result was
-    judged on, and which are out of date."""
+    judged on, and which are out of date. `code_watch`: tells whether journey's code on
+    disk changed since the server started (None: not watched)."""
     class Handler(DashboardHandler):
         workspace = ws
         modules = catalogue
         walks = walks_about or {}
+        code = code_watch
 
     if judged_on is not None:            # a plain function on a class would be a method
         Handler.judged_on = staticmethod(judged_on)
@@ -167,7 +250,7 @@ def serve(ws: Workspace, port: int = 8787, catalogue: Sequence[dict[str, Any]] =
           walks_about: Mapping[str, str] | None = None,
           judged_on: JudgedOn | None = None) -> None:
     server = ThreadingHTTPServer(("127.0.0.1", port),
-                                 make_handler(ws, catalogue, walks_about, judged_on))
+                                 make_handler(ws, catalogue, walks_about, judged_on, CodeWatch()))
     print(f"journey dashboard: http://127.0.0.1:{port}  (Ctrl-C to stop)", flush=True)
     try:
         server.serve_forever()

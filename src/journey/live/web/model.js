@@ -217,16 +217,36 @@ export function shotUrl(state, journey, shot, small, embedded, look) {
   return `/${kind}/${state.app.id}/${state.app.platform}/${walk}runs/${run}/shots/${number}${small ? ".jpg" : ".png"}`;
 }
 
-// What the header's freshness note says, and how urgent it is.
-export function freshness(state, now, checkedAt, reachable, embedded, staleMs) {
+// What the header's freshness note says, and how urgent it is. `goodAt`: when the last
+// picture that loaded came; a check after it that failed makes what is shown "old".
+export function freshness(state, now, checkedAt, reachable, embedded, staleMs, goodAt = 0) {
   const changed = Math.max(state.book ? new Date(state.book.updated_at).getTime() : 0,
     state.activity ? new Date(state.activity.updated_at).getTime() || 0 : 0);
   const quiet = changed ? now - changed : 0;
   const running = isRunning(state);
   if (embedded) return {tone: "", dot: "", kind: "report", changed};
   if (!reachable) return {tone: "down", dot: "down", kind: "down", changed, since: now - checkedAt};
+  if (goodAt && checkedAt > goodAt) return {tone: "stale", dot: "stale", kind: "old", changed, since: now - goodAt};
   if (!running) return {tone: "", dot: "", kind: "idle", changed};
   const stale = quiet > staleMs;
   return {tone: stale ? "stale" : "", dot: stale ? "stale" : "live", kind: "live", changed,
           since: now - checkedAt, quiet: stale ? quiet : 0};
+}
+
+// What the page knows after one check of the server. A check that fails never takes the
+// picture away: the last one that loaded stays, and the failure is said beside it.
+//   load:    {state, goodAt, checkedAt, error, down, newer}, or null before the first check
+//   outcome: {state} a new picture · {unchanged: true} the same as before ·
+//            {failed: "the server's words", status} it answered with an error ·
+//            {down: "why"} it could not be reached. `newer` (any outcome): journey's code
+//            on disk is newer than the server's, so the server should be restarted.
+export function afterCheck(load, outcome, now) {
+  const was = load || {state: null, goodAt: 0, checkedAt: 0, error: "", down: false, newer: false};
+  if (outcome.down !== undefined) return {...was, error: String(outcome.down || "no answer"), down: true};
+  const newer = outcome.state ? !!(outcome.state.code && outcome.state.code.newer)
+                              : outcome.newer ?? was.newer;
+  if (outcome.state) return {state: outcome.state, goodAt: now, checkedAt: now, error: "", down: false, newer};
+  if (outcome.unchanged) return {...was, goodAt: now, checkedAt: now, error: "", down: false, newer};
+  return {...was, checkedAt: now, down: false, newer,
+          error: String(outcome.failed || "").trim() || `The dashboard server answered ${outcome.status || "with an error"}.`};
 }
