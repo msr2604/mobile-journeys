@@ -27,6 +27,7 @@ from journey.live.server import make_handler
 from journey.live.state import state_token
 from journey.live.terminal import local_time, render
 from journey.report import render_report
+from journey.screen import Element, Observation, screen_to_dict
 from journey.source.model import Scope, SourceMap, SourcePath, SourceScreen
 from journey.workspace import Workspace
 
@@ -349,8 +350,10 @@ def _walked(space: Any, run_id: str, showing: list[list[str]], version: str = "1
         if texts is not None:
             tree = f"shots/{seq:04d}.json"
             (run.root / "shots").mkdir(exist_ok=True)
-            (run.root / tree).write_text(json.dumps({"foreground": APP.android_package,
-                "elements": [{"package": APP.android_package, "text": t} for t in texts]}))
+            elements = tuple(Element(i, "android.widget.TextView", text=t,
+                                     package=APP.android_package) for i, t in enumerate(texts))
+            look = Observation(b"", elements, APP.android_package, (1080, 1920))
+            (run.root / tree).write_text(json.dumps(screen_to_dict(look)))
             row["tree"] = tree
         rows.append(json.dumps(row))
     run.steps.write_text("\n".join(rows) + "\n")

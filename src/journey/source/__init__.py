@@ -1,6 +1,7 @@
 """Stage 2: screens and paths counted from the app's source code (measurement only).
 
-Depends on: journey.catalog, journey.errors. Needs no phone and no model.
+One reader a UI toolkit (android/, ios/, flutter/, react_native/), picked by the app's
+framework. Depends on: journey.catalog, journey.errors. Needs no phone and no model.
 """
 
 from journey.source.analyzer import analyze

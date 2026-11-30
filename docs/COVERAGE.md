@@ -14,12 +14,14 @@ adds what it reached and takes nothing away. See [All walks together](#all-walks
 
 ## What a screen and a path are
 
-Read from source, without building the app (`journey/source`):
+Read from source, without building the app, by one reader for each UI toolkit
+(`journey/source`; the app's `framework` in the catalog picks them):
 
 | Platform | Screens | Paths |
 |---|---|---|
 | Android | activities declared in a manifest (also one whose base class comes from a library, said in a note); concrete `Fragment` / `DialogFragment` subclasses; Jetpack Compose navigation destinations (`composable<Route>`, `composable("route")`, `composable(Screen.Home.route)`) | a line in screen A's code that uses screen B as code (`B(`, `B.`, `B::`); `navigate(X)` or `navigate(X.route)` inside a Compose destination, or in a function it calls (a screen function, a wrapper handed the route, a launcher that puts the route in an Intent) |
 | iOS | concrete `UIViewController` subclasses; SwiftUI views used as a screen (hosting root, `NavigationLink`, sheet, cover, destination) | a line in screen A's code that uses screen B as code |
+| Flutter (both) | widgets shown as routes: `GoRoute` / `GetPage` builders, what `MaterialPageRoute` and other page routes build, named-route tables, `home:` | a navigation call (`Navigator.push` with a page route; `push`, `go`, `pushNamed`... with a path, a route name or a route constant) in the code screen A runs: its widget and State class, the widgets it builds, the functions it calls |
 
 Base classes, test code, build output and third-party folders are skipped. Every path keeps
 the `file:line` of each place it was seen.
@@ -60,18 +62,20 @@ readings go to the step log only. The explorer's model never sees them, and neve
 source map, so the measure cannot leak into the behaviour being measured.
 
 - A screen is **reached** when the referee saw it showing at any step.
-- A Compose destination is **seen by its text**: Android does not name it, so after the
-  walk code compares the step's saved screen (the app's own texts and descriptions) with
-  the words only that destination draws, read from source (the string resources and
-  on-screen literals its code uses, through every function it calls, kept only when no
-  other destination and no code outside the destinations uses them). One of those words on
-  screen means that destination is showing; none means it is not known, and nothing is
-  guessed. The report lists screens seen this way apart (`reached_by_text`).
+- A screen the phone does not name (a Compose destination, a Flutter route) is **seen
+  by its own words**: after the walk code compares the step's saved screen (the app's own texts and
+  descriptions) with the words only that screen draws, read from source by its toolkit's
+  reader (for Compose, the string resources and on-screen literals its code uses, through
+  every function it calls; for Flutter, the literals and translated words of all the code
+  it runs; kept only when no other screen and no code outside the screens uses them). One of those words on screen means that screen is showing; none means it is
+  not known, and nothing is guessed. The report lists screens seen this way apart
+  (`reached_by_text`).
 - A path A → B is **covered** when B came on screen right after an action taken while A was
   showing, or B appeared inside A (an activity and the fragment it hosts).
 
 4. **What can be seen on the phone.** Android says which activity and which fragments are
-   showing, not which Compose destination; a destination is seen by its text instead
+   showing, not which Compose destination or Flutter route; such a screen is seen by its
+   own words instead
    (above). One that is otherwise in scope but draws no words of its own is *unseen*: it
    is counted in the source totals and left out of both fractions, because a walk that
    reaches it cannot be told from one that did not.
@@ -108,9 +112,13 @@ never what the agent said.
 - **Some code screens are not reachable in practice** (behind a server switch, a region, a
   date, an experiment). They stay in the denominator, so real coverage of what a user can
   reach is somewhat higher than the number shown.
-- **Flutter and React Native apps** draw every screen inside one host screen. Their screens
-  are not counted yet, and the referee cannot tell them apart; coverage is reported for
-  native apps only.
+- **Flutter apps** draw every screen inside one host screen, so, as for Compose, a screen
+  is seen by its own words only, and the number is a floor. The Flutter reader is newer
+  and noisier than the native ones: a route built at run time, a dialog or a bottom
+  sheet, and route tables it does not read (`onGenerateRoute`, AutoRoute) are left out and
+  counted in the source map's notes. On Open Food Facts it finds 69 screens and 237
+  paths; 52 screens are in scope, 3 unlinked, and 58 draw words of their own.
+- **React Native apps** are not read yet: their source map is empty and says so.
 - **Jetpack Compose screens** are told apart by their own words. A destination whose only
   words of its own show in one state (an empty list, an error) is missed when the walk
   saw it in another, so for Compose screens the number is a floor. On OneBusAway's latest

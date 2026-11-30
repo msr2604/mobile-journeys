@@ -573,5 +573,5 @@ def _source_line(s: dict[str, int]) -> str:
             f"({s['screens_sign_in']} screens need sign-in, {s['screens_internal']} internal, "
             f"{s['screens_unlinked']} unlinked, {s.get('screens_safety', 0)} behind a "
             "safety limit"
-            + (f", {s['screens_unseen']} Compose screens the referee cannot see"
+            + (f", {s['screens_unseen']} screens the referee cannot tell apart"
                if s.get("screens_unseen") else "") + ")")

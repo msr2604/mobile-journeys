@@ -108,7 +108,7 @@ The design and its decisions: [Architecture](https://github.com/msr2604/mobile-j
 | | Android | iOS |
 |---|---|---|
 | Research | yes | yes |
-| Counting screens and paths from source | native and Compose | native and SwiftUI |
+| Counting screens and paths from source | native, Compose, Flutter | native, SwiftUI, Flutter |
 | Walking the app, coverage, modules | yes | no: iOS is counted from source only |
 
 Ten open-source apps are built in, and any other app works too, including a private one:

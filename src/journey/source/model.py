@@ -12,21 +12,23 @@ class Scope(StrEnum):
     UNLINKED = "unlinked"      # the code shows no way in from the app's start
     SAFETY = "safety"          # opens only after a step the guard never takes (paying,
                                # donating, publishing): no walk can reach it
-    UNSEEN = "unseen"          # a Compose destination that draws no words of its own:
-                               # Android does not say which one is showing, so a walk
+    UNSEEN = "unseen"          # a screen the phone does not name (a Compose destination,
+                               # a Flutter route) that draws no words of its own: a walk
                                # that reaches it cannot be counted
 
 
 @dataclass(slots=True)
 class SourceScreen:
     name: str
-    kind: str                  # activity, fragment, dialog, compose, view_controller, swiftui
+    kind: str                  # activity, fragment, dialog, compose, view_controller,
+    #                            swiftui, flutter
     file: str
     line: int
     scope: Scope = Scope.IN
     why: str = ""              # why it is out of scope, in words a person can check
-    texts: list[str] = field(default_factory=list)   # words only this screen draws (Compose):
-                                                     # how the phone tells it apart
+    texts: list[str] = field(default_factory=list)   # words only this screen draws, for a
+    #                                                  screen the phone does not name: how
+    #                                                  it is told apart
 
 
 @dataclass(slots=True)

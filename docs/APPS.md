@@ -7,12 +7,13 @@ this page. What works today:
 | | Android | iOS |
 |---|---|---|
 | Research | yes | yes |
-| Source counting and coverage | native and Compose apps | native and SwiftUI apps |
+| Source counting and coverage | native, Compose and Flutter apps | native, SwiftUI and Flutter apps |
 | Walking the app | yes | no: iOS is source-count only |
 | Modules (they judge walks) | yes | no |
 
-Flutter and React Native apps can be researched and walked, but their screens cannot be
-counted from source yet (they live inside one host screen and need their own reader).
+React Native apps can be researched and walked, but their screens cannot be counted from
+source yet (they need their own reader). Flutter screens are counted from the app's Dart
+code and, on the phone, told apart by their own words.
 
 ## Add your own app
 
@@ -30,7 +31,14 @@ android_repo = "git@git.acme.example:mobile/shop-android.git"
 ios_repo = "https://git.acme.example/mobile/shop-ios.git"
 # optional: the maker's own web sites, so research can tell first-party pages apart
 sites = ["acme.example"]
+# optional: how the screens are built, which picks the source readers (default "native")
+framework = "native"
 ```
+
+`framework` is one of `native` (the platform's own toolkits: views and Compose on Android,
+UIKit and SwiftUI on iOS), `native-views`, `native-compose`, `uikit`, `swiftui`, `flutter`,
+`react-native` or `compose-multiplatform`. Case and spacing do not count ("React Native"
+is `react-native`); anything else is an error that lists these.
 
 Then use it like any other app: `journey run acme-shop`. An entry with the id of a
 built-in app replaces it, which is how you point one at your own fork.

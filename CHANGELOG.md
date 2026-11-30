@@ -155,6 +155,18 @@ First public version, created by Mayuresh Raut.
   as "unseen". Checked on 52 hand-labelled OneBusAway screenshots (38 named, all rightly;
   14 not known) and on Wikipedia (no screen named wrongly). Source maps made before this
   have no words: run `journey analyze` again.
+- The source count has one reader for each UI toolkit, each in its own package: Android
+  views, Jetpack Compose, UIKit and SwiftUI (React Native has its place and says it is not
+  read yet). An app's `framework` in the catalog picks them: `native` (both of the
+  platform's own), `native-views`, `native-compose`, `uikit`, `swiftui`, `flutter`,
+  `react-native` or `compose-multiplatform`; a misspelt one is an error that lists these.
+  Wikipedia and OneBusAway count the same as before.
+- Coverage tells any screen the phone does not name by its own words, not only a Compose
+  destination, and reads a saved screen through the screen types.
+- A Flutter reader: screens are widgets shown as routes (GoRouter, page routes, named
+  routes, `home:`), paths are the navigation calls in the code each screen runs, and each
+  screen's own words come from its literals and the app's ARB file. What it cannot read is
+  said in the notes. Open Food Facts: 69 screens, 237 paths, 52 screens in scope.
 - Research: two quotes from one page each get their own verdict; a cited page on a
   source-code host is never opened by the quote check ("blocked"); "duplicate of" is read
   however it is written, and two journeys named as each other's duplicate are never both

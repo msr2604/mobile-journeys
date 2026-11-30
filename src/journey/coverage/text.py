@@ -1,31 +1,33 @@
-"""Which Compose destination is showing, told by its own words on the phone's screen.
+"""Which screen is showing, told by its own words on the phone's screen.
 
-Android names the activity in front, not the Compose destination inside it. The source map
-lists, for each destination, the words only it draws (journey.source.texts). When one of
-them is on screen, in the app's own window, that destination is showing; when none is, it is
-not known, and nothing is guessed. Code compares the words; no model is asked.
+The phone names some screens itself (Android: the activity and fragments in front) and not
+others: a Compose destination, a Flutter route, anything a toolkit draws inside one host
+screen. For those, the source map lists the words only that screen draws (the toolkit
+readers in journey.source). When one of them is on the phone's screen, in the app's own
+window, that screen is showing; when none is, it is not known, and nothing is guessed. Code
+compares the words; no model is asked.
+
+A saved screen is read with the screen types (journey.screen), so this module never
+depends on how a look at the phone is written to a file.
 """
 
 import json
-from collections.abc import Mapping
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
 
+from journey.screen import Observation, screen_from_dict
 from journey.source.model import SourceMap
-from journey.source.texts import normal
+from journey.source.words import normal
 
 
-def screen_words(tree: Mapping[str, Any]) -> set[str]:
-    """The texts and descriptions the app in front draws (a saved element tree), as compared."""
-    app = tree.get("foreground", "")
-    return {normal(value) for e in tree.get("elements", ())
-            if e.get("package") == app
-            for value in (e.get("text", ""), e.get("desc", "")) if value}
+def screen_words(obs: Observation) -> set[str]:
+    """The texts and descriptions the app in front draws, as compared."""
+    return {normal(value) for e in obs.elements if e.package == obs.foreground
+            for value in (e.text, e.desc) if value}
 
 
 def saved_words(path: Path) -> frozenset[str]:
-    """`screen_words` of a saved element tree (none if it cannot be read)."""
+    """`screen_words` of a saved look at the phone (none if it cannot be read)."""
     try:
         return _saved_words(str(path), path.stat().st_mtime_ns)
     except OSError:
@@ -35,10 +37,11 @@ def saved_words(path: Path) -> frozenset[str]:
 @lru_cache(maxsize=4096)
 def _saved_words(path: str, _mtime: int) -> frozenset[str]:
     try:
-        tree = json.loads(Path(path).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        raw = json.loads(Path(path).read_text(encoding="utf-8"))
+        obs = screen_from_dict(raw) if isinstance(raw, dict) else None
+    except (OSError, ValueError, TypeError):
         return frozenset()
-    return frozenset(screen_words(tree)) if isinstance(tree, dict) else frozenset()
+    return frozenset(screen_words(obs)) if obs is not None else frozenset()
 
 
 def seen_by_text(source: SourceMap, on_screen: set[str] | frozenset[str]) -> tuple[str, ...]:

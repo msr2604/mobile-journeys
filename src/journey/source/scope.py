@@ -20,9 +20,9 @@ Four rules, applied in this order. Each one writes down *why*, so a person can c
    not screens (adapters, routers). Skipped, and said so, when the code graph is too thin
    to judge single screens.
 4. What the referee can see. Android says which activity and which fragments are showing,
-   not which Compose destination. A destination is told apart by the words only it draws
-   (`texts.py`); one that draws none is "unseen": it is counted, and left out of coverage,
-   because reaching it cannot be seen.
+   not which Compose destination or Flutter route. Such a screen is told apart by the
+   words only it draws (journey.source.words); one that draws none is "unseen": it is
+   counted, and left out of coverage, because reaching it cannot be seen.
 
 The rules are generic words and patterns any app uses; nothing is tuned to one app.
 """
@@ -60,10 +60,12 @@ MIN_LINKED_SHARE = 0.3       # the link rule needs the graph to reach this share
 
 def classify(source: SourceMap, root: Path,
              helper_links: frozenset[tuple[str, str]] = frozenset(),
-             app_rules: Sequence[tuple[str, str, str]] = ()) -> SourceMap:
+             app_rules: Sequence[tuple[str, str, str]] = (),
+             unnamed: frozenset[str] = frozenset()) -> SourceMap:
     """Set scope and reason on every screen and path of `source` (in place) and return it.
     `helper_links`: extra "A reaches B through a helper class" pairs for the link rule.
-    `app_rules`: the app's reviewed (pattern, scope, why) rules from the catalog."""
+    `app_rules`: the app's reviewed (pattern, scope, why) rules from the catalog.
+    `unnamed`: the kinds of screen the phone does not name, seen by their words only."""
     screens = {s.name: s for s in source.screens}
     for s in source.screens:
         words = name_words(s.name)
@@ -86,7 +88,7 @@ def classify(source: SourceMap, root: Path,
             _out(p, Scope.SIGN_IN, f"every call site is under a signed-in check: {gates[0]}")
     _spread(source, screens)
     _unlinked(source, screens, helper_links)
-    _unseen(source, screens)
+    _unseen(source, screens, unnamed)
     return source
 
 
@@ -219,25 +221,28 @@ def _unlinked(source: SourceMap, screens: dict[str, SourceScreen],
             _out(p, Scope.UNLINKED, "one end is unlinked")
 
 
-def _unseen(source: SourceMap, screens: dict[str, SourceScreen]) -> None:
-    """Compose destinations that are otherwise in scope and draw no words of their own, and
-    the paths that touch them."""
+def _unseen(source: SourceMap, screens: dict[str, SourceScreen],
+            unnamed: frozenset[str]) -> None:
+    """Screens the phone does not name (of a kind in `unnamed`) that are otherwise in scope
+    and draw no words of their own, and the paths that touch them."""
     hidden = [s for s in source.screens
-              if s.kind == "compose" and s.scope is Scope.IN and not s.texts]
+              if s.kind in unnamed and s.scope is Scope.IN and not s.texts]
     if not hidden:
         return
     for s in hidden:
-        _out(s, Scope.UNSEEN, "a Compose destination that draws no words of its own: Android "
+        _out(s, Scope.UNSEEN, f"a {s.kind} screen that draws no words of its own: the phone "
                               "does not say which one is showing, so reaching it cannot be "
                               "counted")
     for p in source.paths:
         if p.scope is Scope.IN and any(
                 end in screens and screens[end].scope is Scope.UNSEEN
                 for end in (p.src, p.dst)):
-            _out(p, Scope.UNSEEN, "one end is a Compose destination the phone cannot tell apart")
+            _out(p, Scope.UNSEEN, "one end is a screen the phone cannot tell apart")
+    kinds = ", ".join(sorted({s.kind for s in hidden}))
     source.notes.append(
-        f"{len(hidden)} Compose destinations are counted but left out of coverage: they draw "
-        "no words of their own, so the referee cannot see which one is showing")
+        f"{len(hidden)} screens the phone does not name ({kinds}) are counted but left out "
+        "of coverage: they draw no words of their own, so the referee cannot see which one "
+        "is showing")
 
 
 def _out(item: SourceScreen | SourcePath, scope: Scope, why: str) -> None:

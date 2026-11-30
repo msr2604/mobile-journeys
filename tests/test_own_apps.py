@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from journey.catalog import Platform, all_apps, find_app
+from journey.catalog import Framework, Platform, all_apps, find_app
 from journey.cli import main
 from journey.errors import ConfigError
 from journey.source import checkout
@@ -45,6 +45,27 @@ def test_your_apps_join_the_built_in_ones_and_win_on_the_same_id(tmp_path: Path)
     assert find_app("com.acme.shop", own).id == "acme-shop"
     assert find_app("Acme Shop", own).id == "acme-shop"
     assert all_apps() == all_apps(tmp_path / "missing.toml")  # no file: built-in only
+
+
+@pytest.mark.parametrize(("written", "framework"), [
+    ("native", Framework.NATIVE), ("React Native", Framework.REACT_NATIVE),
+    ("react_native", Framework.REACT_NATIVE), (" Flutter ", Framework.FLUTTER),
+    ("native-compose", Framework.NATIVE_COMPOSE), ("SwiftUI", Framework.SWIFTUI)])
+def test_a_framework_is_read_whatever_its_case_or_spacing(
+        tmp_path: Path, written: str, framework: Framework) -> None:
+    text = f'[[app]]\nid = "acme"\nname = "Acme"\nandroid_package = "a.b"\nframework = "{written}"'
+    (app,) = [a for a in all_apps(catalog(tmp_path, text)) if a.id == "acme"]
+    assert app.framework is framework
+
+
+def test_an_unknown_framework_names_the_ones_allowed(tmp_path: Path) -> None:
+    text = '[[app]]\nid = "acme"\nname = "Acme"\nandroid_package = "a.b"\nframework = "xamarin"'
+    with pytest.raises(ConfigError, match=r"allowed: native, native-views, .*react-native"):
+        all_apps(catalog(tmp_path, text))
+
+
+def test_every_built_in_app_has_a_known_framework() -> None:
+    assert all(isinstance(a.framework, Framework) for a in all_apps())
 
 
 @pytest.mark.parametrize(("text", "says"), [
