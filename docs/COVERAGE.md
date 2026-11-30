@@ -19,9 +19,15 @@ Read from source, without building the app, by one reader for each UI toolkit
 
 | Platform | Screens | Paths |
 |---|---|---|
-| Android | activities declared in a manifest (also one whose base class comes from a library, said in a note); concrete `Fragment` / `DialogFragment` subclasses; Jetpack Compose navigation destinations (`composable<Route>`, `composable("route")`, `composable(Screen.Home.route)`) | a line in screen A's code that uses screen B as code (`B(`, `B.`, `B::`); `navigate(X)` or `navigate(X.route)` inside a Compose destination, or in a function it calls (a screen function, a wrapper handed the route, a launcher that puts the route in an Intent) |
-| iOS | concrete `UIViewController` subclasses; SwiftUI views used as a screen (hosting root, `NavigationLink`, sheet, cover, destination) | a line in screen A's code that uses screen B as code |
+| Android | activities declared in a manifest (also one whose base class comes from a library, said in a note); concrete `Fragment` / `DialogFragment` subclasses; Jetpack Compose navigation destinations (`composable<Route>`, `composable("route")`, `composable(Screen.Home.route)`), and the routes of the app's own route type that a `when` maps to what they draw | a line in screen A's code that uses screen B as code (`B(`, `B.`, `B::`); `navigate(X)` or `navigate(X.route)` inside a Compose destination, or in a function it calls (a screen function, a wrapper handed the route, a launcher that puts the route in an Intent); a route value handed on there (`backStack.add(Route.B)`, `openRoute(Route.B(id))`, `sheetRoute = Route.B`) |
+| iOS | concrete `UIViewController` subclasses; SwiftUI views used as a screen (hosting root, `NavigationLink`, what a sheet, cover or destination shows, the view each case of the app's route enum shows, the root view of the `@main` App's window); a route case shown by no view of its own (`Route.licenses`) | a line in screen A's code that uses screen B as code; for SwiftUI, screen A's code, with the helper views and once-declared functions it uses, making screen B or handing on a route value whose case shows B (`path.append(.b)`, `NavigationLink(value: Route.b)`, `sheet = .b`) |
 | Flutter (both) | widgets shown as routes: `GoRoute` / `GetPage` builders, what `MaterialPageRoute` and other page routes build, named-route tables, `home:`, a page handed to a widget whose page route shows what it is handed; two classes of one name in two files are two screens (`folder/Name`) | a navigation call (`Navigator.push` with a page route; `push`, `go`, `pushNamed`... with a path, a route name or a route constant) in the code screen A runs: its widget and State class, the widgets it builds, the functions it calls |
+
+An app's own route type (a sealed class or enum of routes, also in shared Kotlin
+Multiplatform code) counts only when the code navigates with it: a typed destination, a
+back stack or a navigation path of it, a sheet shown for an optional of it. Its name says
+nothing ("Route" is a bus route in a transit app). Reading or comparing a route
+(`case .home:`, `is Route.Home`, `== .home`) is not opening it.
 
 Base classes, test code, build output and third-party folders are skipped. Every path keeps
 the `file:line` of each place it was seen.
@@ -140,6 +146,14 @@ never what the agent said.
   user's data); Wikipedia's Compose settings screens were named rightly and no other
   screen was named at all. A destination with no words of its own is left out (rule 4).
 - **iOS** is counted from source today; the explorer drives Android, so iOS coverage is not
-  measured yet.
+  measured yet. Each SwiftUI screen already keeps the words only it draws, as no iOS view
+  dump names a SwiftUI view; until iOS is walked, one without words of its own is not
+  ruled out as unseen. Words written through a generated table (`L10n.title`) are not
+  read, so many SwiftUI screens have none yet.
+- **App route types** are read where the code builds and hands on route values in a
+  screen's own code or what it calls by name. A route pushed from a view model reached
+  through an interface, a deep link handler, or a route chosen at run time is not a path;
+  the source map's notes count such places. On MBTA Go, Android has 13 screens and 23
+  paths (9 and 13 in scope), iOS 15 screens and 29 paths.
 - **Coverage is not quality.** Reaching a screen says the agent got there, not that the
   journey through it was the one a user would take. The screenshot strips answer that.

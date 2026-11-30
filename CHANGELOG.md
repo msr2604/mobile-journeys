@@ -282,3 +282,26 @@ First public version, created by Mayuresh Raut.
   the server's own words, and the last picture that loaded stays, faded and marked with
   its age, so a failure never reads as "nothing is running". Saved source maps and
   journey lists with fields a newer journey added still load.
+- The source count reads an app's own route type. On Android: a sealed class, interface
+  or enum named by typed destinations (`composable<Route.Home>`), held on a back stack
+  (`backStack: List<Route>`) or extending Navigation 3's `NavKey`, also in shared Kotlin
+  Multiplatform code; a `when` that maps routes to what they draw is a set of
+  destinations, and a route value handed on (`openRoute(Route.Detail(id))`,
+  `backStack.add(Route.Item)`, `sheetRoute = Route.Map`) is a path. A function handed on
+  (`::onAdd`) is followed like a call, and test source sets named `fooTest` are skipped.
+  On iOS (SwiftUI): the start screen is what the phone app's `@main` App shows in its
+  `WindowGroup` (another target's App, a test host or a UIKit app delegate keeps the old
+  rule); an enum the code navigates with (`navigationDestination(for:)`, a stack of it,
+  `.sheet(item:)` on an optional of it, `path.append`) maps each case to the view its
+  `switch` or `if case` shows; what a sheet, cover or destination shows inside an `if let`
+  or a `NavigationStack` is a screen; a path is a screen's code, with the helper views and
+  once-declared functions it uses, making a screen or handing a route value on. Each
+  SwiftUI screen keeps the words only it draws (`Text`, `Button`, `navigationTitle`,
+  `NSLocalizedString`, `String(localized:)`, read through `Localizable.xcstrings` and
+  `.strings`); iOS is not walked yet, so a SwiftUI screen without words of its own stays
+  in scope. Notes say what is not read: route values outside every screen's code, route
+  cases that show no view found. MBTA Go: Android 13 screens and 23 paths (9 and 13 in
+  scope, was 6 paths and 1 in scope); iOS 15 screens and 29 paths, all but one screen in
+  scope (was none). Wikipedia Android and OneBusAway Android count the same; Wikipedia
+  iOS has 5 more paths, OneBusAway iOS 3 more screens and 3 more paths, Pocket Casts iOS
+  9 more screens and 28 more paths.

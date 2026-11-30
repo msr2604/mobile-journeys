@@ -4,7 +4,7 @@ Android names the activity in front, not the Compose destination or the Flutter 
 inside it. A toolkit reader gathers who draws which words (each screen's code, and the code
 of everything it calls); the words drawn by exactly one screen, and by no code outside the
 screens, are that screen's own. When one of them is on the phone's screen, that screen is
-showing (journey.coverage.text). Words with a placeholder (`%1$s`, `{name}`), keys and very
+showing (journey.coverage.text). Words with a placeholder (`%1$s`, `%@`, `{name}`), keys and very
 short words are left out: they say nothing about which screen is up.
 """
 
@@ -12,7 +12,7 @@ import re
 
 MIN_LENGTH = 4           # shorter words ("OK", "Map") are too likely to be drawn anywhere
 OUTSIDE = ""             # the holder for code outside every screen
-_PLACEHOLDER = re.compile(r"%(?:\d+\$)?[-#+ 0,(]*\d*(?:\.\d+)?[a-zA-Z%]|\{\w*\}")
+_PLACEHOLDER = re.compile(r"%(?:\d+\$)?[-#+ 0,(]*\d*(?:\.\d+)?[a-zA-Z%@]|\{\w*\}")
 # a key, an id, a colour or a pattern, not words: "home.starredStops", "arrivals_board"
 _CODE_LIKE = re.compile(r"\S*[_.#:/@\\]\S*|[a-z]+[A-Z]\w*")
 
