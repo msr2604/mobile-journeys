@@ -305,3 +305,12 @@ First public version, created by Mayuresh Raut.
   scope (was none). Wikipedia Android and OneBusAway Android count the same; Wikipedia
   iOS has 5 more paths, OneBusAway iOS 3 more screens and 3 more paths, Pocket Casts iOS
   9 more screens and 28 more paths.
+- Every journey of a walk starts from the emulator snapshot when one is set: it is loaded
+  again (light mode set again, then the app opened) before each journey and each look
+  around, in the walk of the list, the second pass and a walk by ear. Before, it was
+  loaded once a walk and the app only reopened between journeys, so a journey that
+  changed the app's language, region or theme left it changed for the journeys after it.
+  A step's `fresh_start` now means the app started from the snapshot (`reopened` says it
+  was just opened); `run.json` counts the loads and their seconds, shown on the
+  dashboard. Without a snapshot the run says settings may carry between journeys, and
+  `journey run`, `explore` and `build` print a warning.

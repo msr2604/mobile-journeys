@@ -35,7 +35,13 @@ from journey.device.conditions import (
     Condition,
     language,
 )
-from journey.errors import ConfigError, DeviceError, JourneyError, PlanLimitError
+from journey.errors import (
+    ConfigError,
+    DeviceError,
+    JourneyError,
+    NotRestoredError,
+    PlanLimitError,
+)
 from journey.explore import (
     Explorer,
     ExploreResult,
@@ -49,6 +55,7 @@ from journey.explore import (
     read_steps,
 )
 from journey.explore import prompts as explore_prompts
+from journey.explore.agent import NO_SNAPSHOT
 from journey.lessons import LessonBook, Reflection, collect, reflect
 from journey.live import app_state
 from journey.llm import LLM, AnthropicAPILLM, ClaudeCodeLLM
@@ -96,6 +103,13 @@ class Context:
         """The emulator snapshot a walk starts from: the one named on the command line,
         else this app's own, else the one in the settings ("" when none is set)."""
         return named or self.app.snapshot or self.settings.snapshot
+
+    def snapshot_warning(self, named: str = "") -> str:
+        """One line for a command about to walk without a snapshot ("" with one): the app
+        is then only reopened between journeys, and what one journey switched stays."""
+        if self.snapshot(named):
+            return ""
+        return f"warning: {NO_SNAPSHOT} (save one with `journey snapshot save NAME`)"
 
     def stop_requested(self) -> bool:
         return (self.space.root / "stop").exists()
@@ -185,8 +199,8 @@ def explore(ctx: Context, serial: str = "", snapshot: str = "", rewalk: bool = F
                     max_free_moves=ctx.settings.max_free_moves, should_stop=ctx.stop_requested,
                     settle_seconds=ctx.settings.settle_seconds, theme=LIGHT,
                     variants=variants, probes=probes,
-                    # after the look in Settings and menus: the snapshot again, in light mode
-                    fresh_phone=_fresh(phone, snapshot) if snapshot else None)
+                    # every journey starts from the snapshot, in light mode
+                    fresh_phone=_restorer(phone, snapshot, package))
                 with applied(phone, LIGHT_MODE):     # the walk of the list is a light walk
                     result = explorer.run()
                 activity.note(result.stopped)
@@ -372,7 +386,8 @@ STOPPED = "stopped by a person (`journey stop`) before this walk began"
 def build(ctx: Context, picked: Sequence[modules.Pick], journey_ids: Sequence[str] = (),
           serial: str = "", rewalk: bool = False, walk: bool = True, llm: LLM | None = None,
           device: AndroidDevice | None = None, snapshot: str = "",
-          say: Callable[[str], None] = lambda line: None) -> dict[str, Any]:
+          say: Callable[[str], None] = lambda line: None,
+          warn: Callable[[str], None] = lambda line: None) -> dict[str, Any]:
     """Run the picked modules on the named journeys (default: every completed journey).
 
     A module judges what a walk saved. Walks that are missing are made first, on the
@@ -380,7 +395,8 @@ def build(ctx: Context, picked: Sequence[modules.Pick], journey_ids: Sequence[st
     makes every needed walk again. Every walk starts from the emulator snapshot that is
     set (`snapshot`, the app's own, or the setting), and a walk under a setting follows
     the light walk's moves where it can. Only `results.json` and the scratch walks are
-    written; the journey list and its runs are not touched."""
+    written; the journey list and its runs are not touched. `warn`: told once, before the
+    first walk, when there is no snapshot to start each journey from."""
     book = read_book(ctx.space)
     if book is None:
         raise ConfigError(f"no journeys yet: run `journey research {ctx.app.id}` first")
@@ -405,6 +421,8 @@ def build(ctx: Context, picked: Sequence[modules.Pick], journey_ids: Sequence[st
                 covered.update(ids)
                 kind = CAPTURE
             walks_made += 1
+            if walks_made == 1 and ctx.snapshot_warning(snapshot):
+                warn(ctx.snapshot_warning(snapshot))
             activity.step(*walk_step(kind), total=len(ids))
             left = walk_for_modules(ctx, kind, ids, plain, serial, llm, device, snapshot,
                                     first=walks_made == 1,
@@ -561,7 +579,9 @@ def _walk(ctx: Context, kind: str, chosen: list[dict[str, Any]], main: dict[str,
             # a pass that follows the light walk starts where it started: what that walk
             # measured of the app's theme holds, and is not found out again move by move
             theme_measured=replayer is not None and bool(plain) and all(
-                w.theme == LIGHT and w.theme_seen == LIGHT for w in plain.values()))
+                w.theme == LIGHT and w.theme_seen == LIGHT for w in plain.values()),
+            # every journey starts from the snapshot, as in the walk it may follow
+            fresh_phone=_restorer(phone, snapshot, package))
         try:
             with applied(phone, LIGHT_MODE):         # the phone is put back whatever happens
                 ended = explorer.run()
@@ -573,11 +593,26 @@ def _walk(ctx: Context, kind: str, chosen: list[dict[str, Any]], main: dict[str,
         return ended.stopped
 
 
-def _fresh(phone: AndroidDevice, snapshot: str) -> Callable[[], None]:
-    """Put the phone back as the run started: the snapshot loaded again, and the light mode
-    the walk is made in set again (a snapshot carries the mode it was saved in)."""
+def _restorer(phone: AndroidDevice, snapshot: str, package: str
+              ) -> Callable[[], None] | None:
+    """How every walk puts the phone back as it started, before each journey: the snapshot
+    loaded again (which waits for the phone to come back), the app seen to be there, and
+    the light mode the walk is made in set again (a snapshot carries the mode it was saved
+    in). The explorer opens the app after it. None without a snapshot: nothing can be put
+    back, and the walk says so (journey.explore.agent.NO_SNAPSHOT).
+
+    The one place this is done, for every kind of walk: the light walk, the second pass, a
+    walk by ear. Raises DeviceError (NotRestoredError when the app is gone); the walk then
+    ends, and nothing more is pressed on that phone."""
+    if not snapshot:
+        return None
+
     def put_back() -> None:
+        log.info("loading emulator snapshot %s again", snapshot)
         phone.load_snapshot(snapshot)
+        if not phone.installed(package):
+            raise NotRestoredError(f"{package} is not on {phone.serial} after the snapshot "
+                                   f"{snapshot!r} was loaded again")
         phone.set_night_mode(for_android(LIGHT_MODE).night)
     return put_back
 

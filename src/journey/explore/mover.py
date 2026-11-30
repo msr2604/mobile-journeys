@@ -136,7 +136,8 @@ class Mover:
         self._last_signature = ""
         self._last_png = b""
         self._last_acted = False
-        self._fresh_start = True         # the next step follows an app (re)start
+        self._reopened = True            # the next step follows an app (re)start
+        self._fresh_start = False        # ...one from the walk's snapshot, nothing carried over
         self._misses = 0                 # moves in a row the agent itself said did not work
         self._last_refused = False       # the guard refused the previous action
         self._went_out = False           # the last move ended up in another app
@@ -175,15 +176,17 @@ class Mover:
         """What second looks that finished after the last step cost."""
         return self._closer.late_cost()
 
-    def restart_app(self, notices: list[str]) -> None:
-        """Reopen the app at its start (each walk begins from there)."""
+    def restart_app(self, notices: list[str], fresh: bool = False) -> None:
+        """Reopen the app at its start (each walk begins from there). `fresh`: the phone
+        was just put back to the walk's snapshot, so nothing an earlier journey changed is
+        left; only then does the next step say `fresh_start`."""
         try:
             self._executor.restart_app()
         except DeviceError as err:
             self._failures += 1
             notices.append(f"the app could not be reopened: {err}")
         self._last_acted = False
-        self._fresh_start = True
+        self._reopened, self._fresh_start = True, fresh
         self._last_move = None
         self._no_effect.forget()
 
@@ -217,6 +220,7 @@ class Mover:
             showing = self._showing()        # read with the screenshot, before any action
             looked = time.monotonic()
             fresh_start, self._fresh_start = self._fresh_start, False
+            reopened, self._reopened = self._reopened, False
             turn = self._replay(focus_id, obs, setup)
             self._replaying = turn is not None
             spent = Spent()
@@ -253,8 +257,8 @@ class Mover:
                 self._replayer.missed(focus_id)      # the model decides the next move
         timing = (round(looked - started, 1), round(time.monotonic() - decided, 1),
                   round(time.monotonic() - started, 1))
-        self._record_step(focus_id, turn, obs, action, outcome, showing, fresh_start, timing,
-                          spent, ending)
+        self._record_step(focus_id, turn, obs, action, outcome, showing,
+                          (reopened, fresh_start), timing, spent, ending)
         notices += self._closer.told
         history.append(f"{turn.screen}: {action} -> {outcome.detail}")
         del history[:-HISTORY]
@@ -422,7 +426,7 @@ class Mover:
             notices.append(f"the phone did not respond: {err}")
 
     def _record_step(self, focus_id: str, turn: Turn, obs: Observation, action: str,
-                     outcome: Outcome, showing: tuple[str, ...], fresh_start: bool,
+                     outcome: Outcome, showing: tuple[str, ...], start: tuple[bool, bool],
                      timing: tuple[float, float, float], spent: Spent,
                      ending: bool) -> None:
         """Save the screenshot, attach it to the journey, log the step, and remember what
@@ -451,7 +455,8 @@ class Mover:
             showing=showing, thinking=turn.thinking, action=action,
             outcome=outcome.detail, done=outcome.done, shot=shot_file, signature=fingerprint,
             thumb=thumb, prev_worked=turn.worked.value, prev_note=turn.result_note,
-            fresh_start=fresh_start, look_s=timing[0], act_s=timing[1], total_s=timing[2],
+            reopened=start[0], fresh_start=start[1], look_s=timing[0], act_s=timing[1],
+            total_s=timing[2],
             relooks=self._relooks, settled=self._settled, reads=tuple(self._step_reads),
             probe=probe_file, tree=tree_file,
             kind="" if ending else turn.action.type.value, target=outcome.target,
@@ -470,7 +475,7 @@ class Mover:
         self._last_acted = outcome.done and turn.action.type not in (
             ActionType.WAIT, ActionType.RESTART)
         if outcome.done and turn.action.type is ActionType.RESTART:
-            self._fresh_start = True
+            self._reopened = True            # reopened, not put back: not a fresh start
 
     def end_showing(self, journey_id: str) -> bool:
         """The walk of `journey_id` is over before its moves to show the result were used

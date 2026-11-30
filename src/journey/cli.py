@@ -246,10 +246,18 @@ def _analyze(ctx: pipeline.Context, args: argparse.Namespace) -> None:
 
 
 def _explore(ctx: pipeline.Context, args: argparse.Namespace) -> int:
+    _warn_without_snapshot(ctx, args)
     result = pipeline.explore(ctx, args.serial, args.snapshot, args.rewalk,
                               capture=_capture(args))
     print(f"explore: {result.moves} moves; {result.stopped}")
     return exit_code(result.stopped)
+
+
+def _warn_without_snapshot(ctx: pipeline.Context, args: argparse.Namespace) -> None:
+    """One line before a walk with no snapshot to start each journey from."""
+    line = ctx.snapshot_warning(args.snapshot)
+    if line:
+        print(line, file=sys.stderr)
 
 
 def _capture(args: argparse.Namespace) -> tuple[str, ...]:
@@ -359,6 +367,7 @@ def _build(ctx: pipeline.Context, args: argparse.Namespace) -> int:
             activity.step(pipeline.SOURCE[0])
             print(_source_line(pipeline.analyze_source(ctx).summary()))
         if "walk" in stages and ran_its_course(ended):
+            _warn_without_snapshot(ctx, args)
             result = pipeline.explore(ctx, args.serial, args.snapshot)
             print(f"explore: {result.moves} moves; {result.stopped}")
             ended = result.stopped
@@ -368,7 +377,8 @@ def _build(ctx: pipeline.Context, args: argparse.Namespace) -> int:
         if not picked or not ran_its_course(ended):
             return exit_code(ended)
         results = pipeline.build(ctx, picked, tuple(args.journey), args.serial, args.rewalk,
-                                 walk=not args.no_walk, snapshot=args.snapshot, say=print)
+                                 walk=not args.no_walk, snapshot=args.snapshot,
+                                 say=print, warn=lambda line: print(line, file=sys.stderr))
     counts = results["scorecard"]["counts"]
     print(f"build: {len(results['journeys'])} journeys have results; accessibility "
           f"scorecard: {counts['fails']} rules with evidence against them, "

@@ -109,6 +109,15 @@ stops at the step that would publish, pay or reach another person.
 - Every walk starts from the emulator snapshot that is set (`--snapshot NAME`, the app's
   own in `apps.toml`, or `JOURNEY_SNAPSHOT`). `journey snapshot save NAME` saves the
   emulator as it is; journey never saves or deletes one on its own.
+- With a snapshot, every journey and every look around starts from it, in every kind of
+  walk (the walk of the list, the second pass, a walk by ear): the snapshot is loaded
+  again, light mode set again, then the app opened. So nothing one journey changed (a
+  language, a region, a theme, data it cleared) is there for the next. A step's
+  `fresh_start` means exactly this. If the snapshot cannot be loaded again, nothing more
+  is walked on that phone.
+- Without a snapshot the app is only stopped and reopened between journeys, so what one
+  journey switched stays switched. The run says so (`not_fresh` in `run.json`, no step
+  with `fresh_start`), and `journey run`, `explore` and `build` print a warning first.
 - When a screen is gone after it was photographed, code presses nothing to bring it
   back: it cannot tell a menu that the switch closed from a message that went away by
   itself, and a second press of "Save" would undo it. The agent is told, looks at the
