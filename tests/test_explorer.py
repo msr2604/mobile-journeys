@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from fakes import FakeClock, FakeLLM, FakePhone, FakeScreen, el, failing
+from fakes import PNG, FakeClock, FakeLLM, FakePhone, FakeScreen, el, failing
 from journey.book import Book, BookStore, Journey, JourneyOp, Origin, Status
 from journey.catalog import Platform, find_app
 from journey.errors import DeviceError, PlanLimitError
@@ -25,6 +25,7 @@ from journey.explore.prompts import SYSTEM
 from journey.explore.turn import Action, ActionType
 from journey.llm import Request
 from journey.safety import Guard
+from journey.screen import Observation
 from journey.stopping import QuietWindow
 from journey.workspace import AppSpace
 
@@ -993,3 +994,55 @@ def test_a_claim_the_check_did_not_see_stays_unverified_when_the_moves_run_out(
     explorer.run()
     assert (book.journeys[0].status, book.journeys[0].check) == (
         Status.UNVERIFIED, "a dialog is open")
+
+
+GATED = {"op": "add", "name": "See bikes on the map", "goal": "find a bike nearby",
+         "entry_point": "the map's layers button", "steps": ["Tap \"Layers\"", "Tap \"Bikes\""],
+         "conditions": [{"kind": "region", "detail": "only where bike share runs"},
+                        {"kind": "feature_flag", "detail": "Experimental regions on"}]}
+
+
+def gated_prompt(moves_used: int, origin: Origin = Origin.RESEARCH) -> str:
+    book = Book(APP.id, "android", clock=FakeClock().now)
+    op = JourneyOp.parse(GATED)
+    assert op is not None
+    book.apply(op, origin.value, origin)
+    obs = Observation(png=PNG, elements=(el(0, "Layers"),), foreground=PACKAGE,
+                      size=(1080, 2400))
+    _, prompt = prompts.turn_parts(APP, Platform.ANDROID, obs, book.journeys, book.journeys[0],
+                                   moves_used, 30, [], [])
+    return prompt
+
+
+def test_the_agent_is_told_what_a_journey_depends_on_and_when_to_give_up() -> None:
+    prompt = gated_prompt(moves_used=3)
+    assert "Only available under:" in prompt
+    assert "region: only where bike share runs" in prompt
+    assert "feature_flag: Experimental regions on" in prompt
+    assert f"within {prompts.PRECONDITION_SCREENS} moves" in prompt
+    assert "Likely starts at: the map's layers button" in prompt
+    assert "stop now" not in prompt                              # not yet
+    late = gated_prompt(moves_used=prompts.PRECONDITION_SCREENS)
+    assert "stop now (blocked, precondition_not_met)" in late
+    text = " ".join(SYSTEM.split())
+    assert "one setting or one region switch" in text
+    assert "stopped_by precondition_not_met" in text
+    assert "end on a screen where the change shows" in text       # a setting's effect
+
+
+def test_names_from_research_are_hints_to_match_by_meaning() -> None:
+    assert "names are hints, match by meaning" in gated_prompt(0)
+    assert "names are hints" not in gated_prompt(0, Origin.EXPLORER)   # seen in the app
+    assert "match them by meaning, not by exact text" in " ".join(SYSTEM.split())
+
+
+def test_a_walk_stopped_by_an_unmet_condition_is_blocked_not_missing(tmp_path: Path) -> None:
+    clock, device = FakeClock(), phone()
+    script = iter([{**turn(state="blocked", note="no bike share in this region"),
+                    "stopped_by": "precondition_not_met"}])
+    llm = FakeLLM(lambda request: next(script, turn()), clock, seconds=70)
+    explorer, book, _ = setup(tmp_path, llm, clock, device, ["See bikes on the map"],
+                              max_free_moves=0)
+    explorer.run()
+    journey = book.journeys[0]
+    assert (journey.status, journey.stopped_by) == (Status.BLOCKED, "precondition_not_met")

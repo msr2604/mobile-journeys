@@ -4,7 +4,7 @@ The journey list ("book"): the one piece of state every stage shares.
 
 | | |
 |---|---|
-| **Holds** | every journey of one app: its goal, steps, sources, status, screenshots |
+| **Holds** | every journey of one app: its goal, where it starts, steps, the conditions it depends on, sources, status, screenshots |
 | **Changes through** | small operations (add, update, remove) and status changes, each logged as an event |
 | **Saved as** | `book.json` (the list now) and `events.jsonl` (every change, in order) |
 | **Depends on** | `workspace.py`, `errors.py` |
@@ -34,7 +34,9 @@ flowchart LR
 The stages never call each other; they only meet here. That is what lets research finish
 one day and the walk start the next, and what lets every view show the same thing.
 Every change goes through `Book`, which keeps the rules: a completed journey cannot be
-removed, and what the app showed outranks what a web page said.
+removed, and what the app showed outranks what a web page said. A journey's conditions
+(region, account type, feature flag, hardware, paid tier, platform) are plain data,
+checked when a model sends them; a book saved before they existed opens with none.
 
 ## Inside
 

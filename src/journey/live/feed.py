@@ -20,7 +20,9 @@ FINAL = {"completed": "Says it is done", "blocked": "Stopped at a safety limit",
 CHECKED = {"completed": "Done, confirmed", "unverified": "Said done, not confirmed"}
 STOPPED = {"sign_in": "needs sign-in", "payment": "costs money", "publishing": "would publish",
            "guard": "the guard refused", "missing_data": "the phone lacks something",
-           "not_offered": "the app does not offer it", "out_of_moves": "ran out of moves",
+           "not_offered": "the app does not offer it",
+           "precondition_not_met": "not available in this setup",
+           "out_of_moves": "ran out of moves",
            "interrupted": "the run was interrupted", "other": "other"}
 VERB = {"added": "added", "updated": "updated", "removed": "removed"}
 WHO = {"research": "Research", "consolidate": "Tidy-up", "explorer": "Explorer",

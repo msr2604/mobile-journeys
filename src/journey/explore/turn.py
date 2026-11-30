@@ -35,7 +35,8 @@ class Worked(StrEnum):
 
 # why a journey ends without its result: the reasons the agent itself may give
 STOP_REASONS = (Stopped.SIGN_IN, Stopped.PAYMENT, Stopped.PUBLISHING, Stopped.GUARD,
-                Stopped.MISSING_DATA, Stopped.NOT_OFFERED, Stopped.OTHER)
+                Stopped.MISSING_DATA, Stopped.PRECONDITION_NOT_MET, Stopped.NOT_OFFERED,
+                Stopped.OTHER)
 DIRECTIONS = ("down", "up", "left", "right")
 COORD_MAX = 1000                       # x, y are given in 0..1000 of the screenshot
 

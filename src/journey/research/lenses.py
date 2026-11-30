@@ -17,6 +17,12 @@ FIRST_ROUND: tuple[Lens, ...] = (
     Lens("everyday",
          "What do people do with it day to day, step by step? Read the help centre, FAQ, user "
          "guides, tutorials and how-to articles."),
+    Lens("first-party",
+         "The maker's own lists of what the app does: its store listing and the 'what's new' "
+         "notes of recent versions, its help centre, FAQ and support pages. These name "
+         "features, settings and where they sit more completely than anyone else. Note when "
+         "they say a feature is only for some regions, accounts, devices or plans. Never "
+         "the app's code repository or its translation files."),
     Lens("setup-and-settings",
          "First launch, onboarding, settings, personalisation, offline use, data and less "
          "common tasks. Read help pages, release notes and the product blog."),

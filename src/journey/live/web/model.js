@@ -17,7 +17,8 @@ export const STATUS = {
 export const STOPPED = {
   sign_in: "needs sign-in", payment: "costs money", publishing: "would publish",
   guard: "the guard refused", missing_data: "the phone lacks something",
-  not_offered: "not offered", out_of_moves: "ran out of moves", interrupted: "interrupted",
+  not_offered: "not offered", precondition_not_met: "not available in this setup",
+  out_of_moves: "ran out of moves", interrupted: "interrupted",
   other: "other",
 };
 

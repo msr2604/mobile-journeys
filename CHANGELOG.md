@@ -192,3 +192,16 @@ First public version, created by Mayuresh Raut.
   README.
 - Every GitHub action the workflows use is pinned to the commit of its release (the version
   is kept in a comment), so a moved tag cannot change what runs.
+- Research writes down what a journey depends on when a source says so: a region or
+  language, a kind of account, a feature flag or experimental setting, hardware, a paid
+  tier, a platform. The conditions are kept on the journey (a book saved before opens
+  with none). The agent may make one direct, safe change to meet one; if the feature is
+  still not there after 12 moves it stops as "not available in this setup"
+  (`precondition_not_met`), not "not in the app". A journey that changes a setting ends
+  on a screen that shows its effect (research prompts `research-6`, explorer prompts
+  `explore-11`).
+- Research reads the maker's own lists of features first (store "what's new" notes, help,
+  FAQ and support pages), never the app's code repository or its translation files;
+  translation hosts are blocked like code hosts. Each journey has a guessed entry point,
+  and the names research gives buttons and screens are hints the agent matches by
+  meaning, not exact text.

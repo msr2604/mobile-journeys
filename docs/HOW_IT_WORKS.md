@@ -29,14 +29,20 @@ flowchart LR
 
 1. **Research** reads only public information and thinks from the user's side: what
    brings someone to this app, and how do they move through it? The result is a ranked
-   list of journeys, each with a goal, its steps, and the web pages that back it.
+   list of journeys, each with a goal, where it likely starts, its steps, the
+   *conditions* it depends on when a source names them (a region, a kind of account, a
+   feature flag, hardware, a paid tier, a platform), and the web pages that back it. The
+   maker's own pages (store notes, help, FAQ) come first; never its code or strings.
 2. **Source** counts the app's screens and the paths between them in its source code
    (Android and iOS). This is a measuring stick only: the agent never sees it.
 3. **Explore** has an AI agent use the app on an Android emulator the way a person would
    (Android only: an iOS app is counted from source, never walked). It walks
    every journey, saves a screenshot of every screen on the way, and keeps the list true to
    the app: it adds journeys it finds, corrects ones that differ, and removes ones the app
-   does not offer. What the app showed outranks what a web page said.
+   does not offer. What the app showed outranks what a web page said. Names from research
+   are hints, matched by meaning. A journey whose condition this setup does not meet
+   stops early as "not available in this setup", which is not the same as "not in the
+   app".
 
 Both research and exploration stop by the same rule: **nothing new for two minutes.** For
 research, new means a new journey. For exploration it also means a kind of screen not
@@ -86,7 +92,7 @@ stateDiagram-v2
     to_walk --> walking: the agent starts
     walking --> completed: done, and the second look agrees
     walking --> said_done_not_confirmed: done, but even after 3 more moves the screenshots do not show it
-    walking --> stopped_at_a_safety_limit: the next step would pay, sign in or publish
+    walking --> stopped_at_a_safety_limit: the next step would pay, sign in or publish, or a condition is not met here
     walking --> not_in_the_app: the app does not offer it
     walking --> not_finished: out of moves
     to_walk --> needs_sign_in: needs an account (left out of scope)

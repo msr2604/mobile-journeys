@@ -6,7 +6,7 @@ only, never from the app's source and never from the app itself.
 | | |
 |---|---|
 | **Takes in** | an app's name and its public pages: store listing, help pages, release notes, reviews |
-| **Gives back** | a ranked list of journeys, each with a goal, steps and the quotes that back it |
+| **Gives back** | a ranked list of journeys, each with a goal, a guessed entry point, steps, the conditions it depends on and the quotes that back it |
 | **Uses a model** | yes, with web search and fetch and nothing else |
 | **Depends on** | the journey list (`book`), the model interface, `stopping.py` |
 
@@ -36,11 +36,20 @@ flowchart LR
   citation. Code looks the new words up on the page again and keeps them only if they are
   there; a quote the model leaves or cannot fix stays marked "not found". The reply is
   kept as `round-NN-repair.json`.
+- **The maker's own pages come first.** One first-round lens reads the app's store listing
+  and its "what's new" notes, its help centre, FAQ and support pages: they list features
+  most completely. Never its code repository or its translation files.
+- **Names are hints.** The buttons and screens a journey names are research's guesses
+  until a walk sees them; the explorer is told to match them by meaning, not exact text.
+- **Conditions are written down.** When a source says a journey is only available under
+  something (a region or language, a kind of account, a feature flag or experimental
+  setting, hardware, a paid tier, a platform), it is kept on the journey as a condition,
+  so the walk can tell "not in this setup" from "not in the app". None is guessed.
 - **Completeness is estimated.** Every search that finds a journey is recorded, which
   gives "found N of about M" and not only "we stopped finding more".
 - **Research stays off the app's source**, so it stays independent of the code: pages on
-  source-code hosts and their copies, app-binary sites and the app's own repository hosts are refused to
-  the model's page fetches and left out of its web search results, and the quote check
+  source-code hosts and their copies, translation hosts (the app's strings), app-binary
+  sites and the app's own repository hosts are refused to the model's page fetches and left out of its web search results, and the quote check
   never opens one (it is marked "blocked"). On the Claude plan a hook of journey's own adds
   them to every search's blocked sites, and a search whose hook cannot run is refused.
 

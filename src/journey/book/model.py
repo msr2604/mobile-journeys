@@ -40,6 +40,7 @@ class Stopped(StrEnum):
     GUARD = "guard"                # the safety guard refused the way forward
     MISSING_DATA = "missing_data"  # it needs something the phone does not have (location...)
     NOT_OFFERED = "not_offered"    # the app does not have it
+    PRECONDITION_NOT_MET = "precondition_not_met"  # a condition it depends on is not met here
     OUT_OF_MOVES = "out_of_moves"  # the move budget ran out
     INTERRUPTED = "interrupted"    # the run was stopped or failed mid-walk
     OTHER = "other"
@@ -68,6 +69,25 @@ class Evidence:
 
     def with_checked(self, checked: Checked) -> "Evidence":
         return replace(self, checked=checked)
+
+
+# What a journey can depend on, beyond the app itself. Data, never a branch in the code:
+# "platform" is a condition like the others, read by whoever walks the journey.
+CONDITION_KINDS = ("region", "account_type", "feature_flag", "hardware", "paid_tier",
+                   "platform")
+
+
+@dataclass(frozen=True, slots=True)
+class Condition:
+    """One thing a journey is only available under, as a source said it: a region or
+    language, a kind of account, a feature flag or experimental setting, a piece of
+    hardware, a paid tier, a platform."""
+
+    kind: str            # one of CONDITION_KINDS
+    detail: str          # in plain words ("only in regions with bike share")
+
+    def describe(self) -> str:
+        return f"{self.kind}: {self.detail}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,11 +123,19 @@ class Journey:
     check: str = ""                        # what the second look said about "completed"
     needs_first: str = ""                  # what has to be set or true before the steps work
     app_note: str = ""                     # what the walk saw in the app that differed
+    conditions: tuple[Condition, ...] = ()  # what it is only available under (region...)
+    entry_point: str = ""                  # where in the app it probably starts (a guess)
 
     @property
     def checked_in_app(self) -> bool:
         """The walk corrected it from what the app showed, or walked it to its result."""
         return bool(self.app_note) or self.status is Status.COMPLETED
+
+    @property
+    def labels_are_hints(self) -> bool:
+        """The names of buttons and screens in it are research's guesses, not yet seen in
+        the app."""
+        return self.origin is Origin.RESEARCH and not self.checked_in_app
 
     def with_(self, **changes: Any) -> Self:
         return replace(self, **changes)
@@ -137,6 +165,8 @@ class Journey:
             check=raw.get("check", ""),
             needs_first=raw.get("needs_first", ""),
             app_note=raw.get("app_note", ""),
+            conditions=conditions_of(raw.get("conditions", ())),
+            entry_point=raw.get("entry_point", ""),
         )
 
 
@@ -160,6 +190,15 @@ def _evidence(raw: dict[str, Any]) -> Evidence:
     return Evidence(note=raw.get("note", ""), source=raw.get("source", ""),
                     quote=raw.get("quote", ""), page_date=raw.get("page_date", ""),
                     platform=raw.get("platform", ""), checked=Checked(raw.get("checked", "")))
+
+
+def conditions_of(raw: Any) -> tuple[Condition, ...]:
+    """Saved conditions; an entry of an unknown kind or without words is left out."""
+    if not isinstance(raw, list | tuple):
+        return ()
+    return tuple(Condition(c["kind"], c["detail"]) for c in raw
+                 if isinstance(c, dict) and c.get("kind") in CONDITION_KINDS
+                 and isinstance(c.get("detail"), str) and c["detail"].strip())
 
 
 _SLUG = re.compile(r"[^a-z0-9]+")

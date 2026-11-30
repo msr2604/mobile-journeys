@@ -6,6 +6,8 @@ The words journey uses, in one place.
 |---|---|
 | **journey** | something people do in the app, with a goal and steps: "save an article to read offline" |
 | **journey list** (`book.json`) | every journey journey knows for one app, with its status and screenshots |
+| **condition** | what a journey is only available under, as a source or the app says: a region or language, a kind of account, a feature flag or experimental setting, hardware, a paid tier, a platform. Kept on the journey as data; a walk that cannot meet one stops as `precondition_not_met` |
+| **hint** | a button or screen name from research, not yet seen in the app: the agent matches it by meaning, not exact text |
 | **walk** | the agent using the app to carry out one journey |
 | **move** | one look at the screen and one action |
 | **guard** | the code that decides whether an action may touch the phone |

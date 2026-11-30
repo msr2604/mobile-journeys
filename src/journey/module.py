@@ -164,8 +164,8 @@ def unfinished(walked: Walked) -> Result | None:
 GUARD = "guard"                  # a walk stopped by journey's own safety rules
 # Stops that are about what the journey needs, not about how it was walked: they would
 # stop the light walk just the same.
-NOT_THE_SETTING = (GUARD, "sign_in", "payment", "publishing", "missing_data", "interrupted",
-                   "out_of_moves")
+NOT_THE_SETTING = (GUARD, "sign_in", "payment", "publishing", "missing_data",
+                   "precondition_not_met", "interrupted", "out_of_moves")
 
 
 def stuck(walked: Walked, kind: str) -> Finding | None:

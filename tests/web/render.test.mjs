@@ -43,6 +43,7 @@ test("a closed journey is a mark, a name and a count; an open one shows what hap
     name: "Save an article", stopped_by: "sign_in", outcome: "a sign-in screen", corrected: true,
     done_when: "the article is in Saved", seen_by: ["r1:purpose", "r2:gaps"],
     needs_first: "an article is open", app_note: "the app calls it <Saved>",
+    conditions: [{kind: "paid_tier", detail: "only on <Pro>"}],
     shots: [{seq: 1, file: "shots/0001.png", thumb: "", screen: "Home", action: "tap Save", note: ""}],
     evidence: [{source: "https://help.demo.org/x", checked: "found", quote: "Tap the bookmark",
                 page_date: "2026-05-01", platform: "android"}]});
@@ -61,6 +62,7 @@ test("a closed journey is a mark, a name and a count; an open one shows what hap
     assert.ok(!open.includes(text), `should be on the page, not the row: ${text}`);
   const page = journeyPage(s, "save", false);
   assert.match(page, /<b>Needed first:<\/b> an article is open/);
+  assert.match(page, /<b>Only available under:<\/b> paid tier: only on &lt;Pro&gt;/);
   assert.match(page, /<b>What the app showed:<\/b> the app calls it &lt;Saved&gt;/);
   for (const text of ["Expected steps", "the article is in Saved", "quote found", "Tap the bookmark",
                       "changed by the walk", "found by 2 searches", "1 of 1 source confirmed", "thin evidence"])
