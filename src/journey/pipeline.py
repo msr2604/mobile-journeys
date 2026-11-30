@@ -616,7 +616,8 @@ def lessons(ctx: Context, run_id: str = "", llm: LLM | None = None) -> Reflectio
 
 
 def finish_run(ctx: Context, run_id: str) -> Coverage | None:
-    """Coverage and the report for a run (also usable on a run that was interrupted)."""
+    """Coverage and the report for a run (also usable on a run that was interrupted). The
+    run's own coverage is saved with it; the report shows the app's, all walks together."""
     run_space = ctx.space.run(run_id)
     coverage = None
     if ctx.space.source.exists():

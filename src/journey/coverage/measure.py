@@ -8,13 +8,17 @@
   showing, or when B appeared inside A (A hosts B: an activity and its fragment). Reopening
   the app starts over: the screen it opens on was not reached from the one before.
 
+An app walked in more than one run is covered by all of them together (`measure_walks`): a
+screen any of its walks reached is reached, and so is a path. Each walk starts over, so no
+path runs from the end of one walk into the start of the next.
+
 Only in-scope screens and paths count (journey.source.scope): sign-in-only, internal and
 unlinked ones are left out of both the top and the bottom of each fraction. Screens the
 explorer reached that the source reader does not know (a screen built in a way it cannot
 read) are listed, not counted.
 """
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -59,6 +63,7 @@ class Coverage:
     out_of_scope_reached: list[str] = field(default_factory=list)
     unknown_reached: list[str] = field(default_factory=list)
     reached_by_text: list[str] = field(default_factory=list)   # in-scope, seen by their text
+    walks: int = 1                # how many walks this is of, all together
 
     @property
     def screen_share(self) -> float:
@@ -73,8 +78,24 @@ class Coverage:
                 "path_share": round(self.path_share, 4)}
 
 
+def measure_walks(source: SourceMap, walks: Sequence[Iterable[Seen]]) -> Coverage:
+    """Coverage of several walks of the same app, all together: what any of them reached.
+    `walks`: what the referee saw at each step of each walk, in order. A walk that saw
+    nothing still counts as a walk."""
+    coverage = measure(source, _one_after_another(walks))
+    coverage.walks = len(walks)
+    return coverage
+
+
+def _one_after_another(walks: Iterable[Iterable[Seen]]) -> Iterator[Seen]:
+    for walk in walks:
+        for position, seen in enumerate(walk):
+            # every walk starts the app afresh: nothing in the walk before led to its start
+            yield seen._replace(fresh_start=True) if position == 0 else seen
+
+
 def measure(source: SourceMap, steps: Iterable[Seen]) -> Coverage:
-    """`steps`: what the referee saw at each step, in order."""
+    """`steps`: what the referee saw at each step, in order (one walk)."""
     in_scope = {s.name for s in source.screens if s.scope is Scope.IN}
     known = {s.name: s.scope for s in source.screens}
     paths = {(p.src, p.dst) for p in source.paths if p.scope is Scope.IN}

@@ -145,6 +145,10 @@ test("a few numbers are tiles; the rest is one click away", () => {
   assert.match(numbersFold(s, 0, new Set(["more"])), /^<details data-key="more" open>/);   // stays open when drawn again
   assert.match(moreNumbers(state([]), 0).join(" | "), /the source is not analysed/);
   assert.equal(tiles({...state([]), book: null, run: null}, 0), "");
+  // coverage of several walks of the app, all together, says so
+  const walks = {...s, coverage: {...s.coverage, walks: 2}};
+  assert.match(tiles(walks, 0), /28 of 116<\/button> · across 2 walks<\/span>/);
+  assert.ok(moreNumbers(walks, 0).includes("Paths covered: 10% (24 of 246 in scope) · across 2 walks"));
   assert.equal(numbersFold({...state([]), book: null, run: null}, 0, new Set()), "");
 });
 

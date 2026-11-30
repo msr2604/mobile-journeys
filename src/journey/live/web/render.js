@@ -73,6 +73,11 @@ export function runHead(state, picked) {
     (about ? `<small class="about">${esc(about)}</small>` : "");
 }
 
+// " · across 2 walks" when coverage is of more than one walk of the app, all together.
+function across(cov) {
+  return cov && cov.walks > 1 ? ` · across ${esc(cov.walks)} walks` : "";
+}
+
 function tile(label, value, sub) {
   return `<div class="tile"><small>${label}</small><b>${value}</b>${sub ? `<span>${sub}</span>` : ""}</div>`;
 }
@@ -82,7 +87,7 @@ export function tiles(state, now) {
   const out = [], cov = state.coverage, src = state.source, run = state.run;
   if (cov && src) {
     out.push(tile("Screens covered", pct(cov.screen_share),
-      `<button type="button" class="link" data-open="coverage">${esc(cov.screens_reached)} of ${esc(src.screens_in_scope)}</button>`));
+      `<button type="button" class="link" data-open="coverage">${esc(cov.screens_reached)} of ${esc(src.screens_in_scope)}</button>${across(cov)}`));
   }
   const t = run ? timing(state, now) : null;
   if (t && (t.finished || t.going)) out.push(tile(t.finished ? "Time" : "Running for", `<span id="elapsed">${span(t.elapsedMs)}</span>`, ""));
@@ -107,7 +112,7 @@ function millions(n) {
 export function moreNumbers(state, now) {
   const out = [], run = state.run, src = state.source, cov = state.coverage, est = state.estimate;
   const c = counts(journeysOf(state));
-  if (src && cov) out.push(`Paths covered: ${pct(cov.path_share)} (${cov.paths_covered} of ${src.paths_in_scope} in scope)`);
+  if (src && cov) out.push(`Paths covered: ${pct(cov.path_share)} (${cov.paths_covered} of ${src.paths_in_scope} in scope)${across(cov)}`);
   else if (src) out.push(`Coverage: not walked yet (${src.screens_in_scope} screens and ${src.paths_in_scope} paths in scope)`);
   else if (state.book) out.push("Coverage: the source is not analysed (journey analyze)");
   if (run) {
@@ -316,7 +321,7 @@ export function coverageSheet(c) {
     (items.length ? `<ul>${items.map(i => `<li>${esc(i)}</li>`).join("")}</ul>`
                   : `<p class="note">${esc(empty)}</p>`) + `</div>`;
   return `<p class="note">${esc(c.screens_reached)} of ${esc(c.screens_in_scope)} in-scope screens reached ` +
-    `(${pct(c.screen_share)}) · ${esc(c.paths_covered)} of ${esc(c.paths_in_scope)} paths taken (${pct(c.path_share)})</p>` +
+    `(${pct(c.screen_share)}) · ${esc(c.paths_covered)} of ${esc(c.paths_in_scope)} paths taken (${pct(c.path_share)})${across(c)}</p>` +
     `<div class="cols">` +
     list("Screens reached", c.reached, "none yet") +
     list("Reached, seen by their own words (Compose)", c.reached_by_text || [], "none") +

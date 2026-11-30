@@ -8,6 +8,10 @@ At the end of a run journey reports two fractions:
 This page says exactly what is counted, so the numbers can be trusted for what they are
 and not for more.
 
+The numbers are the app's, not one run's: every walk of its journey list made on the app
+version walked last, all together. A short walk of one journey again after a long walk
+adds what it reached and takes nothing away. See [All walks together](#all-walks-together).
+
 ## What a screen and a path are
 
 Read from source, without building the app (`journey/source`):
@@ -74,6 +78,27 @@ source map, so the measure cannot leak into the behaviour being measured.
 
 Screens the explorer reached that the source reader does not know are listed as "unknown",
 not counted.
+
+## All walks together
+
+An app is often walked more than once: a long walk, then a short walk of one journey
+again. Its coverage is all of those walks together:
+
+- **Which walks count.** Every run of the journey list (`runs/<run>/`, the agent walking
+  the journeys) made on the same app version as the newest one. The walks made for modules
+  (by ear, dark, another language) and the second pass live in their own folders
+  (`walks/<walk>/`) and do not count. A run that stopped early counts for what it saw.
+- **Screens.** A screen is reached when any of those walks reached it, by its name or by
+  its own words.
+- **Paths.** A path is covered when any walk took it. Each walk starts the app afresh, so
+  no path runs from the last screen of one walk to the first screen of the next.
+- **Where it shows.** The "Screens covered" tile on the dashboard, the report and
+  `journey status` show the app's coverage and say "across N walks" when there is more
+  than one. A run opened by name (the dashboard's Runs view, `/api/state?run=<run>`) shows
+  what that run alone reached, and each run's `coverage.json` is that run's own.
+
+The evidence is the same as for one walk: what the phone said was showing at each step,
+never what the agent said.
 
 ## What the numbers cannot tell you
 

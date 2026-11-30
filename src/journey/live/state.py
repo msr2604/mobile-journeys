@@ -5,7 +5,11 @@ Two things keep it cheap to ask for again and again:
 
 - `state_token` is a fingerprint of the files behind the picture. A viewer that already has
   the picture for that token is told "nothing changed" without the picture being rebuilt.
-- coverage is worked out once per (source map, step log) pair and remembered.
+- coverage is worked out once per (source map, step logs) and remembered.
+
+Coverage is the app's: every walk of its list made on the app version walked last, all
+together (`walk_runs`). A run that is asked for by name shows its own coverage, and so
+does a walk made for modules that is followed.
 
 What is going on right now is its own part of the picture (`activity`, from
 journey.live.progress): the running command's steps and how far each is.
@@ -31,7 +35,7 @@ from typing import Any
 from journey.activity import NOW, RUNNING
 from journey.book import read_book, read_events
 from journey.catalog import App, Platform, all_apps
-from journey.coverage import measure, seen_from_steps
+from journey.coverage import measure_walks, seen_from_steps
 from journey.explore.recorder import read_steps, screen_reads, step_reads
 from journey.lessons.lesson import Decision, LessonBook
 from journey.live.feed import digest
@@ -118,7 +122,8 @@ def app_state(ws: Workspace, app: App, platform: Platform, run_id: str = "",
         "showing": ("" if run_space is None else
                     f"{WALK}{following.root.name}/{run_space.root.name}" if following
                     else run_space.root.name),
-        "coverage": _coverage(space, run_space) if source and steps else None,
+        "coverage": _coverage(space, None if following or _opened(space, run_id)
+                              else walk_runs(space), run_space) if source else None,
         "activity": activity,
         "following": following.root.name if following else "",
         "following_live": bool(following and following.root.name == walk),
@@ -368,7 +373,7 @@ def _estimate(book: dict[str, Any] | None) -> dict[str, Any] | None:
 
 
 def _pick_run(space: AppSpace, run_id: str) -> RunSpace | None:
-    if _a_name(run_id) and (space.runs / run_id).is_dir():
+    if _opened(space, run_id):
         return space.run(run_id)
     return space.latest_run()
 
@@ -389,26 +394,55 @@ def _source_summary(space: AppSpace) -> dict[str, Any] | None:
     return {**source.summary(), "notes": source.notes, "commit": source.commit}
 
 
-def _coverage(space: AppSpace, run_space: RunSpace | None) -> dict[str, Any] | None:
-    if run_space is None:
-        return None
+def _opened(space: AppSpace, run_id: str) -> bool:
+    """Was one run of the list asked for by name?"""
+    return _a_name(run_id) and (space.runs / run_id).is_dir()
+
+
+def walk_runs(space: AppSpace) -> list[RunSpace]:
+    """The runs whose coverage is the app's, oldest first: every walk of the list (the
+    agent's explore runs, never the walks made for modules or the second pass, which have
+    their own folders) made on the app version walked last, finished or not. A run that
+    did not record the version counts only when none did."""
+    runs = [(run, str(_read_json(run.meta).get("app_version") or ""))
+            for run in map(RunSpace, reversed(_run_folders(space))) if _walked(run)]
+    version = next((v for _, v in reversed(runs) if v), "")
+    return [run for run, v in runs if v == version]
+
+
+def _walked(run: RunSpace) -> bool:
+    """Did the run make at least one step? (one just begun has nothing to count yet)"""
+    try:
+        return run.steps.stat().st_size > 0
+    except OSError:
+        return False
+
+
+def _coverage(space: AppSpace, runs: Sequence[RunSpace] | None,
+              run_space: RunSpace | None) -> dict[str, Any] | None:
+    """The coverage of `runs` together, else of the one run shown. The key holds each
+    file's size or modification time, so a new step or a new analysis is measured afresh
+    and nothing else is."""
+    picked = list(runs) if runs is not None else [run_space] if run_space is not None else []
     try:
         key = (str(space.source), space.source.stat().st_mtime_ns,
-               str(run_space.steps), run_space.steps.stat().st_size)
+               tuple((str(run.steps), run.steps.stat().st_size) for run in picked))
     except OSError:
+        return None
+    if not any(size for _, size in key[2]):
         return None
     return _measured(*key)
 
 
 @lru_cache(maxsize=64)
-def _measured(source_path: str, source_mtime: int, steps_path: str,
-              steps_size: int) -> dict[str, Any]:
-    """Coverage for one (source map, step log) pair. The mtime and size are part of the
-    key, so a new step or a new analysis is measured afresh and nothing else is."""
+def _measured(source_path: str, source_mtime: int,
+              steps: tuple[tuple[str, int], ...]) -> dict[str, Any]:
+    """Coverage for one source map and some step logs, all together."""
     source = SourceMap.from_dict(json.loads(Path(source_path).read_text(encoding="utf-8")))
-    run_space = RunSpace(Path(steps_path).parent)
-    steps = read_steps(run_space)
-    return measure(source, seen_from_steps(steps, source, run_space.root)).to_dict()
+    runs = [RunSpace(Path(path).parent) for path, _ in steps]
+    coverage = measure_walks(source, [seen_from_steps(read_steps(run), source, run.root)
+                                      for run in runs])
+    return {**coverage.to_dict(), "runs": [run.root.name for run in runs]}
 
 
 def _run(run_space: RunSpace | None, steps: list[dict[str, Any]],

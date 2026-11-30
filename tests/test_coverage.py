@@ -3,7 +3,14 @@
 import json
 from pathlib import Path
 
-from journey.coverage import Seen, measure, screen_words, seen_by_text, seen_from_steps
+from journey.coverage import (
+    Seen,
+    measure,
+    measure_walks,
+    screen_words,
+    seen_by_text,
+    seen_from_steps,
+)
 from journey.device.showing import parse_showing
 from journey.source.model import Scope, SourceMap, SourcePath, SourceScreen
 
@@ -136,3 +143,19 @@ def test_words_count_only_in_the_apps_own_window() -> None:
     assert screen_words(other) == set()
     on_screen = screen_words(tree("app  THEME"))
     assert seen_by_text(compose_source(), on_screen) == ("HOME", "SETTINGS")
+
+
+def test_walks_of_one_app_are_covered_all_together() -> None:
+    source = SourceMap("app", "android", "", "abc", "Main",
+                       [SourceScreen(n, "activity", n, 1) for n in ("Main", "Search", "Settings")],
+                       [SourcePath("Main", "Search"), SourcePath("Search", "Settings"),
+                        SourcePath("Main", "Settings")])
+    first = [Seen(("Main",), True), Seen(("Search",))]
+    second = [Seen(("Settings",)), Seen(("Main",)), Seen(("Settings",)), Seen((), False, ())]
+    cov = measure_walks(source, [first, second])
+    assert cov.walks == 2
+    assert cov.reached == ["Main", "Search", "Settings"]
+    # the second walk starts over: Search (end of the first) did not lead to Settings
+    assert cov.covered_paths == ["Main -> Search", "Main -> Settings"]
+    assert measure(source, first).walks == 1
+    assert measure_walks(source, [first]).to_dict() == measure(source, first).to_dict()

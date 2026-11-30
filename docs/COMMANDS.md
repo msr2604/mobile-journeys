@@ -85,7 +85,8 @@ workspace/apps/wikipedia/android/
                        the same screen in dark mode, and so on for what was kept
     steps.jsonl        every move: what the agent saw, thought and did, timing (with
                        how long each read of the screen took), cost
-    coverage.json      which in-scope screens were reached and which paths were taken
+    coverage.json      which in-scope screens this run reached and which paths it took
+                       (the app's coverage is all its walks together: docs/COVERAGE.md)
     run.json           the run's settings and how it ended; `screen_reads` in `extra`:
                        the median time one read of the screen took (its elements and a
                        screenshot), the slowest 1 in 10, and how many reads there were

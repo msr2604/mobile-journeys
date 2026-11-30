@@ -16,6 +16,8 @@ First public version, created by Mayuresh Raut.
   written in code; a second look checks every "completed" claim.
 - Coverage: screens reached and paths taken, measured by the phone itself, never by the
   model.
+- Coverage is the app's, not the latest run's: every walk of its journey list on the
+  same app version, all together ("across N walks"); a run opened by name shows its own.
 - Live dashboard, terminal view and a one-file report per run, with each run's model cost.
   The dashboard has three views: Now (what is running, the phone's latest screen), Runs
   (every run so far, any of which can be opened) and Issues (one row per kind of problem).

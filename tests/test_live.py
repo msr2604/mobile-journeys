@@ -309,6 +309,75 @@ def test_an_earlier_run_can_be_shown_with_its_own_screenshots(ws: Workspace) -> 
     assert app_state(ws, APP, Platform.ANDROID, "../etc")["run"]["run_id"] == "run-1"
 
 
+def _walked(space: Any, run_id: str, showing: list[list[str]], version: str = "1.0",
+            texts: list[str] | None = None) -> None:
+    """A run of the list (or of a walk made for modules) that saw `showing`, step by step."""
+    run = space.run(run_id)
+    run.root.mkdir(parents=True, exist_ok=True)
+    rows = []
+    for seq, names in enumerate(showing, start=1):
+        row: dict[str, Any] = {"seq": seq, "showing": names}
+        if texts is not None:
+            tree = f"shots/{seq:04d}.json"
+            (run.root / "shots").mkdir(exist_ok=True)
+            (run.root / tree).write_text(json.dumps({"foreground": APP.android_package,
+                "elements": [{"package": APP.android_package, "text": t} for t in texts]}))
+            row["tree"] = tree
+        rows.append(json.dumps(row))
+    run.steps.write_text("\n".join(rows) + "\n")
+    write_json(run.meta, {"run_id": run_id, "app_version": version})
+
+
+def _three_screens(ws: Workspace) -> Any:
+    space = ws.app(APP, Platform.ANDROID)
+    source = SourceMap("wikipedia", "android", "", "abc", "Main",
+                       [SourceScreen("Main", "activity", "a", 1),
+                        SourceScreen("Home", "fragment", "b", 1),
+                        SourceScreen("Search", "activity", "c", 1),
+                        SourceScreen("SETTINGS", "compose", "d", 1, texts=["App theme"])],
+                       [SourcePath("Main", "Home"), SourcePath("Main", "Search")])
+    write_json(space.source, source.to_dict())
+    return space
+
+
+def test_the_apps_coverage_is_every_walk_of_it_all_together(ws: Workspace) -> None:
+    space = _three_screens(ws)
+    # the long walk first, then a short walk of one journey again
+    _walked(space, "20260101T000000Z", [["Main"], ["Main", "Search"]], texts=["App theme"])
+    _walked(space, "20260102T000000Z", [["Main", "Home"]])
+    write_json(space.run("run-1").meta, {"run_id": "run-1", "app_version": "1.0"})
+    # a walk of an older version of the app, and the second pass: neither counts
+    _walked(space, "20251201T000000Z", [["Main"], ["Search"]], version="0.9")
+    _walked(space.captures, "20260103T000000Z", [["Main"], ["Search"], ["Home"]])
+    cov = app_state(ws, APP, Platform.ANDROID)["coverage"]
+    assert cov["runs"] == ["20260101T000000Z", "20260102T000000Z", "run-1"]
+    assert cov["walks"] == 3
+    assert cov["reached"] == ["Home", "Main", "SETTINGS", "Search"]
+    assert cov["reached_by_text"] == ["SETTINGS"]         # seen by its words, in the first walk
+    assert cov["covered_paths"] == ["Main -> Home", "Main -> Search"]
+    assert "covered across 3 walks: 4/4 screens (100%)" in render(app_state(ws, APP,
+                                                                         Platform.ANDROID))
+    # one run opened by name shows what that run alone reached
+    one = app_state(ws, APP, Platform.ANDROID, "20260102T000000Z")["coverage"]
+    assert one["walks"] == 1
+    assert one["runs"] == ["20260102T000000Z"]
+    assert one["reached"] == ["Home", "Main"]
+    assert one["reached_by_text"] == []
+
+
+def test_a_walk_that_never_finished_counts_for_what_it_saw(ws: Workspace) -> None:
+    space = _three_screens(ws)
+    _walked(space, "20260101T000000Z", [["Search"]])
+    write_json(space.run("20260101T000000Z").meta, {"run_id": "x", "app_version": "1.0",
+                                                    "stopped": "failed: the phone went away"})
+    write_json(space.run("run-1").meta, {"run_id": "run-1", "app_version": "1.0"})
+    space.run("run-2").root.mkdir()                      # begun, nothing seen yet
+    space.run("run-2").steps.write_text("")
+    cov = app_state(ws, APP, Platform.ANDROID)["coverage"]
+    assert cov["walks"] == 2
+    assert cov["reached"] == ["Home", "Main", "Search"]
+
+
 def test_a_runs_time_split_is_reported_when_steps_were_timed(ws: Workspace) -> None:
     run = ws.app(APP, Platform.ANDROID).run("run-1")
     run.steps.write_text("\n".join(json.dumps(s) for s in [

@@ -70,7 +70,9 @@ def render(state: dict[str, Any], width: int = 100) -> str:
                      + (f", {source['screens_unseen']} are Compose screens the referee "
                         "cannot see" if source.get("screens_unseen") else "") + ")")
     if coverage:
-        lines.append(f"  covered: {coverage['screens_reached']}/{coverage['screens_in_scope']} "
+        walks = coverage.get("walks", 1)
+        lines.append(f"  covered{f' across {walks} walks' if walks > 1 else ''}: "
+                     f"{coverage['screens_reached']}/{coverage['screens_in_scope']} "
                      f"screens ({coverage['screen_share']:.0%}), "
                      f"{coverage['paths_covered']}/{coverage['paths_in_scope']} paths "
                      f"({coverage['path_share']:.0%})"
