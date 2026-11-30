@@ -93,6 +93,19 @@ rule for one app's screen, label or id, even when one app is where the problem s
 lesson marked "seen in 1 app only so far" deserves a harder look before it is accepted;
 its "beyond this app" line is the argument that it is general.
 
+## A new kind of app
+
+Each new way of building an app (a UI toolkit, a navigation library, a text module) has so
+far needed changes to the source readers before its numbers meant anything. Before
+trusting a new app's source count or coverage:
+
+- Check that the other apps count exactly as before: compare screens and paths, not only
+  totals.
+- Look at a sample of the walk's screenshots by hand (50 or so) and check which screen
+  coverage says each one is. A screen named wrongly matters more than one left unknown.
+- Try a change to how the phone is driven on a short walk you watch before a long one,
+  and time one journey before estimating a long run.
+
 ## Changing the safety rules
 
 The words are in `safety/rules.py`, the logic in `safety/guard.py`, and which packages are

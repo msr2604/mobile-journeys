@@ -54,6 +54,15 @@ export JOURNEY_SNAPSHOT=clean_wikipedia    # or: snapshot = "clean_wikipedia" un
    history" because the next walk gets the data back. Without a snapshot journey still
    works; `journey doctor` tells you that none is set.
 
+   Save the snapshot with the app closed and the home screen showing: an app on screen
+   with a live map or video is saved with graphics state the emulator often cannot load
+   again. For an app that needs a place (a transit app), set the emulator's location first.
+   A walk loads the snapshot once; between journeys journey clears the app's data and
+   goes through its first-launch screens again, so a setting one journey changes never
+   reaches the next. Loading a snapshot many times on an emulator that has run for hours
+   can crash it: for a long day of walks, start the emulator fresh (a cold boot) before
+   each app.
+
 ## 4. Check and run
 
 ```bash
