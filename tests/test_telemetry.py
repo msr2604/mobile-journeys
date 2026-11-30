@@ -7,7 +7,9 @@ No test here reaches the network: the sender is handed a fake, or a server on 12
 import json
 import random
 import socket
+import ssl
 import threading
+import urllib.error
 from collections.abc import Iterator
 from dataclasses import fields
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -155,13 +157,13 @@ def a_run() -> telemetry.RunSummary:
 def test_the_preview_is_exactly_what_the_sender_sends(tmp_path: Path) -> None:
     ws, posts = workspace(tmp_path), Posts()
     agreed = Consent("2", "https://otlp.example.com:4318", "api-key=k")
-    kept = [telemetry.record(ws, agreed, event, __version__, post=posts)
-            for event in (a_command(), a_run())]
+    shown = []
+    for event in (a_command(), a_run(), a_command()):
+        telemetry.record(ws, agreed, event, __version__, post=posts)
+        shown += telemetry.preview(telemetry.local.read(ws), 2, __version__, last=1)
     sent = [(url, body) for url, body, _ in posts.calls]
-    shown = [p for event in kept if event
-             for p in telemetry.preview([event], 2, __version__)]
     assert sent == [(f"https://otlp.example.com:4318/{path}", body) for path, body in shown]
-    assert [url.rsplit("/", 2)[-2:] for url, _ in sent] == [["v1", "logs"], ["v1", "metrics"]] * 2
+    assert [url.rsplit("/", 2)[-2:] for url, _ in sent] == [["v1", "logs"], ["v1", "metrics"]] * 3
     assert all(headers["api-key"] == "k" for _, _, headers in posts.calls)
 
 
@@ -176,7 +178,7 @@ def test_the_share_preview_prints_the_payload_the_sender_builds(
     assert cli.main(["share", "--preview", "--level", "1"]) == 0
     printed = json.loads(capsys.readouterr().out)
     assert printed == [{"path": p, "body": b}
-                       for p, b in otel.payloads(events, 1, __version__)]
+                       for p, b in otel.payloads(events, 1, __version__, last=10)]
 
 
 @pytest.mark.parametrize(("level", "endpoint"), [
@@ -251,13 +253,20 @@ class Collector(BaseHTTPRequestHandler):
 
     got: ClassVar[list[tuple[str, dict[str, str], dict[str, Any]]]] = []
     status = 200
+    statuses: ClassVar[dict[str, int]] = {}
+    reply = b""
 
     def do_POST(self) -> None:
         length = int(self.headers["Content-Length"])
         Collector.got.append((self.path, {k.lower(): v for k, v in self.headers.items()},
                               json.loads(self.rfile.read(length))))
-        self.send_response(Collector.status)
+        status = Collector.statuses.get(self.path, Collector.status)
+        reply = Collector.reply if status >= 300 else b""
+        self.send_response(status)
+        if status != 204:
+            self.send_header("Content-Length", str(len(reply)))
         self.end_headers()
+        self.wfile.write(reply)
 
     def log_message(self, *args: object) -> None:
         pass
@@ -265,7 +274,7 @@ class Collector(BaseHTTPRequestHandler):
 
 @pytest.fixture
 def collector() -> Iterator[str]:
-    Collector.got, Collector.status = [], 200
+    Collector.got, Collector.status, Collector.statuses, Collector.reply = [], 200, {}, b""
     server = HTTPServer(("127.0.0.1", 0), Collector)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -303,6 +312,96 @@ def test_the_sender_posts_valid_otlp_json_to_a_collector(
     metric = Collector.got[1][2]["resourceMetrics"][0]["scopeMetrics"][0]["metrics"][0]
     assert metric["name"] == "journey.commands"
     assert metric["sum"]["dataPoints"][0]["asInt"] == "1"
+    assert metric["sum"]["aggregationTemporality"] == 2
+
+
+def metrics_of(body: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    found = body["resourceMetrics"][0]["scopeMetrics"][0]["metrics"]
+    return {m["name"]: m for m in found}
+
+
+def test_commands_are_a_cumulative_counter_that_only_grows(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, collector: str) -> None:
+    monkeypatch.setenv("JOURNEY_HOME", str(tmp_path / "ws"))
+    monkeypatch.setenv("JOURNEY_TELEMETRY", "1")
+    monkeypatch.setenv("JOURNEY_OTEL_ENDPOINT", collector)       # plain http on 127.0.0.1
+    assert cli.main(["apps"]) == 0
+    assert cli.main(["apps"]) == 0
+    sums = [metrics_of(body)["journey.commands"]["sum"]
+            for path, _, body in Collector.got if path == "/v1/metrics"]
+    assert len(sums) == 2
+    assert all(s["aggregationTemporality"] == 2 and s["isMonotonic"] for s in sums)
+    points = [s["dataPoints"][0] for s in sums]
+    assert [p["asInt"] for p in points] == ["1", "2"]
+    assert points[0]["startTimeUnixNano"] == points[1]["startTimeUnixNano"]
+    assert int(points[0]["startTimeUnixNano"]) > 0
+    assert int(points[0]["startTimeUnixNano"]) < int(points[0]["timeUnixNano"]) \
+        < int(points[1]["timeUnixNano"])
+    assert "duration" not in json.dumps(points)              # few series: name and exit
+
+
+def test_a_walks_numbers_are_gauges(tmp_path: Path) -> None:
+    posts = Posts()
+    agreed = Consent("2", "https://otlp.example.com")
+    for _ in range(2):
+        telemetry.record(workspace(tmp_path), agreed, a_run(), __version__, post=posts)
+    for _, body, _ in posts.calls:
+        if "resourceMetrics" not in body:
+            continue
+        found = metrics_of(body)
+        assert set(found) == {"journey.run.moves", "journey.run.cost", "journey.run.duration"}
+        for metric in found.values():
+            assert "sum" not in metric
+            assert len(metric["gauge"]["dataPoints"]) == 1
+        assert found["journey.run.moves"]["gauge"]["dataPoints"][0]["asInt"] == "12"
+        assert found["journey.run.cost"]["gauge"]["dataPoints"][0]["asDouble"] == 0.5
+
+
+def test_tls_loads_a_system_bundle_when_python_has_none(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("SSL_CERT_FILE", raising=False)
+    monkeypatch.delenv("SSL_CERT_DIR", raising=False)
+    monkeypatch.setattr(otel.ssl, "create_default_context",
+                        lambda: ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT))
+    bundle = Path(__file__).parent / "data" / "telemetry" / "test-ca.pem"
+    context = otel.tls_context((str(tmp_path / "missing.pem"), str(bundle)))
+    assert len(context.get_ca_certs()) == 1
+    assert context.verify_mode == ssl.CERT_REQUIRED
+    assert context.check_hostname
+    bare = otel.tls_context((str(tmp_path / "missing.pem"),))
+    assert bare.get_ca_certs() == []
+    assert bare.verify_mode == ssl.CERT_REQUIRED
+    monkeypatch.setenv("SSL_CERT_FILE", str(tmp_path / "mine.pem"))   # the person's own wins
+    assert otel.tls_context((str(bundle),)).get_ca_certs() == []
+
+
+def test_a_certificate_that_cannot_be_checked_says_how_to_fix_it(
+        monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
+    monkeypatch.setattr(otel, "_warned", [])
+
+    def unchecked(*args: object) -> int:
+        raise urllib.error.URLError(ssl.SSLCertVerificationError(1, "unable to get issuer"))
+
+    with caplog.at_level("WARNING"):
+        assert not otel.send("https://otlp.example.com", "", [("v1/logs", {}),
+                                                              ("v1/metrics", {})], unchecked)
+    assert "SSL_CERT_FILE" in caplog.text
+    assert "Install Certificates" in caplog.text
+
+
+def test_metrics_refused_but_logs_taken_says_which(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, collector: str,
+        caplog: pytest.LogCaptureFixture) -> None:
+    monkeypatch.setattr(otel, "_warned", [])
+    Collector.statuses = {"/v1/logs": 204, "/v1/metrics": 400}
+    Collector.reply = b'otlp parse error: invalid temporality for metric "x"\n'
+    sent = otel.payloads([telemetry.build(a_command(), "abc", __version__, AT)], 1,
+                         __version__)
+    with caplog.at_level("WARNING"):
+        assert not otel.send(collector, "api-key=SECRET", sent)
+    assert [path for path, _, _ in Collector.got] == ["/v1/logs", "/v1/metrics"]
+    assert "logs sent; metrics refused: HTTP 400 otlp parse error" in caplog.text
+    assert "SECRET" not in caplog.text
 
 
 def a_closed_port() -> int:

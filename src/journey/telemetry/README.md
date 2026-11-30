@@ -24,7 +24,7 @@ from journey.workspace import Workspace
 agreed = telemetry.Consent("2", "http://127.0.0.1:4318")   # level, your collector
 event = telemetry.Command("apps", ("--json",), 0, "<1s")
 kept = telemetry.record(Workspace(home), agreed, event, "0.1.0")
-print(telemetry.preview([kept], 2, "0.1.0"))                # what was sent
+print(telemetry.preview(telemetry.local.read(Workspace(home)), 2, "0.1.0", last=1))
 ```
 
 ```bash

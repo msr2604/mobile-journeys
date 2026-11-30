@@ -710,8 +710,8 @@ def _share(settings: Settings, workspace: Workspace, args: argparse.Namespace) -
               "docs/TELEMETRY.md says what each level holds.")
         return 0
     level = int(args.level or agreed.number or 1)
-    events = telemetry.local.read(workspace, last=max(1, args.last))
-    sent = telemetry.preview(events, level, __version__)
+    events = telemetry.local.read(workspace)
+    sent = telemetry.preview(events, level, __version__, last=max(1, args.last))
     print(json.dumps([{"path": path, "body": body} for path, body in sent], indent=2))
     if not sent:
         print(f"(nothing recorded at level {level} yet)", file=sys.stderr)

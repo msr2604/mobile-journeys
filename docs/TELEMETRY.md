@@ -73,9 +73,13 @@ what you see is what would go. The local record is a plain file you can read, or
 
 ## Send it to your own tool
 
-journey speaks OpenTelemetry (OTLP over HTTP, JSON): each event is a log record, and the
-command count, a walk's moves, cost and time are also metrics. The resource says
-`service.name=journey` and `service.version`.
+journey speaks OpenTelemetry (OTLP over HTTP, JSON): each event is a log record, and a
+few numbers are also metrics. `journey.commands` is a cumulative counter (by command and
+exit code): its value is the running total in the local record, counted from when that
+record began, so it only grows. A walk's moves, cost and time (`journey.run.moves`,
+`journey.run.cost`, `journey.run.duration`) are gauges, one reading per walk. Cumulative
+counters and gauges are what Prometheus-based backends such as Grafana accept. The
+resource says `service.name=journey` and `service.version`.
 
 ```bash
 export JOURNEY_TELEMETRY=1                               # or 2
@@ -84,8 +88,33 @@ export JOURNEY_OTEL_HEADERS="api-key=..."                # optional, sent as hea
 ```
 
 The endpoint is a base address; journey adds `/v1/logs` and `/v1/metrics`. A send waits
-at most 3 seconds; if it fails, the command goes on, the log says so once, and the event
-stays in the local file.
+at most 3 seconds; if it fails, the command goes on, the log says once which part went
+and which did not (`logs sent; metrics refused: HTTP 400 ...`), and the event stays in
+the local file.
+
+HTTPS certificates are always checked. Python from python.org on macOS has no
+certificate authorities of its own until you run its "Install Certificates.command"; when
+Python has none, journey uses the system's bundle (`/etc/ssl/cert.pem`,
+`/etc/ssl/certs/ca-certificates.crt` or `/etc/pki/tls/certs/ca-bundle.crt`). If none is
+found the warning says so: set `SSL_CERT_FILE` to a CA bundle, or run that command.
+
+### Grafana Cloud
+
+Grafana Cloud takes OTLP over HTTP directly. In your stack's **OpenTelemetry** tile you
+find the endpoint, an instance ID and a token you make there:
+
+```bash
+export JOURNEY_TELEMETRY=1
+export JOURNEY_OTEL_ENDPOINT=https://otlp-gateway-<zone>.grafana.net/otlp
+export JOURNEY_OTEL_HEADERS="Authorization=Basic%20$(printf '%s' '<instanceID>:<token>' | base64 | tr -d '\n')"
+```
+
+The endpoint ends in `/otlp`; journey adds `/v1/logs` and `/v1/metrics`. The header is
+`Basic`, a space written as `%20` (the headers are `key=value` pairs, percent-encoded as
+in OpenTelemetry's own `OTEL_EXPORTER_OTLP_HEADERS`), then the base64 of
+`instanceID:token`. Keep these lines in a file only you can read, not in a shared shell
+profile. Logs show up in Loki (`service_name="journey"`) and the counter in Prometheus as
+`journey_commands_total`.
 
 ### Through an OpenTelemetry collector
 

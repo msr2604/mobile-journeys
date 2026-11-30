@@ -353,5 +353,10 @@ First public version, created by Mayuresh Raut.
   own collector or a vendor's, and nowhere else. `journey usage` shows the totals,
   `journey share --preview` prints exactly what would be sent, and `journey doctor` shows
   the level and the endpoint's host ([docs/TELEMETRY.md](docs/TELEMETRY.md)).
+  The command count is sent as a cumulative counter (a running total over the local
+  record, from when it began) and a walk's moves, cost and time as gauges, which
+  Grafana Cloud and other Prometheus-based backends accept. HTTPS certificates are always
+  checked; when Python has no certificate authorities (python.org Python on macOS), the
+  system's bundle is used. A failed send says which part went and which did not.
 - `make bench` (`journey bench`): an offline benchmark of the built-in apps' saved source
   maps and the answer keys' numbers, written to `bench/results.json`.

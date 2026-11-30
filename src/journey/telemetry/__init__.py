@@ -1,7 +1,7 @@
 """What journey records about its own use, and (only when the person asks) where it sends it.
 
     record(workspace, consent, event, version)   keep one event; send it if allowed
-    preview(events, level, version)              exactly what would be sent, as OTLP JSON
+    preview(history, level, version, last)       exactly what would be sent, as OTLP JSON
 
 docs/TELEMETRY.md says in plain words what is recorded at each level.
 """
@@ -77,13 +77,15 @@ def record(workspace: Workspace, consent: Consent, event: Event, version: str,
     except OSError:                       # a workspace that cannot be written: say nothing
         return None
     if consent.sends:
+        # the counters are totals over the whole local record, so it is read back
         otel.send(consent.endpoint, consent.headers,
-                  otel.payloads([kept], consent.number, version), post)
+                  otel.payloads(local.read(workspace), consent.number, version, last=1),
+                  post)
     return kept
 
 
-def preview(events: list[dict[str, Any]], level: int, version: str
+def preview(history: list[dict[str, Any]], level: int, version: str, last: int = 0
             ) -> list[tuple[str, dict[str, Any]]]:
-    """What sending `events` at `level` would post, built by the very function the sender
-    uses."""
-    return otel.payloads(events, level, version)
+    """What sending the last `last` events of the local record `history` (all when 0) at
+    `level` would post, built by the very function the sender uses."""
+    return otel.payloads(history, level, version, last)

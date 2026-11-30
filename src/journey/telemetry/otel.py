@@ -1,18 +1,22 @@
 """Events as OpenTelemetry (OTLP/HTTP, JSON encoding), and the one place that sends them.
 
-Each event becomes a log record; a few numbers also become metrics (how many commands, a
-walk's moves, cost and time). They go to the address the person set in
+Each event becomes a log record; a few numbers also become metrics: how many commands (a
+cumulative counter, totalled over the local record) and a walk's moves, cost and time
+(gauges). They go to the address the person set in
 JOURNEY_OTEL_ENDPOINT, with the headers in JOURNEY_OTEL_HEADERS, and nowhere else:
 journey has no address of its own. `payloads` builds what is sent, and `journey share
 --preview` prints what the same function builds, so what is shown is what would go.
 
-A failed send never fails the command: it waits at most TIMEOUT seconds, says so once in
-the log, and the event stays in the workspace's own record.
+A failed send never fails the command: it waits at most TIMEOUT seconds, says once in
+the log which part went and which did not, and the event stays in the workspace's own record.
 """
 
 import json
 import logging
+import os
+import ssl
 import sys
+import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable, Iterable, Mapping
@@ -26,7 +30,7 @@ TIMEOUT = 3.0
 SCOPE = {"name": "journey.telemetry", "version": "1"}
 LOGS, METRICS = "v1/logs", "v1/metrics"
 INFO, WARN, ERROR = (9, "INFO"), (13, "WARN"), (17, "ERROR")
-DELTA = 1                            # AGGREGATION_TEMPORALITY_DELTA
+CUMULATIVE = 2                       # AGGREGATION_TEMPORALITY_CUMULATIVE
 # post(url, body, headers, timeout) -> HTTP status. Tests hand in their own.
 Post = Callable[[str, bytes, dict[str, str], float], int]
 _warned: list[bool] = []
@@ -88,39 +92,72 @@ def log_record(event: Mapping[str, Any]) -> dict[str, Any]:
             + attributes(event["body"], "journey.")}
 
 
-def _points(events: Iterable[Mapping[str, Any]]) -> dict[str, list[dict[str, Any]]]:
-    found: dict[str, list[dict[str, Any]]] = {}
-    for event in events:
-        body, at = event["body"], nanos(str(event.get("at", "")))
+def _nanos(at: Any) -> int:
+    return int(nanos(str(at or "")))
 
-        def point(name: str, number: float | int, attrs: Mapping[str, Any],
-                  body: Mapping[str, Any] = body, at: str = at) -> None:
-            amount = {"asInt": str(number)} if isinstance(number, int) else {
-                "asDouble": float(number)}
-            found.setdefault(name, []).append(
-                {"timeUnixNano": at, "attributes": attributes(attrs), **amount})
 
-        if event["kind"] == "command":
-            point("journey.commands", 1, {"command": body.get("command"),
-                                          "exit_code": body.get("exit_code"),
-                                          "duration": body.get("duration")})
-        elif event["kind"] == "run_summary":
+def _metrics(history: list[Mapping[str, Any]], first: int, level: int
+             ) -> list[dict[str, Any]]:
+    """The metrics for history[first:], walked from the start of the local record.
+
+    `journey.commands` is a cumulative counter: its value is the running total of commands
+    (by name and exit code) in the whole local record up to that event, from the time the
+    record began, so it only grows and every backend can read it. A walk's moves, cost
+    and time are gauges: one reading per walk. Each series sends only its latest point,
+    and a point's time is its event's second plus the event's place in the record (in
+    nanoseconds), so two events in the same second never share a timestamp."""
+    if not history:
+        return []
+    start = _nanos(history[0].get("at"))
+    totals: dict[tuple[Any, ...], int] = {}
+    found: dict[tuple[str, str], tuple[str, dict[str, Any]]] = {}
+
+    def point(name: str, kind: str, number: float | int, attrs: Mapping[str, Any],
+              at: int) -> None:
+        amount = {"asInt": str(number)} if isinstance(number, int) else {
+            "asDouble": float(number)}
+        data = {"timeUnixNano": str(at), "attributes": attributes(attrs), **amount}
+        if kind == "sum":
+            data = {"startTimeUnixNano": str(start), **data}
+        found[(name, json.dumps(attrs, sort_keys=True, default=str))] = (kind, data)
+
+    for place, event in enumerate(history):
+        body, kind = event["body"], event.get("kind")
+        at = max(_nanos(event.get("at")), start) + place + 1
+        if kind == "command":
+            attrs = {"command": body.get("command"), "exit_code": body.get("exit_code")}
+            series = tuple(attrs.values())
+            totals[series] = totals.get(series, 0) + 1
+            if place >= first and level_of("command") <= level:
+                point("journey.commands", "sum", totals[series], attrs, at)
+        elif kind == "run_summary" and place >= first and level_of(kind) <= level:
             attrs = {k: body.get(k) for k in ("app", "platform", "toolkit", "ended")}
-            point("journey.run.moves", int(body.get("moves", 0)), attrs)
-            point("journey.run.cost", float(body.get("cost_usd", 0.0)), attrs)
-            point("journey.run.duration", float(body.get("seconds", 0.0)), attrs)
-    return found
+            point("journey.run.moves", "gauge", int(body.get("moves", 0)), attrs, at)
+            point("journey.run.cost", "gauge", float(body.get("cost_usd", 0.0)), attrs, at)
+            point("journey.run.duration", "gauge", float(body.get("seconds", 0.0)), attrs,
+                  at)
+    metrics: dict[str, dict[str, Any]] = {}
+    for (name, _), (kind, data) in found.items():
+        metric = metrics.setdefault(name, {"name": name, "unit": UNITS[name], kind: (
+            {"aggregationTemporality": CUMULATIVE, "isMonotonic": True, "dataPoints": []}
+            if kind == "sum" else {"dataPoints": []})})
+        metric[kind]["dataPoints"].append(data)
+    return list(metrics.values())
 
 
 UNITS = {"journey.commands": "{command}", "journey.run.moves": "{move}",
          "journey.run.cost": "USD", "journey.run.duration": "s"}
 
 
-def payloads(events: Iterable[Mapping[str, Any]], level: int, version: str
-             ) -> list[tuple[str, dict[str, Any]]]:
-    """What is sent for `events` at consent `level` (1 or 2): (path, OTLP JSON) pairs.
-    Events of a kind above the level are left out; at level 0 nothing is sent."""
-    chosen = [e for e in events if level_of(str(e.get("kind"))) <= level]
+def payloads(history: Iterable[Mapping[str, Any]], level: int, version: str,
+             last: int = 0) -> list[tuple[str, dict[str, Any]]]:
+    """What is sent for the last `last` events of `history` (all of them when 0) at
+    consent `level` (1 or 2): (path, OTLP JSON) pairs. `history` is the local record,
+    oldest first; the counters' totals are counted over all of it. Events of a kind above
+    the level are left out; at level 0 nothing is sent."""
+    every = list(history)
+    first = max(0, len(every) - last) if last else 0
+    chosen = [e for e in every[first:] if level_of(str(e.get("kind"))) <= level]
     if not chosen:
         return []
     install = str(chosen[-1].get("install", ""))
@@ -128,9 +165,7 @@ def payloads(events: Iterable[Mapping[str, Any]], level: int, version: str
     out: list[tuple[str, dict[str, Any]]] = [(LOGS, {"resourceLogs": [{
         "resource": where, "scopeLogs": [{
             "scope": SCOPE, "logRecords": [log_record(e) for e in chosen]}]}]})]
-    metrics = [{"name": name, "unit": UNITS[name], "sum": {
-        "aggregationTemporality": DELTA, "isMonotonic": True, "dataPoints": points}}
-        for name, points in _points(chosen).items()]
+    metrics = _metrics(every, first, level)
     if metrics:
         out.append((METRICS, {"resourceMetrics": [{
             "resource": where, "scopeMetrics": [{"scope": SCOPE, "metrics": metrics}]}]}))
@@ -166,32 +201,102 @@ def url_for(endpoint: str, path: str) -> str:
         + f"/{path}"
 
 
+# Where Linux and macOS keep the system's certificate authorities. Python from python.org
+# on macOS has none of its own until "Install Certificates.command" is run.
+CA_BUNDLES = ("/etc/ssl/cert.pem", "/etc/ssl/certs/ca-certificates.crt",
+              "/etc/pki/tls/certs/ca-bundle.crt")
+CERT_HELP = ("the server's certificate could not be checked: set SSL_CERT_FILE to a CA "
+             "bundle, or run Python's \"Install Certificates.command\"")
+_contexts: list[ssl.SSLContext] = []
+
+
+class Refused(OSError):
+    """The endpoint answered, with a status other than 2xx."""
+
+    def __init__(self, status: int, detail: str = "") -> None:
+        super().__init__(f"HTTP {status}" + (f" {detail}" if detail else ""))
+        self.status, self.detail = status, detail
+
+
+def tls_context(bundles: Iterable[str] = CA_BUNDLES) -> ssl.SSLContext:
+    """Python's default context, which always checks certificates. When it has no
+    certificate authorities loaded (and SSL_CERT_FILE/SSL_CERT_DIR are not set), the
+    first system bundle found is loaded into it. Checking is never turned off."""
+    context = ssl.create_default_context()
+    if context.get_ca_certs() or os.environ.get("SSL_CERT_FILE") \
+            or os.environ.get("SSL_CERT_DIR"):
+        return context
+    for path in bundles:
+        if os.path.isfile(path):
+            try:
+                context.load_verify_locations(cafile=path)
+            except (OSError, ssl.SSLError):
+                continue
+            return context
+    return context
+
+
+def _detail(raw: bytes) -> str:
+    """The first line of an error reply, short."""
+    text = raw.decode("utf-8", "replace").strip()
+    return " ".join(text.splitlines()[:1])[:200]
+
+
 def _post(url: str, body: bytes, headers: dict[str, str], timeout: float) -> int:
     # send() lets only http:// and https:// addresses through
     request = urllib.request.Request(url, data=body, headers=headers,  # noqa: S310
                                      method="POST")
-    with urllib.request.urlopen(request, timeout=timeout) as reply:  # noqa: S310
-        return int(reply.status)
+    context = None
+    if url.startswith("https://"):
+        if not _contexts:
+            _contexts.append(tls_context())
+        context = _contexts[0]
+    try:
+        with urllib.request.urlopen(request, timeout=timeout,  # noqa: S310
+                                    context=context) as reply:
+            return int(reply.status)
+    except urllib.error.HTTPError as err:
+        try:
+            detail = _detail(err.read())
+        except OSError:
+            detail = ""
+        raise Refused(err.code, detail) from None
+
+
+def _why(err: Exception) -> str:
+    if isinstance(err, Refused):
+        return f"refused: {err}"
+    reason = getattr(err, "reason", err)
+    if isinstance(reason, ssl.SSLCertVerificationError):
+        return f"not sent: {CERT_HELP}"
+    return f"not sent: {type(err).__name__}"
 
 
 def send(endpoint: str, headers: str, sent: list[tuple[str, dict[str, Any]]],
          post: Post | None = None, timeout: float = TIMEOUT) -> bool:
     """Send each payload to `endpoint`. True when all were taken. Any failure is logged
-    once per process and never raised."""
+    once per process, saying which part went and which did not, and never raised."""
     if not endpoint.startswith(("http://", "https://")) or not sent:
         return False
     post = post or _post
     head = {"Content-Type": "application/json", **parse_headers(headers)}
-    try:
-        for path, payload in sent:
+    said: list[str] = []
+    taken = True
+    for path, payload in sent:
+        part = "logs" if path == LOGS else "metrics"
+        try:
             status = post(url_for(endpoint, path), json.dumps(payload).encode(), head,
                           timeout)
             if not 200 <= status < 300:
-                raise OSError(f"the endpoint answered HTTP {status}")
-    except Exception as err:             # whatever it was, the command goes on
-        if not _warned:
-            _warned.append(True)
-            log.warning("telemetry: could not send to %s (%s); kept in the workspace only",
-                        host_of(endpoint), type(err).__name__)
-        return False
-    return True
+                raise Refused(status)
+            said.append(f"{part} sent")
+        except Exception as err:         # whatever it was, the command goes on
+            taken = False
+            said.append(f"{part} {_why(err)}")
+            if not isinstance(err, Refused):
+                break                    # it could not be reached: do not wait again
+    if not taken and not _warned:
+        _warned.append(True)
+        log.warning("telemetry: to %s, %s; kept in the workspace only",
+                    host_of(endpoint), "; ".join(said))
+    return taken
