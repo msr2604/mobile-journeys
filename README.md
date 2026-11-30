@@ -98,6 +98,7 @@ holds the list of what each part may depend on. Every part has its own short REA
 | [book](https://github.com/msr2604/mobile-journeys/blob/main/src/journey/book/README.md) | the journey list that every stage shares |
 | modules: [screenreader](https://github.com/msr2604/mobile-journeys/blob/main/src/journey/screenreader/README.md) · [keys](https://github.com/msr2604/mobile-journeys/blob/main/src/journey/keys/README.md) · [colors](https://github.com/msr2604/mobile-journeys/blob/main/src/journey/colors/README.md) · [words](https://github.com/msr2604/mobile-journeys/blob/main/src/journey/words/README.md) · [layout](https://github.com/msr2604/mobile-journeys/blob/main/src/journey/layout/README.md) · [motion](https://github.com/msr2604/mobile-journeys/blob/main/src/journey/motion/README.md) · [localization](https://github.com/msr2604/mobile-journeys/blob/main/src/journey/localization/README.md) | one question each, same input and output |
 | [scorecard](https://github.com/msr2604/mobile-journeys/blob/main/src/journey/scorecard/README.md) | findings laid against the WCAG 2.2 rules |
+| [builder](https://github.com/msr2604/mobile-journeys/blob/main/src/journey/builder/README.md) | runs the picked modules on walked journeys and files what they say |
 | [live](https://github.com/msr2604/mobile-journeys/blob/main/src/journey/live/README.md) | the dashboard, the terminal view and the report |
 | [lessons](https://github.com/msr2604/mobile-journeys/blob/main/src/journey/lessons/README.md) | what a run suggests changing in journey itself |
 

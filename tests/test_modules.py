@@ -11,6 +11,7 @@ import pytest
 
 from fakes import PNG, FakeLLM, el
 from journey import builder, modules
+from journey.builder.steps import from_steps
 from journey.errors import ConfigError
 from journey.explore import Recorder, missing_from
 from journey.layout.module import pushed_off, same_size
@@ -583,8 +584,8 @@ def test_dark_pictures_that_are_light_are_not_judged_as_dark(tmp_path: Path) -> 
         steps = [{"journey_id": "a", "screen": "Home", "tree": tree, "shot": "", "done": True,
                   "kind": "tap", "target": 0, "variants": {"dark": dark}}]
         run.steps.write_text(json.dumps(steps[0]) + "\n")
-        found = builder._material(run, "dark", {"id": "a"}, {"status": "completed"}, steps,
-                                  variant="dark")
+        found = from_steps(run, "dark", {"id": "a"}, {"status": "completed"}, steps,
+                           variant="dark")
         assert (found.walked.theme, found.walked.theme_seen) == ("dark", shown)
         assert found.walked.wrong_theme == ("light" if shown == "light" else "")
 

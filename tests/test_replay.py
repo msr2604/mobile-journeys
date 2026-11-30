@@ -11,7 +11,7 @@ import pytest
 
 from fakes import PNG, el
 from journey import doctor, modules, pipeline
-from journey.builder import _direction, _submitted, _typed
+from journey.builder.steps import direction, submitted, typed
 from journey.catalog import Platform
 from journey.cli import main
 from journey.config import Settings, load_settings
@@ -330,12 +330,12 @@ def test_a_plain_walk_that_reached_the_end_is_a_recipe() -> None:
 
 def test_an_older_run_says_what_it_typed_only_in_words() -> None:
     old = {"kind": "type", "action": 'type "Jupiter" in "Search Wikipedia" and search'}
-    assert (_typed(old), _submitted(old)) == ("Jupiter", True)
-    assert _typed({"kind": "type", "action": f'type "{"x" * 40}" in "Search"'}) == ""  # cut short
-    assert _typed({"kind": "type", "text": "Mars", "action": 'type "Other" in "x"'}) == "Mars"
-    assert _direction({"kind": "scroll", "action": "scroll up"}) == "up"
-    assert _direction({"kind": "scroll", "direction": "down", "action": "scroll up"}) == "down"
-    assert (_typed({"kind": "tap"}), _submitted({"kind": "tap"}), _direction({"kind": "tap"})) == (
+    assert (typed(old), submitted(old)) == ("Jupiter", True)
+    assert typed({"kind": "type", "action": f'type "{"x" * 40}" in "Search"'}) == ""  # cut short
+    assert typed({"kind": "type", "text": "Mars", "action": 'type "Other" in "x"'}) == "Mars"
+    assert direction({"kind": "scroll", "action": "scroll up"}) == "up"
+    assert direction({"kind": "scroll", "direction": "down", "action": "scroll up"}) == "down"
+    assert (typed({"kind": "tap"}), submitted({"kind": "tap"}), direction({"kind": "tap"})) == (
         "", False, "")
 
 

@@ -13,6 +13,10 @@ The loop over journeys lives in `agent.py`; this is what happens inside it, once
 It also remembers the little that the next move needs: whether the last action changed
 anything (and so which presses on this screen did nothing, `no_effect`), how many moves in
 a row missed, whether the guard just refused.
+
+Two parts of a move live apart: keeping pictures of a new screen under other settings
+(`capture.py`) and ending a walk, with the second look (`closing.py`). Presses that changed
+nothing are remembered in `no_effect.py`.
 """
 
 import logging
@@ -22,18 +26,19 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from journey.book import Book, Origin, Status, Stopped
+from journey.book import Book, Origin, Status
 from journey.book.book import Clock
 from journey.catalog import App, Platform
 from journey.device.port import Device
 from journey.errors import DeviceError, LLMError, NotRestoredError, PlanLimitError
 from journey.explore import prompts
 from journey.explore.alike import alike
+from journey.explore.capture import Capturer, LastMove
+from journey.explore.closing import Closer
 from journey.explore.executor import Executor, Outcome, target_of
 from journey.explore.no_effect import NoEffect
 from journey.explore.recorder import Recorder, RunRecord, Step
 from journey.explore.replay import Replayer
-from journey.explore.second_look import SecondLooks
 from journey.explore.settle import settled_look
 from journey.explore.turn import TURN_SCHEMA, ActionType, JourneyState, Turn, Worked
 from journey.explore.verifier import Verifier
@@ -41,7 +46,7 @@ from journey.explore.view import Probe, ScreenView, Sighted, Variant
 from journey.llm import LLM, Request, ask_with_retry
 from journey.platform import PlatformProfile
 from journey.safety import Guard
-from journey.screen import SAME_FRAME, Element, Observation, signature, structure
+from journey.screen import Observation, signature, structure
 from journey.stopping import QuietWindow
 
 log = logging.getLogger(__name__)
@@ -51,11 +56,6 @@ HISTORY = 8                      # recent moves the model is reminded of
 MISSES_BEFORE_NUDGE = 2          # moves in a row that did not work before the agent is told
 SETTLE_SECONDS = 3.0             # the longest it waits for a screen to stop changing
 VISITED_SHOWN = 30               # screen names listed while looking around
-END_STATUS = {JourneyState.COMPLETED: Status.COMPLETED, JourneyState.BLOCKED: Status.BLOCKED,
-              JourneyState.NOT_AVAILABLE: Status.NOT_FOUND, JourneyState.STOPPED: Status.PARTIAL}
-# the stops that are a safety limit: "blocked", whatever state the agent gave
-SAFETY_STOPS = (Stopped.GUARD, Stopped.SIGN_IN, Stopped.PAYMENT, Stopped.PUBLISHING)
-NO_NOTE = "no reason given"
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,43 +68,11 @@ class Spent:
     cost_usd: float = 0.0
 
 
-CAPTURE_TRIES = 2            # times a variant may fail to show before the walk stops asking
 # A replayed move comes as fast as the phone answers, and an app that has just opened a
 # panel may show it before it is ready to be used (a tap two seconds after a contents
 # list opened did nothing; the same tap at the model's pace worked). So a replayed move
 # is not made sooner than this after the move before it.
 REPLAY_PACE_S = 4.0
-# When the second look says the result is not shown, the agent is still on that screen: it
-# may make this many more moves to show it, and the check looks once more.
-SHOW_MOVES = 3
-NOT_SHOWN = ("the check of your \"completed\" says the result is not shown on the screen: "
-             "{why}. You have {moves} more moves to show it: close what covers it, wait for "
-             "it, or scroll to it, then answer \"completed\" on the screen that shows it. "
-             "If the journey is not done after all, keep going.")
-# Putting the phone back makes the app draw its screen again (an article reloads), and
-# with a slow screen reader the usual wait ran out before it was done: the next move was
-# then made on a screen still being drawn. The look after the pictures may wait longer;
-# it waits only while the screen is still changing.
-RESTORED_SETTLE_S = 10.0
-CLOSED = ("the screen changed while it was being photographed in other settings: a menu "
-          "or sheet may have closed, or a short message may have gone away by itself. "
-          "Look at the screenshot. Open it again only if the journey still needs it, and "
-          "do not repeat a move that has already done its work (saved, switched, added)")
-
-
-@dataclass(frozen=True, slots=True)
-class LastMove:
-    """The move that led to the screen now showing."""
-
-    kind: str                    # the kind of screen it was made on
-    said: str                    # the move in words: 'tap "Contents"'
-    named: bool = False          # the control had a name: 'tap "More options"', not 'tap element 4'
-    made_on: tuple[Element, ...] = ()    # the screen it was made on
-
-    def keys(self) -> tuple[str, ...]:
-        """How the move is known among the moves that open what a switch closes: on this
-        kind of screen, and, for a named control, the words alone (see `Mover._capture`)."""
-        return (f"{self.kind}\n{self.said}", *((self.said,) if self.named else ()))
 
 
 @dataclass(frozen=True, slots=True)
@@ -136,12 +104,9 @@ class Mover:
         self._record = record
         self._clock = clock
         self._sleep = sleep
-        self._checks = SecondLooks(verifier, book, background_checks) if verifier else None
-        # a journey whose "completed" the check did not see: moves left to show it, the
-        # check's reason, and what the agent said it had done
-        self._showing_left: dict[str, tuple[int, str, str]] = {}
-        self._ended: JourneyState | None = None     # how `_end_walk` ended the move
-        self._told: list[str] = []                  # notices `_end_walk` has for the agent
+        self._closer = Closer(book=book, recorder=recorder, record=record, actor=ACTOR,
+                              verifier=verifier, background_checks=background_checks,
+                              replayer=replayer)
         self._settle_seconds = settle_seconds
         self._view: ScreenView = view or Sighted()
         self._probes = probes
@@ -150,20 +115,11 @@ class Mover:
         self._replaying = False                     # this move came from the replayer
         self._acted_at = 0.0                        # when the last move was made
         self._probed: dict[str, Any] = {}           # what the probes found on this screen
-        self._variants = variants                   # other ways to show each new screen
-        # each frame, and the variants it has a picture under (or will not get one)
-        self._captured: dict[str, set[str]] = {}
-        self._capture_failed: Counter[str] = Counter()   # per variant: could not be shown
+        # pictures of each new screen under other settings (dark mode, larger text...)
+        self._capturer = Capturer(variants, guard.platform, self._look, self._observe,
+                                  lambda: record.extra.setdefault("captures", {}))
         self._watched: set[str] = set()             # kinds of screen the probes have seen
         self._last_move: LastMove | None = None     # the move that led to this screen
-        self._fragile: set[str] = set()             # moves that open what does not survive
-                                                    # a switch of setting (`LastMove.keys`)
-        # what a switch took off the top of a screen, leaving the screen beneath (a find
-        # bar on an article): its ids, and the ids of the screen it lay on
-        self._overlays: list[tuple[frozenset[str], frozenset[str]]] = []
-        # the screen just captured: its frame, and under each variant what was seen and
-        # whether that was the same screen
-        self._variant_shots: tuple[str, dict[str, tuple[Observation, bool]]] = ("", {})
         self._settled = True
         self._restless = False                      # the last look saw it alive (`settle`)
         self._no_effect = NoEffect()                # presses that changed nothing here
@@ -203,9 +159,7 @@ class Mover:
     def finish(self) -> None:
         """Wait for the second looks still running (the run's end). A plan limit one of
         them hit is raised here, so the run is recorded as paused, not as finished."""
-        if self._checks is not None:
-            self._checks.finish()
-            self._checks.raise_if_failed()
+        self._closer.finish()
 
     def start_walk(self, journey_id: str) -> None:
         """A walk of one journey begins: what the last walk left behind does not carry
@@ -213,13 +167,13 @@ class Mover:
         self._last_refused = self._went_out = False
         self._misses = 0
         self._no_effect.forget()
-        self._showing_left.pop(journey_id, None)    # nothing carries over from a walk before
+        self._closer.forget(journey_id)
         if self._replayer is not None:
             self._replayer.begin(journey_id)
 
     def late_cost(self) -> float:
         """What second looks that finished after the last step cost."""
-        return self._checks.take_cost() if self._checks is not None else 0.0
+        return self._closer.late_cost()
 
     def restart_app(self, notices: list[str]) -> None:
         """Reopen the app at its start (each walk begins from there)."""
@@ -250,9 +204,8 @@ class Mover:
         """One move. `focus_id` is the journey being walked ("" when looking around
         or, with `setup`, when getting the app ready; `goal` then says what for, when it
         is not first-launch screens)."""
-        if self._checks is not None:
-            self._checks.raise_if_failed()
-        if self._out_of_showing(focus_id):
+        self._closer.raise_if_failed()
+        if self._closer.out_of_showing(focus_id):
             return Moved(JourneyState.COMPLETED)
         self._quiet.attempt_started()
         started = time.monotonic()
@@ -302,13 +255,13 @@ class Mover:
                   round(time.monotonic() - started, 1))
         self._record_step(focus_id, turn, obs, action, outcome, showing, fresh_start, timing,
                           spent, ending)
-        notices += self._told
+        notices += self._closer.told
         history.append(f"{turn.screen}: {action} -> {outcome.detail}")
         del history[:-HISTORY]
         self._quiet.attempt_finished(added, new_screen)
         counts = focus is not None or setup    # looking around has no state to end
-        # `_ended`: the check did not see the result, so the walk is not over yet
-        return Moved(self._ended or (turn.state if counts else JourneyState.WORKING), added)
+        # `ended`: the check did not see the result, so the walk is not over yet
+        return Moved(self._closer.ended or (turn.state if counts else JourneyState.WORKING), added)
 
     def _act(self, turn: Turn, obs: Observation, notices: list[str]) -> tuple[Outcome, str]:
         """Hand the chosen action to the executor; what did not happen becomes a notice."""
@@ -404,123 +357,10 @@ class Mover:
         if self._probes and not self._probed and kind not in self._watched:
             self._watched.add(kind)
             obs = self._probe(obs, notices)
-        if self._to_capture(self._profile.frame_of(obs.elements)):
-            obs = self._capture(obs, notices)
+        if self._capturer.wanted(self._profile.frame_of(obs.elements)):
+            obs = self._capturer.capture(obs, self._last_move, notices)
             kind = structure(obs.elements)
         return obs, kind
-
-    def _to_capture(self, frame: str) -> list[Variant]:
-        """The variants this frame has no picture under yet. One that the phone has
-        failed to show `CAPTURE_TRIES` times is not tried again in this walk."""
-        have = self._captured.get(frame, set())
-        return [v for v in self._variants or ()
-                if v.name not in have and self._capture_failed[v.name] < CAPTURE_TRIES]
-
-    def _capture(self, obs: Observation, notices: list[str]) -> Observation:
-        """Keep a picture of this screen under every variant (dark mode, larger text,
-        another language). Nothing is pressed while a variant shows. A screen is taken once
-        per frame: an article is not taken again each time it has scrolled.
-
-        Switching a setting makes an app draw its screen again, and some screens do not
-        come back: an open menu or drawer closes. Each picture says whether it shows the
-        same screen; one that does not is kept for a person to look at and never judged.
-
-        When the screen is gone afterwards, nothing is pressed to bring it back. Code
-        cannot tell a menu that the switch closed from a short message that went away by
-        itself, and pressing "Save" a second time would undo it. The agent is told, and
-        decides its next move as ever, looking at the screen.
-
-        What does not survive one switch is not photographed under the others: once a
-        picture shows another screen, the screen is gone, and the pictures after it would
-        be of something else. What the same move opens is not captured again, in this
-        walk, on this kind of screen. When the switch closed what a named control opened on
-        top of the screen the move was made on (a menu, a panel, a find bar: the app is
-        back on that screen), the same control is taken to open the same kind of thing on
-        any screen ("More options" opens a menu wherever it is), and what it opens is not
-        captured anywhere in this walk.
-        What such a move opened is also known by its own ids, over the screen beneath:
-        it is not captured again whichever move came last (a find bar stays open over
-        several moves, each making a new frame).
-
-        Putting the phone back makes the app draw the screen again; the look afterwards
-        waits up to `RESTORED_SETTLE_S` for it to come to rest, so the next move is not
-        made on a screen still being drawn.
-
-        A variant the phone could not show is tried again the next time this screen is
-        seen. A setting that could not be put back ends the walk (`NotRestoredError`):
-        nothing is pressed on a phone that is still switched."""
-        came_by = self._last_move
-        frame = self._profile.frame_of(obs.elements)
-        wanted = self._to_capture(frame)
-        have = self._captured.setdefault(frame, set())
-        counts = self._record.extra.setdefault("captures", {})
-        if ((came_by is not None and self._fragile.intersection(came_by.keys()))
-                or self._on_overlay(obs)):
-            have.update(v.name for v in wanted)
-            counts["not_tried"] = counts.get("not_tried", 0) + 1
-            return obs
-        taken: dict[str, tuple[Observation, bool]] = {}
-        for variant in wanted:
-            tally = counts.setdefault(variant.name, {"taken": 0, "lost": 0})
-            try:
-                with variant.shown():
-                    seen = self._look()
-            except NotRestoredError:
-                raise
-            except DeviceError as err:
-                self._capture_failed[variant.name] += 1
-                tally["failed"] = tally.get("failed", 0) + 1
-                log.warning("could not show a screen as %s: %s", variant.name, err)
-                continue
-            have.add(variant.name)
-            same = self._profile.same_frame(seen.elements, obs.elements)
-            tally["taken" if same else "lost"] += 1
-            taken[variant.name] = (seen, same)
-            if not same:                         # the screen is gone: the rest would be of
-                have.update(v.name for v in wanted)      # another screen
-                break
-        waiting, _ = self._variant_shots
-        if waiting and waiting != frame:
-            # pictures of another screen that no step has kept yet are dropped here, so
-            # that screen is taken again the next time it is seen
-            self._captured.pop(waiting, None)
-        # the pictures are of the screen as it was before the phone was switched: they are
-        # saved with its frame, whatever the screen has become since
-        self._variant_shots = (frame, taken)
-        back = self._observe(notices, RESTORED_SETTLE_S)
-        if not self._profile.same_frame(back.elements, obs.elements):
-            if came_by is not None:
-                keys = came_by.keys()
-                # back on the screen the move was made on: it opened something on top
-                over = self._profile.same_frame(back.elements, came_by.made_on)
-                self._fragile.update(keys if over else keys[:1])
-                if over:
-                    self._learn_overlay(obs, back)
-            counts["closed"] = counts.get("closed", 0) + 1
-            notices.append(CLOSED)
-        return back
-
-    def _learn_overlay(self, before: Observation, after: Observation) -> None:
-        """The switch closed what a move opened on top of a screen, and the app is back
-        on that screen: remember what was on top by its own ids (those the screen beneath
-        does not have), with the screen beneath. A find bar may hide part of that screen
-        (its toolbar) while it is open."""
-        ids, beneath = self._profile.own_ids(before.elements), self._profile.own_ids(
-            after.elements)
-        if over := ids - beneath:
-            self._overlays.append((over, beneath))
-
-    def _on_overlay(self, obs: Observation) -> bool:
-        """Is this screen, by its ids, what a switch closed before: all of what was on
-        top, and otherwise (nearly) only ids of the screen it lay on? A find bar stays open
-        over several moves, each of which makes a new frame; a menu that is a window of its
-        own has no other ids at all."""
-        ids = self._profile.own_ids(obs.elements)
-        for over, beneath in self._overlays:
-            rest = ids - over
-            if over <= ids and (not rest or len(rest & beneath) / len(rest) >= SAME_FRAME):
-                return True
-        return False
 
     def _replay(self, focus_id: str, obs: Observation, setup: bool) -> Turn | None:
         """The next move of an earlier walk of this journey, when the screen matches it
@@ -587,23 +427,22 @@ class Mover:
                      ending: bool) -> None:
         """Save the screenshot, attach it to the journey, log the step, and remember what
         the next turn needs to know about this one."""
-        self._ended, self._told = None, []
-        left = self._showing_left.get(focus_id)
-        if left is not None and not ending:        # one of the moves to show the result
-            self._showing_left[focus_id] = (left[0] - 1, left[1], left[2])
+        self._closer.step(focus_id, ending)
         self._seq += 1
         shot_file, thumb = self._recorder.save_shot(self._seq, obs.png)
         tree_file = self._recorder.save_tree(self._seq, obs)
         probed, self._probed = self._probed, {}
         probe_file = self._recorder.save_probe(self._seq, probed) if probed else ""
-        (frame, shown), self._variant_shots = self._variant_shots, ("", {})
+        frame, shown = self._capturer.take()
         variants = {name: self._recorder.save_variant(self._seq, name, seen, same, frame)
                     for name, (seen, same) in shown.items()}
         if focus_id:
             self._book.add_shot(focus_id, shot_file, turn.screen, action, turn.note, ACTOR,
                                 thumb)
             if ending:
-                self._end_walk(focus_id, turn)
+                self._closer.end_walk(focus_id, turn, refused=self._last_refused,
+                                      went_out=self._went_out,
+                                      stuck=self._misses >= MISSES_BEFORE_NUDGE)
         if turn.screen.strip():
             self._visited[turn.screen.strip()] += 1
         fingerprint = signature(obs.elements)
@@ -633,78 +472,11 @@ class Mover:
         if outcome.done and turn.action.type is ActionType.RESTART:
             self._fresh_start = True
 
-    def _end_walk(self, journey_id: str, turn: Turn) -> None:
-        """Record how a walk ended: why it stopped short, or, for "completed", what the
-        second look made of it. The look is made at once, while the phone still shows the
-        last screen. When it does not see the result, the walk is not over: the agent is
-        told why and gets `SHOW_MOVES` more moves, once, to show it (`self._ended`)."""
-        status = END_STATUS[turn.state]
-        run_id = self._record.run_id
-        if status is not Status.COMPLETED:
-            reason, note = self._stop_reason(turn)
-            self._book.set_status(journey_id, _stop_status(reason, status), turn.note, ACTOR,
-                                  run_id, reason, note)
-            return
-        journey = self._book.get(journey_id)
-        if self._checks is None or journey is None:
-            self._book.set_status(journey_id, Status.COMPLETED, turn.note, ACTOR, run_id)
-            return
-        last = journey.shots[-self._checks.max_shots:]
-        read = self._recorder.read_shot
-        seen, why = self._checks.look(
-            journey, [(f"{s.screen} (then: {s.action})", read(s.file)) for s in last])
-        if seen is False and journey_id not in self._showing_left:
-            self._showing_left[journey_id] = (SHOW_MOVES, why, turn.note)
-            self._told.append(NOT_SHOWN.format(why=why, moves=SHOW_MOVES))
-            self._ended = JourneyState.WORKING
-            if self._replayer is not None:
-                self._replayer.missed(journey_id)    # the model shows it, not the recipe
-            return
-        self._showing_left.pop(journey_id, None)
-        self._close(journey_id, turn.note, bool(seen), why)
-
-    def _stop_reason(self, turn: Turn) -> tuple[str, str]:
-        """Why the walk stopped short, as one `Stopped` value and a note. The agent's own
-        reason when it gave one; else what code saw: the guard refused the move before, the
-        last move ended in another app, the agent kept missing. "other" always comes with
-        a note: the agent's, else its note on the journey."""
-        reason = turn.stopped_by
-        if not reason:
-            reason = (Stopped.NOT_OFFERED if turn.state is JourneyState.NOT_AVAILABLE
-                      else Stopped.GUARD if self._last_refused
-                      else Stopped.LEFT_APP if self._went_out
-                      else Stopped.STUCK if self._misses >= MISSES_BEFORE_NUDGE
-                      else Stopped.OTHER)
-        note = turn.stop_note
-        if reason == Stopped.OTHER and not note:
-            note = turn.note or NO_NOTE
-        return str(reason), note
-
     def end_showing(self, journey_id: str) -> bool:
         """The walk of `journey_id` is over before its moves to show the result were used
         up (it ran out of moves): it ends unverified, with the check's reason. True when
         it was in that window."""
-        left = self._showing_left.pop(journey_id, None)
-        if left is None:
-            return False
-        self._close(journey_id, left[2], False, left[1])
-        return True
-
-    def _out_of_showing(self, journey_id: str) -> bool:
-        """The moves to show a result the check did not see are spent: the walk ends,
-        unverified, with the check's reason. True when it ended."""
-        left = self._showing_left.get(journey_id)
-        if left is None or left[0] > 0:
-            return False
-        del self._showing_left[journey_id]
-        self._close(journey_id, left[2], False, left[1])
-        return True
-
-    def _close(self, journey_id: str, note: str, seen: bool, why: str) -> None:
-        """The walk is over, and the second look has had its say: "completed" when it saw
-        the result, else "unverified" with its reason."""
-        self._book.set_status(journey_id, Status.COMPLETED, note, ACTOR, self._record.run_id)
-        self._book.set_verdict(journey_id, seen, why, "verifier")
+        return self._closer.end_showing(journey_id)
 
     def _showing(self) -> tuple[str, ...]:
         """The code screens in front, for coverage. Never given to the model."""
@@ -717,13 +489,3 @@ class Mover:
     def _stamp(self) -> str:
         return self._clock().strftime("%Y-%m-%dT%H:%M:%SZ")
 
-
-def _stop_status(reason: str, said: Status) -> Status:
-    """How a walk that stopped short stands, by why it stopped: a safety limit is
-    "blocked", a feature not found is "not found", anything else is "partial" (started,
-    not finished). For "other", the state the agent gave."""
-    if reason in SAFETY_STOPS:
-        return Status.BLOCKED
-    if reason == Stopped.NOT_OFFERED:
-        return Status.NOT_FOUND
-    return said if reason == Stopped.OTHER else Status.PARTIAL

@@ -76,7 +76,8 @@ sequenceDiagram
 
 ## Inside
 
-`agent.py` the loop over journeys · `mover.py` one move · `executor.py` the only code
+`agent.py` the loop over journeys · `mover.py` one move · `capture.py` pictures of a
+screen under other settings · `closing.py` how a walk ends · `executor.py` the only code
 that touches the phone · `replay.py` following an earlier walk · `verifier.py`,
 `second_look.py` the second look · `settle.py` waiting for the screen · `alike.py` when a
 screen that is alive (a live map, a countdown) is the same screen · `no_effect.py`

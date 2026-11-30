@@ -1,0 +1,130 @@
+"""The results file (`results.json`): reading it, writing it one build at a time, and
+saying of each result whether the walk it was judged on is still the one to judge.
+
+    journeys.<id>.results.<pick>     one module's result for one journey
+    scorecard                        every finding laid against the WCAG 2.2 rules
+"""
+
+import fcntl
+import json
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from journey.book import read_book, write_json
+from journey.builder.findings import Rules, scorecard
+from journey.builder.plan import older_than_light
+from journey.builder.saved import material
+from journey.errors import ConfigError
+from journey.module import LIGHT
+from journey.platform import ANDROID, PlatformProfile
+from journey.workspace import AppSpace
+
+
+def read_results(space: AppSpace) -> dict[str, Any]:
+    """Everything the modules have said about this app's journeys ({} when nothing yet)."""
+    if not space.results.exists():
+        return {}
+    try:
+        data = json.loads(space.results.read_text(encoding="utf-8"))
+    except (OSError, ValueError):                # unreadable or not JSON: start afresh
+        return {}
+    return data if isinstance(data, dict) and isinstance(data.get("journeys", {}), dict) else {}
+
+
+@contextmanager
+def one_at_a_time(space: AppSpace) -> Iterator[None]:
+    """Results are read, added to and written back, with model calls in between: two
+    builds at once would each drop what the other found. So only one runs per app."""
+    space.root.mkdir(parents=True, exist_ok=True)
+    with (space.root / ".results.lock").open("w", encoding="utf-8") as handle:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            raise ConfigError("another build is running for this app; wait for it to "
+                              "finish") from None
+        try:
+            yield
+        finally:
+            fcntl.flock(handle, fcntl.LOCK_UN)
+
+
+def now() -> str:
+    """The time, as every result records it."""
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def save(space: AppSpace, results: dict[str, Any], rules: Rules) -> None:
+    """Write the results back, with the scorecard worked out from them."""
+    results["at"] = now()
+    results["scorecard"] = scorecard(results, rules).to_dict()
+    write_json(space.results, results)
+
+
+def mark_judged_on(space: AppSpace, results: dict[str, Any],
+                   book: dict[str, Any] | None = None, platform: PlatformProfile = ANDROID) -> int:
+    """Say on each result which walk it was judged on, and whether that walk is still the
+    one to judge; return how many are not. `judged_on` is the kind of walk its run is ("the
+    light walk", "the second pass", "the by-ear walk"; "" when it names no saved run).
+
+    A result is out of date when its walk is older than the journey's light walk (the route
+    every other way of seeing is compared with), or when a newer saved walk of its own kind
+    would now be picked (`material`). Each result gets
+    `out_of_date` (True or False) and `out_of_date_why` (a few words, "" when current). Not
+    written to the file: a walk made later makes a result out of date without touching it.
+
+    `book`: the app's journey list (read from `space` when not given). A journey that is no
+    longer on it, and a result that names no walk, cannot be told and count as current."""
+    listed = {j["id"]: j for j in (book if book is not None else read_book(space) or {})
+              .get("journeys", [])}
+    picked: dict[tuple[str, str], str] = {}
+
+    def newest(walk: str, journey: dict[str, Any]) -> str:
+        if (walk, journey["id"]) not in picked:
+            found = material(space, walk, journey, lean=True, platform=platform)
+            picked[walk, journey["id"]] = found.run if found is not None else ""
+        return picked[walk, journey["id"]]
+
+    stale = 0
+    for jid, entry in results.get("journeys", {}).items():
+        journey = listed.get(jid)
+        for found in (entry.get("results") or {}).values():
+            if not isinstance(found, dict):
+                continue
+            walk, run, why = str(found.get("walk") or ""), str(found.get("run") or ""), ""
+            found["judged_on"] = _kind_of_run(space, walk, run)
+            if journey is not None and walk:
+                light, own = newest(LIGHT, journey), newest(walk, journey)
+                if older_than_light(run, light):
+                    why = "the journey was walked again since"
+                elif own and own != run:
+                    why = "a newer walk of this kind is saved"
+            found["out_of_date"], found["out_of_date_why"] = bool(why), why
+            stale += bool(why)
+    return stale
+
+
+def _kind_of_run(space: AppSpace, walk: str, run: str) -> str:
+    """What kind of walk the run `run` is, by where it is saved."""
+    if not _a_run(run):
+        return ""
+    if (space.captures.runs / run).is_dir():
+        return "the second pass"
+    if (space.runs / run).is_dir() or (space.walk(LIGHT).runs / run).is_dir():
+        return "the light walk"
+    return f"the {walk} walk" if walk and (space.walk(walk).runs / run).is_dir() else ""
+
+
+def _a_run(run: str) -> bool:
+    """A run folder's name and nothing else (a hand-edited file must not reach elsewhere)."""
+    return bool(run) and Path(run).name == run and run not in (".", "..")
+
+
+def out_of_date_line(stale: int, app_id: str) -> str:
+    """The warning `journey build` and `journey scorecard` end with ("" when none)."""
+    if not stale:
+        return ""
+    were = "result was" if stale == 1 else "results were"
+    return f"{stale} {were} judged on an older walk: run `journey build {app_id}` again"

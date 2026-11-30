@@ -276,7 +276,7 @@ So any part can be lifted into a repository of its own with exactly the parts it
 | Motion | `motion/` | does a screen move by itself or show messages that vanish | `screen`, `module` | **yes**, with those |
 | Scorecard | `scorecard/` | findings laid against the WCAG 2.2 rules | nothing | **yes**, alone |
 | Module list | `modules.py` | every module, and how one is picked by name | the modules | no: it is the list |
-| Builder | `builder.py` | runs the picked modules: finds or asks for each walk, files results in `results.json` | kernel, `explore`, `module`, `platform`, `scorecard` | no |
+| Builder | `builder/` | runs the picked modules: finds or asks for each walk, files results in `results.json` | kernel, `explore`, `module`, `platform`, `scorecard` | no |
 | Activity | `activity.py` | what a running command is doing, written by the command itself: its steps, the step in hand, how it ended (`activity.json`). It is alive for as long as it holds the lock next to it (`activity.lock`), so a command that was killed is never taken for one that runs | `book`, `errors`, `workspace` | with the kernel |
 | Lessons | `lessons/` | counted facts from a run, suggested changes for a person | `book`, `llm` | with the kernel and `llm` |
 | Phone | `device/` | the `Device` port and the conditions a walk is made under; one adapter a platform (`android/`, `ios/` empty) | `screen`, `errors` | **yes** |
@@ -337,7 +337,7 @@ follows its saved moves and is given `Variant`s (`explore/view.py`): other ways 
 screen for a moment (dark mode, larger text, another language). The first time it reaches
 a screen, it shows it under each variant, saves the picture and the elements next to the
 step's own, and puts the phone back; nothing is pressed meanwhile. The builder then reads
-"the journey in dark mode" out of those pictures (`builder._from_capture`), so no journey
+"the journey in dark mode" out of those pictures (`builder/saved.py`), so no journey
 is walked for a setting, and none in a language the guard cannot read
 ([Safety](SAFETY.md)).
 

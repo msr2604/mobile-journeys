@@ -3,7 +3,7 @@
 When the agent says a journey is completed, the verifier looks at the walk's last
 screenshots (journey.explore.verifier). The walk waits for it: when the check says the
 result is not shown, the agent is still on that screen and may make a few more moves to
-show it (journey.explore.mover). The check's cost is added to the next step that is
+show it (journey.explore.closing). The check's cost is added to the next step that is
 logged.
 
 A plan limit hit by a check stops the run like one hit by a move: it is raised at the next
