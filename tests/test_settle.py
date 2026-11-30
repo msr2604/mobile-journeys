@@ -76,7 +76,7 @@ def test_a_list_that_is_still_scrolling_counts_as_changing() -> None:
 
 
 def test_a_screen_that_never_rests_is_used_as_it_is_when_time_runs_out() -> None:
-    frames = [(el(0, f"frame {n}"),) for n in range(200)]
+    frames = [(el(0, "frame" + "." * n),) for n in range(200)]
     phone = ChangingPhone(*frames)
     waits = Waits()
 
@@ -88,7 +88,7 @@ def test_a_screen_that_never_rests_is_used_as_it_is_when_time_runs_out() -> None
 
 
 def test_it_stops_even_if_the_clock_never_moves() -> None:
-    frames = [(el(0, f"frame {n}"),) for n in range(200)]
+    frames = [(el(0, "frame" + "." * n),) for n in range(200)]
     phone = ChangingPhone(*frames)
 
     look = settled_look(phone, lambda seconds: None, limit=1.0, now=lambda: 0.0)
@@ -108,7 +108,7 @@ def test_waiting_can_be_turned_off() -> None:
 
 def test_a_changing_screen_is_watched_with_glances_and_photographed_once() -> None:
     """The screenshot is the slow part of a look: a loading page must not cost one per try."""
-    loading = [(el(0, f"loading {n}"),) for n in range(3)]
+    loading = [(el(0, "loading" + "." * n),) for n in range(3)]
     phone = ChangingPhone(*loading, (el(0, "Moon"),))
     waits = Waits()
 
@@ -140,7 +140,7 @@ def test_a_screen_with_the_keyboard_up_still_settles() -> None:
 def test_each_full_look_is_timed_and_the_glances_are_not() -> None:
     """A slow phone shows in how long one read of its screen takes, so each one is timed;
     the clock of the wait is not used for it, and nothing else changes."""
-    loading = [(el(0, f"loading {n}"),) for n in range(2)]
+    loading = [(el(0, "loading" + "." * n),) for n in range(2)]
     phone = ChangingPhone(*loading, (el(0, "Moon"),))
     waits = Waits()
     ticks = iter(range(100))
@@ -151,3 +151,45 @@ def test_each_full_look_is_timed_and_the_glances_are_not() -> None:
     assert look.reads == (0.5,) * phone.looks        # one time per picture, none per glance
     assert phone.looks == 1
     assert settled_look(phone, waits.sleep, limit=0, timer=lambda: 0.0).reads == (0.0,)
+
+
+MAP = el(0, "Map", cls="android.view.View", bounds=(0, 200, 1080, 2000))
+
+
+def live_map(minute: int, marker_x: int) -> tuple[Element, ...]:
+    """A route map with a vehicle moving on it and a countdown to the next arrival."""
+    return (MAP, el(1, "Bus 44", cls="android.view.View",
+                    bounds=(marker_x, 900, marker_x + 60, 960)),
+            el(2, f"Arrives in {minute} min", clickable=False, bounds=(40, 2050, 700, 2110)),
+            el(3, "Stops", bounds=(760, 2050, 1040, 2110)))
+
+
+def test_a_live_map_settles_although_a_marker_moves_and_a_countdown_ticks() -> None:
+    """A screen that is alive never stops changing element by element. Its structure does
+    hold still: the moving stays in a small area, and the countdown only ticks."""
+    phone = ChangingPhone(*(live_map(9 - n % 3, 300 + 40 * n) for n in range(30)))
+    waits = Waits()
+
+    look = settled_look(phone, waits.sleep, limit=3.0, now=waits.clock)
+
+    assert (look.settled, look.relooks, phone.looks) == (True, 0, 1)
+    assert look.restless                          # seen changing, in a way that is let pass
+
+
+def test_a_still_screen_is_not_called_restless() -> None:
+    look = settled_look(ChangingPhone(live_map(5, 300)), Waits().sleep, limit=3.0)
+    assert look.settled
+    assert not look.restless
+
+
+def test_a_label_that_says_something_else_or_a_new_element_is_still_a_change() -> None:
+    """Only numbers ticking and small moves are let pass: new words are new content."""
+    loading = (MAP, el(1, "Loading arrivals", clickable=False, bounds=(40, 2050, 700, 2110)))
+    loaded = (MAP, el(1, "Arrives in 4 min", clickable=False, bounds=(40, 2050, 700, 2110)))
+    look = settled_look(ChangingPhone(loading, loaded), Waits().sleep, limit=3.0)
+    assert look.relooks == 1
+    assert look.obs.elements[1].label == "Arrives in 4 min"
+    badge = (*loaded, el(2, "New", bounds=(900, 300, 960, 340)))
+    look = settled_look(ChangingPhone(loaded, badge), Waits().sleep, limit=3.0)
+    assert look.relooks == 1
+    assert len(look.obs.elements) == 3

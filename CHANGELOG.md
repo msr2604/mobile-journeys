@@ -192,3 +192,8 @@ First public version, created by Mayuresh Raut.
   README.
 - Every GitHub action the workflows use is pinned to the commit of its release (the version
   is kept in a comment), so a moved tag cannot change what runs.
+- A screen that is alive (a vehicle moving on a map, a countdown ticking) counts as at
+  rest when its structure holds still: the same elements and labels at about the same
+  places, with numbers that tick and moves inside a small area let pass. Before a tap the
+  control picked must still be there with the same label and about the same bounds; it is
+  tapped where it is now, and nothing is held back for a change elsewhere on the screen.

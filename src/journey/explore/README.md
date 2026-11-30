@@ -64,5 +64,7 @@ sequenceDiagram
 
 `agent.py` the loop over journeys · `mover.py` one move · `executor.py` the only code
 that touches the phone · `replay.py` following an earlier walk · `verifier.py`,
-`second_look.py` the second look · `settle.py` waiting for the screen · `recorder.py` what
-is saved · `prompts.py` what the agent is told · `turn.py` what it may answer · `view.py` the hooks
+`second_look.py` the second look · `settle.py` waiting for the screen · `alike.py` when a
+screen that is alive (a live map, a countdown) is the same screen · `recorder.py` what is
+saved · `prompts.py` what the agent is told · `turn.py` what it may answer · `view.py` the
+hooks

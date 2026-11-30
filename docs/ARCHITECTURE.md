@@ -115,7 +115,9 @@ within a small move budget that belongs to no journey. Then one loop with two mo
 around* for journeys the list is missing. One move:
 
 1. look, once the screen has stopped changing (quick glances until two agree, at most
-   three seconds; then one screenshot)
+   three seconds; then one screenshot). Two glances agree when the structure is the same
+   (`explore/alike.py`): a countdown that ticks or a marker that moves in a small area
+   does not keep a live screen from coming to rest
 2. the referee notes which code screens are showing (for coverage; never shown to the model)
 3. ask the replayer, then the model, for one action; the prompt's stable part (the app,
    the list) comes first so repeated moves read it from the cache

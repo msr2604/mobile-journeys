@@ -7,7 +7,10 @@ back").
 The model decides from a screen that is seconds old by the time it answers; a permission
 dialog or an offer can appear meanwhile. So before any touch the screen is read again: the
 guard judges that fresh screen, and if what is under the finger is no longer what the model
-saw, nothing is pressed.
+saw, nothing is pressed. "The same" is judged as `alike` judges a screen that is alive:
+the control picked is still there, with the same label (its numbers may tick) and about the
+same bounds, and the same controls are under the finger. A countdown that ticked or a
+marker that moved elsewhere on a map holds nothing back.
 """
 
 import time
@@ -16,6 +19,7 @@ from dataclasses import dataclass
 
 from journey.device.port import Device
 from journey.errors import DeviceError
+from journey.explore.alike import find_again, near, same_element
 from journey.explore.turn import COORD_MAX, Action, ActionType
 from journey.safety import Guard
 from journey.safety.guard import pressed
@@ -94,6 +98,11 @@ class Executor:
         if not verdict.ok:
             return Outcome(False, f"refused by the guard: {verdict.reason}", label, target)
         now = self._device.observe(screenshot=False)      # what is there now
+        again = find_again(now, el) if el else None
+        if el is not None:
+            if again is None:
+                return Outcome(False, CHANGED, label, target)
+            point = again.center                          # where it is now, a little moved
         if not _same_target(obs, now, point):
             return Outcome(False, CHANGED, label, target)
         verdict = check(now, *point)
@@ -114,8 +123,9 @@ class Executor:
             return Outcome(False, f"refused by the guard: {verdict.reason}", el.label)
         now = self._device.observe(screenshot=False)
         field = _element(now, action.element)
-        if field is None or (field.cls, field.resource_id, field.bounds) != (
-                el.cls, el.resource_id, el.bounds) or now.foreground != obs.foreground:
+        if field is None or (field.cls, field.resource_id) != (el.cls, el.resource_id) \
+                or not near(field.bounds, el.bounds, now.size) \
+                or now.foreground != obs.foreground:
             return Outcome(False, CHANGED, el.label)
         verdict = self._guard.check_type(field, action.text, action.submit)
         if verdict.ok:
@@ -172,11 +182,13 @@ class Executor:
 
 def _same_target(before: Observation, now: Observation, point: tuple[int, int]) -> bool:
     """The same app is in front and the same controls are under the point as when the
-    model looked. Anything else on the screen may have changed (a clock, a feed)."""
-    def under(obs: Observation) -> list[tuple[str, str, str, str, tuple[int, int, int, int]]]:
-        return [(e.package, e.cls, e.text, e.desc, e.bounds) for e in pressed(obs, *point)]
-
-    return before.foreground == now.foreground and under(before) == under(now)
+    model looked: each with the same label (numbers may tick) at about the same place.
+    Anything else on the screen may have changed (a clock, a feed, a marker on a map)."""
+    if before.foreground != now.foreground:
+        return False
+    was, there = pressed(before, *point), pressed(now, *point)
+    return len(was) == len(there) and all(
+        any(same_element(old, new, now.size) for old in was) for new in there)
 
 
 def _typing_into(after: Observation, field: Element) -> Element | None:

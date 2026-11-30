@@ -9,6 +9,11 @@ every try made a changing screen cost seconds; glances make it cost a fraction o
 screen that never comes to rest (a video, a spinner) is used as it is once the time or the
 number of tries runs out.
 
+"Agree" means the two glances show the same screen (`alike.alike`): the same elements and
+labels at about the same places. A screen that is alive (a vehicle moving on a map, a
+countdown ticking) agrees with itself when only its numbers tick or the moving stays in a
+small area; it is at rest for every purpose a move has. Such a look says so (`restless`).
+
 Each full look is timed (`Look.reads`): on a busy machine the phone can take seconds to read
 its screen, and that is where a slow run's time goes. Timing it changes nothing it does.
 """
@@ -18,6 +23,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from journey.device.port import Device
+from journey.explore.alike import alike
 from journey.screen import Observation
 
 INTERVAL = 0.3               # seconds between a look and the glance that confirms it
@@ -29,6 +35,7 @@ class Look:
     relooks: int = 0         # how many times the screen had changed and was read again
     settled: bool = True     # False: time ran out while it was still changing
     reads: tuple[float, ...] = ()    # seconds each full look (elements + screenshot) took
+    restless: bool = False   # it was seen changing by itself in a way that is let pass
 
 
 def settled_look(device: Device, sleep: Callable[[float], None], limit: float,
@@ -51,29 +58,31 @@ def settled_look(device: Device, sleep: Callable[[float], None], limit: float,
     deadline = now() + limit
     tries = max(1, round(limit / interval))          # a bound that needs no clock
     relooks = 0
-    before = _layout(device.observe(screenshot=False))
+    restless = False
+    before = device.observe(screenshot=False)
     for _ in range(tries):
         sleep(interval)
-        glance = _layout(device.observe(screenshot=False))
-        if glance == before:
+        glance = device.observe(screenshot=False)
+        if alike(before, glance):
+            restless = restless or _layout(before) != _layout(glance)
             obs = read()                             # at rest: now the picture, once
-            if _layout(obs) == glance:
-                return Look(obs, relooks, reads=tuple(reads))
-            glance = _layout(obs)                    # it moved again as the picture was taken
+            if alike(obs, glance):
+                restless = restless or _layout(obs) != _layout(glance)
+                return Look(obs, relooks, reads=tuple(reads), restless=restless)
+            glance = obs                             # it moved again as the picture was taken
         before = glance
         relooks += 1
         if now() >= deadline:
             break
     obs = read()
-    return Look(obs, relooks, settled=False, reads=tuple(reads))
+    return Look(obs, relooks, settled=False, reads=tuple(reads), restless=restless)
 
 
 def _layout(obs: Observation) -> tuple[object, ...]:
-    """What is where. Stricter than `uitree.signature`: a list that is still scrolling has
-    the same elements in other places, and a tap aimed at it would miss. The keyboard is
-    left out on purpose: it is not part of the app's layout. When it moves the app's
-    elements move with it, and that is seen here; when they do not, a tap aimed at them
-    still lands."""
+    """What is where, exactly: any change at all, ticking included, shows here. The
+    keyboard is left out on purpose, here and in `alike`: it is not part of the app's
+    layout. When it moves the app's elements move with it, and that is seen; when they do
+    not, a tap aimed at them still lands."""
     return (obs.foreground,
             tuple((e.cls, e.resource_id, e.label, e.bounds, e.checked, e.enabled)
                   for e in obs.elements))

@@ -308,6 +308,38 @@ def test_a_tap_goes_through_when_only_other_parts_of_the_screen_changed() -> Non
     assert any(i.startswith("tap") for i in device.inputs)
 
 
+def test_a_tap_on_a_live_screen_goes_through_when_the_picked_control_is_still_there() -> None:
+    """A route map keeps redrawing: its countdown ticks and its rows shift a few pixels.
+    The control the model picked is still there with the same words and about the same
+    bounds, so the tap is sent (where the control is now) instead of being held back."""
+    before = FakeScreen("a", [BG, el(0, "Route 44", bounds=(0, 1000, 1080, 1140)),
+                              el(1, "arrives in 5 min", clickable=False,
+                                 bounds=(760, 1150, 1060, 1190)),
+                              el(2, "Bus 44", bounds=(400, 500, 460, 560))])
+    after = FakeScreen("b", [BG, el(0, "Route 44", bounds=(0, 1008, 1080, 1148)),
+                             el(1, "arrives in 4 min", clickable=False,
+                                bounds=(760, 1158, 1060, 1198)),
+                             el(2, "Bus 44", bounds=(520, 500, 580, 560))])
+    device = ShiftingPhone(before, after)
+    outcome = Executor(device, Guard(PACKAGE), sleep=lambda s: None).run(
+        Action(ActionType.TAP, element=1), device.observe())
+    assert outcome.done
+    assert device.inputs[-1] == "tap 540,1078"                   # the row where it is now
+
+
+def test_a_tap_is_held_back_when_the_picked_control_moved_away_or_says_something_else() -> None:
+    marker = FakeScreen("a", [BG, el(0, "Bus 44", bounds=(400, 500, 460, 560))])
+    moved = FakeScreen("b", [BG, el(0, "Bus 44", bounds=(700, 900, 760, 960))])
+    renamed = FakeScreen("c", [BG, el(0, "Bus 45", bounds=(400, 500, 460, 560))])
+    for later in (moved, renamed):
+        device = ShiftingPhone(marker, later)
+        outcome = Executor(device, Guard(PACKAGE), sleep=lambda s: None).run(
+            Action(ActionType.TAP, element=1), device.observe())
+        assert not outcome.done
+        assert "screen changed" in outcome.detail
+        assert not any(i.startswith("tap") for i in device.inputs)
+
+
 def test_a_journey_reopened_while_looking_around_is_walked(tmp_path: Path) -> None:
     """The agent learns that a journey marked "needs sign-in" works signed out after all."""
     clock, device = FakeClock(), phone()
