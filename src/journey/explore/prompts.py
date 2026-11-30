@@ -7,7 +7,7 @@ from journey.catalog import App, Platform
 from journey.platform import PlatformProfile
 from journey.screen import Element, Observation
 
-VERSION = "explore-14"
+VERSION = "explore-15"
 MAX_ELEMENTS = 90
 MAX_LABEL = 70
 # a journey that is only available under some condition (a region, a setting...) gets this
@@ -82,6 +82,13 @@ journey_state "stopped", stopped_by precondition, and say in stop_note which \
 condition is not met. That is not the same as not_offered: the app has it, this setup does \
 not show it.
 
+Each journey starts afresh (the app's data may have been cleared), so what it needs \
+first (a saved or starred item, a recent search, an item in a list: "Needed first" with \
+the journey) may not be there. Then make it true first, with the fewest safe moves (star \
+or save one item, open one, search once), never signing in, paying or publishing, and then \
+walk the journey. If it cannot be made true that way, stop: journey_state "stopped", \
+stopped_by precondition, and say in stop_note what was needed and why it could not be done.
+
 When the journey changes a setting, its result is the setting's effect, not the switch: \
 end on a screen where the change shows (the screen in the new theme, the list in the new \
 order, the new region's map), not on the settings page.
@@ -149,6 +156,19 @@ INVENTORY_GOAL = (
     "do there that is not on the list under any name, add a journey (op \"add\"), with "
     "the reason \"seen in\" and where. When you have looked in Settings and those menus, go "
     "back to the main screen and answer journey_state \"completed\".")
+
+
+def back_to_start_goal(how: str) -> str:
+    """What the agent is asked when the app, after its data was cleared, opens unlike it
+    did at the start of the walk (`how` says in what way, as code measured it)."""
+    return (
+        "No journey has started yet. The app was reset for the next journey, and its first "
+        f"screen is not as it was at the start of the walk: {how}. Bring it back to how it "
+        "was, with the fewest moves: usually a control on this screen that shows where the "
+        "phone is, re-centres, or refreshes (\"my location\", \"refresh\"). Never sign in, "
+        "never change a setting the app was not reset in, and deny permission requests "
+        "that are not needed for it. When the screen is as it was, answer journey_state "
+        "\"completed\". If it cannot be done, answer journey_state \"not_available\".")
 
 
 def theme_goal(wanted: str, showing: str) -> str:
@@ -253,7 +273,8 @@ def _focus_block(focus: Journey, moves_used: int, moves_max: int) -> str:
     walked = "\n".join(_shot_line(s) for s in focus.shots[-8:]) or "  (just started)"
     done = f"Done when: {focus.done_when}\n" if focus.done_when else ""
     if focus.needs_first:
-        done += f"Needed first: {focus.needs_first}\n"
+        done += (f"Needed first: {focus.needs_first} (after the reset, make it true first "
+                 "if it is not)\n")
     done += _conditions_block(focus, moves_used)
     start = f"Likely starts at: {focus.entry_point}\n" if focus.entry_point else ""
     hints = " (from research: names are hints, match by meaning)" if focus.labels_are_hints \

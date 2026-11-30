@@ -62,8 +62,11 @@ sequenceDiagram
   lacks. The app is put back right after, so nothing that look switched carries over.
 - **Each journey afresh** (`fresh_phone`): the app's data cleared (or the snapshot loaded
   again), light mode set, the app opened, past its first-launch screens (the model's
-  moves the first time, then followed as a recipe: `onboarding.py`) and to the walk's
-  theme. Only then is a step's `fresh_start` true; `run.json` has `restores`.
+  moves the first time, then a recipe whose sometimes-shown dialogs are optional), back
+  to how its first screen looked when the walk began (a full map emptied by the clear:
+  `start_state.py`, also a recipe once the model did it; else `start_state` in
+  `run.json` names the journeys that started otherwise), and to the walk's theme. Only
+  then is a step's `fresh_start` true; `run.json` has `restores`.
 - **Capture.** A walk can be asked to keep each new screen other ways too (dark mode,
   largest text, another language): the phone is switched for a moment, nothing is
   pressed, and it is put back. The builder asks this of a second pass, never of the
@@ -74,8 +77,7 @@ sequenceDiagram
   where the screen differs. Every replayed move still passes the guard. After the model
   stepped in, the replay finds its place in the recipe again from the screen in front,
   so one move the model had to make does not hand it all the moves after.
-- **Hooks, given from outside.** A walk can be handed another way of perceiving (by ear)
-  and probes that look at each new screen. The explorer does not know what they are for.
+- **Hooks, from outside:** a way of perceiving (by ear), probes on each new screen.
 
 ## Inside
 
@@ -83,7 +85,6 @@ sequenceDiagram
 screen under other settings · `closing.py` how a walk ends · `executor.py` the only code
 that touches the phone · `replay.py` following an earlier walk · `verifier.py`,
 `second_look.py` the second look · `settle.py` waiting for the screen · `alike.py` when a
-screen that is alive (a live map, a countdown) is the same screen · `no_effect.py`
-presses that changed nothing · `recorder.py` what is saved · `prompts.py` what the agent
-is told · `turn.py` what it may answer · `view.py` the hooks · `onboarding.py` the
-first-launch screens as a recipe
+live screen is the same screen · `no_effect.py` presses that changed nothing ·
+`recorder.py` what is saved · `prompts.py` what the agent is told · `turn.py` what it may
+answer · `view.py` the hooks · `onboarding.py` what a reset needs redone, as recipes

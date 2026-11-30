@@ -127,6 +127,9 @@ stops at the step that would publish, pay or reach another person.
     moves as a recipe, each one checked by the guard. Settings the snapshot had that
     the first-launch screens set (a region, a country) come back that way; any other
     setting the snapshot had is lost, and the run says so (`restores` in `run.json`).
+    Where the app's first screen is then clearly unlike the walk's start (a full map
+    now empty), the agent gets a few moves to bring it back, under the same rules and
+    told never to sign in or change a setting; those moves become a recipe too.
   - `snapshot`: the snapshot is loaded again. Some emulators crash after a few loads in a
     row, which is why it is not the default.
 - Without a snapshot the app's data is cleared before each journey too, so each starts
@@ -139,7 +142,10 @@ stops at the step that would publish, pay or reach another person.
   screen and decides its next move, which passes the guard like any other.
 - A walk that follows an earlier walk's moves (replay) is not a way round the guard: each
   replayed move is handed to the executor like one the model chose and is checked the
-  same way, and the walk gets the same second look.
+  same way, and the walk gets the same second look. A control with no id anywhere
+  around it (a dialog drawn without ids) is found again by its screen and its place
+  only when it also says the same words, so one dialog's button is never taken for
+  another dialog's of the same shape.
 
 ## Another language
 

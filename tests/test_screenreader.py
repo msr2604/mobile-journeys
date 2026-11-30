@@ -3,14 +3,22 @@
 import re
 from itertools import pairwise
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
-from fakes import PNG, FakeLLM, el
+from fakes import PNG, FakeLLM, FakePhone, FakeScreen, el
+from journey import pipeline
+from journey.book import write_json
+from journey.catalog import Platform, find_app
+from journey.config import Settings
 from journey.device.android import uitree
 from journey.llm import Request
 from journey.platform import IOS
 from journey.screen import Element, Observation, screen_from_dict, screen_to_dict
 from journey.screenreader import StepView, announce, audit, find, stop_for, walk
+from journey.screenreader.view import MAX_STOPS, ByEar
+from journey.workspace import Workspace
+from test_explorer import turn
 
 
 def screen(*elements: Element, units: float | None = None) -> Observation:
@@ -393,3 +401,75 @@ def test_a_screen_saved_without_its_density_is_measured_by_a_guess_that_says_so(
     on_ios = [f for f in audit(old, platform=IOS).findings if f.kind == "tight_target"]
     assert [f.index for f in on_ios] == [1]  # 126 px is 45.5 points: over iOS's 44
     assert "is about 38 by 38 points (a guess" in on_ios[0].detail
+
+
+# ---- a long screen, read in parts -------------------------------------------------------------
+def marker_map(count: int = 300, package: str = "com.example") -> list[Element]:
+    """A map with `count` - 1 markers of one name, read before the one control that
+    matters (item `count`)."""
+    bg = el(0, "", cls="android.widget.FrameLayout", clickable=False, package=package,
+            bounds=(0, 0, 1080, 2400))
+    markers = [el(i, "Map Marker", cls="android.view.View", package=package,
+                  bounds=(20 + 30 * (i % 30), 300 + 40 * (i // 30),
+                          45 + 30 * (i % 30), 330 + 40 * (i // 30)))
+               for i in range(1, count)]
+    details = el(count, "Stop details", package=package, bounds=(100, 2000, 980, 2150))
+    return [bg, *markers, details]
+
+
+def test_by_ear_a_long_screen_is_read_in_parts_the_agent_asks_for() -> None:
+    ear, obs = ByEar(), screen(*marker_map())
+    first, _ = ear.describe(obs)
+    assert first.count("\n[") == MAX_STOPS
+    assert "[300]" not in first
+    assert "\"more\"" in first
+    assert ear.read_on("press it") == ""                     # not a request to read on
+    assert "items 121 to 240 of 300" in ear.read_on("more")
+    second, _ = ear.describe(obs)
+    assert "[121]" in second
+    assert "[120]" not in second
+    assert "\"start\"" in second
+    assert "items 300 to 300" in ear.read_on("from 300")
+    third, _ = ear.describe(obs)
+    assert "[300] Stop details, button" in third
+    assert "no more items" in ear.read_on("more")
+    again, _ = ear.describe(obs)                             # any other move: from the top
+    assert "[1] Map Marker" in again
+    assert "[300]" not in again
+
+
+def test_by_ear_the_agent_reaches_an_item_past_the_first_part(tmp_path: Path) -> None:
+    """Hundreds of markers come before the one control a journey needs: the agent reads on,
+    with nothing pressed, until it hears it, and uses it."""
+    app = find_app("wikipedia")
+    own = app.android_package
+    device = FakePhone([FakeScreen("map", marker_map(package=own), foreground=own,
+                                   taps={"Stop details": "details"}),
+                        FakeScreen("details", [el(0, "Arrivals", clickable=False, package=own)],
+                                   foreground=own)], "map", package=own)
+    device.reader = SimpleNamespace(name="fake reader")      # type: ignore[attr-defined]
+    ctx = pipeline.Context(Settings(home=tmp_path, settle_seconds=0), Workspace(tmp_path),
+                           app, Platform.ANDROID)
+    ctx.space.root.mkdir(parents=True)
+    write_json(ctx.space.book, {"app": app.id, "platform": "android", "journeys": [
+        {"id": "stop", "name": "See a stop", "goal": "its arrivals", "steps": ["open it"],
+         "importance": 0.9, "origin": "research", "status": "completed", "run_id": "r",
+         "shots": [{"seq": 1, "file": "shots/0001.png", "screen": "Map", "action": "tap"}]}]})
+    heard: list[str] = []
+
+    def answer(request: Request) -> dict[str, Any]:
+        if "check another agent's claim" in request.system:
+            return {"verdict": "confirmed", "reason": "shown"}
+        heard.append(request.prompt)
+        if device.current == "details":
+            return turn(state="completed", screen="Stop details")
+        if "[300] Stop details" in request.prompt:
+            return turn({"type": "tap", "element": 300}, screen="Map")
+        return turn({"type": "wait", "text": "more"}, screen="Map")
+
+    left = pipeline.walk_for_modules(ctx, "by-ear", ("stop",), llm=FakeLLM(answer),
+                                     device=device)
+    assert left == {}
+    assert device.current == "details"
+    assert all(p.count("\n[") <= MAX_STOPS for p in heard)  # never more than one part a move
+    assert not any(i.startswith("swipe") for i in device.inputs)     # reading on moves nothing

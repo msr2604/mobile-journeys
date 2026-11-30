@@ -47,9 +47,15 @@ flowchart LR
    snapshot is loaded once a walk; between journeys the app's data is cleared and the
    permissions it had granted again (or, with `--reset snapshot`, the snapshot is loaded
    again). After a clear the app shows its first-launch screens: the agent gets past them
-   once, signed out, and later journeys follow those moves as a recipe. What they set (a
-   region) comes back; other settings the snapshot had do not. The run records how and
-   how often (`restores` in `run.json`).
+   once, signed out, and later journeys follow those moves as a recipe (a dialog that
+   shows only sometimes is an optional step of it). What they set (a region) comes back;
+   other settings the snapshot had do not. The run records how and how often (`restores`
+   in `run.json`). Code then compares the app's first screen with the one the walk
+   began on: where it is clearly different (a full map now empty, another screen), the
+   agent gets a few moves to bring it back, also kept as a recipe; where it cannot, the
+   run names the journeys that started that way (`start_state`). A journey that needs
+   something there first (a starred item) makes it true first, or stops as
+   `precondition`.
 
 Both research and exploration stop by the same rule: **nothing new for two minutes.** For
 research, new means a new journey. For exploration it also means a kind of screen not

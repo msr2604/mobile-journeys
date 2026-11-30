@@ -120,6 +120,10 @@ def _judge_by_ear(tools: Tools, walked: Walked) -> Result:
                              f"not confirm it: {walked.outcome}"[:300], (), moves)
     halted = stuck(walked, "blind_stuck")
     if halted is None:                           # stopped, but not by having no picture
+        if walked.stopped_by == "precondition":
+            return not_checked("the journey needs something first that the walk could not "
+                               "set up after the reset, so it was not tried by ear: "
+                               + (walked.outcome or "no reason was given"))
         why = walked.stopped_by.replace("_", " ") or "there is no light walk to compare with"
         return not_checked(f"the walk by ear ended early ({why}): that says nothing about "
                            "doing it by ear")

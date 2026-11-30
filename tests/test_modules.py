@@ -42,7 +42,7 @@ from journey.module import (
     verdict_of,
 )
 from journey.platform import ANDROID
-from journey.safety.identity import identity, receiver
+from journey.safety.identity import SCREEN_ONLY, identity, receiver
 from journey.screen import Element, Observation, kind_of, text_grew
 from journey.workspace import RunSpace
 
@@ -354,7 +354,9 @@ def test_a_control_with_no_id_is_known_by_where_it_sits_not_by_its_words() -> No
     assert at(plain, 3) == f"{APP}:id/toc_text@"             # a control around a text with an id
     assert (at(plain, 6), at(plain, 7)) == (f"{kind}|{APP}:id/bar>Button>0",
                                             f"{kind}|{APP}:id/bar>Button>1")
-    assert at(french, 8) == ""                               # sits in nothing with an id
+    # sits in nothing with an id: named by its screen alone, and found again only by its
+    # words too (journey.explore.replay: `locate`)
+    assert at(french, 8) == f"{frame_of(french.elements)}|{SCREEN_ONLY}>Button>2"
     assert at(french, 6) == at(plain, 6)                     # the same place, other words
 
 

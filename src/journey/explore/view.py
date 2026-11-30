@@ -45,6 +45,13 @@ class ScreenView(Protocol):
         """The screen as text for the prompt, and the pictures to send with it."""
         ...
 
+    def read_on(self, ask: str) -> str:
+        """The agent asked (by a "wait" with this text) to be told more of the same
+        screen than one description holds: the next part of a long list. The view's
+        answer in words, the next description then starting there; "" when the text is no
+        such request. Nothing on the phone is touched."""
+        ...
+
 
 class Sighted:
     """The default: the list of elements and the screenshot."""
@@ -54,3 +61,6 @@ class Sighted:
 
     def describe(self, obs: Observation) -> tuple[str, tuple[bytes, ...]]:
         return prompts.screen_block(obs), (obs.png,)
+
+    def read_on(self, ask: str) -> str:
+        return ""

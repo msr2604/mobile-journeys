@@ -45,7 +45,7 @@ from dataclasses import dataclass
 
 from journey.explore.turn import Action, ActionType, JourneyState, Turn
 from journey.platform import ANDROID, PlatformProfile
-from journey.safety.identity import identity, receiver
+from journey.safety.identity import SCREEN_ONLY, identity, receiver
 from journey.screen import Element, Observation
 
 Elements = tuple[Element, ...]
@@ -98,9 +98,12 @@ class Replayer:
     """Hands out the next move of each journey's recipe, when the screen matches it."""
 
     def __init__(self, scripts: Mapping[str, Script],
-                 platform: PlatformProfile = ANDROID) -> None:
+                 platform: PlatformProfile = ANDROID, optional: bool = False) -> None:
+        """`optional`: a move whose screen did not show this time is not needed (a dialog
+        an app shows only sometimes), so skipping it still leaves the recipe whole."""
         self._scripts = scripts
         self._platform = platform
+        self._optional = optional
         self._at: dict[str, int] = {}            # the next move of each journey's recipe
         self._handed: dict[str, Elements] = {}   # the model made the last move: on which screen
         self._model_once: set[str] = set()       # a replayed move missed: the model's turn
@@ -175,7 +178,7 @@ class Replayer:
             return None                          # the last move did not hold: skip nothing
         for ahead in range(at + 1, min(at + 1 + LOOK_AHEAD, len(moves))):
             if _on(moves[ahead], kind, platform):
-                if not (made_it and ahead == at + 1):
+                if not (made_it and ahead == at + 1) and not self._optional:
                     self._off_recipe.add(journey_id)     # moves were skipped, not made
                 return ahead
         if at == len(moves) - 1 and made_it and _ends_on(script, kind, platform):
@@ -275,7 +278,10 @@ def _action(move: Recorded, obs: Observation, platform: PlatformProfile) -> Acti
 def locate(move: Recorded, obs: Observation, platform: PlatformProfile = ANDROID) -> int:
     """Where the control `move` used is on `obs`: its place in `obs.elements`, or -1.
     Found without its words: the same identity, at the same place among its like. A row
-    of a list that has no id of its own must also sit where it sat on the screen."""
+    of a list that has no id of its own must also sit where it sat on the screen. A
+    control with no id around it at all (a dialog drawn without ids) has only its screen
+    and its place to go by, which another dialog of the same shape shares: it must also
+    say the same words."""
     used = next((e for e in move.screen.elements if e.index == move.target), None)
     if used is None or used.area <= 0:
         return -1
@@ -289,6 +295,8 @@ def locate(move: Recorded, obs: Observation, platform: PlatformProfile = ANDROID
     if place >= len(now):
         return -1
     found = now[place]
+    if f"|{SCREEN_ONLY}>" in ident and found.label.strip() != taker.label.strip():
+        return -1                    # named by its screen and place alone: its words too
     if ident.endswith(">row"):
         # a row of a list with no id is "the second row" only: it is the same row when it
         # sits where it sat. A list that came to rest elsewhere has another row there.
