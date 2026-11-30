@@ -22,6 +22,7 @@ Read from source, without building the app, by one reader for each UI toolkit
 | Android | activities declared in a manifest (also one whose base class comes from a library, said in a note); concrete `Fragment` / `DialogFragment` subclasses; Jetpack Compose navigation destinations (`composable<Route>`, `composable("route")`, `composable(Screen.Home.route)`), and the routes of the app's own route type that a `when` maps to what they draw | a line in screen A's code that uses screen B as code (`B(`, `B.`, `B::`); `navigate(X)` or `navigate(X.route)` inside a Compose destination, or in a function it calls (a screen function, a wrapper handed the route, a launcher that puts the route in an Intent); a route value handed on there (`backStack.add(Route.B)`, `openRoute(Route.B(id))`, `sheetRoute = Route.B`) |
 | iOS | concrete `UIViewController` subclasses; SwiftUI views used as a screen (hosting root, `NavigationLink`, what a sheet, cover or destination shows, the view each case of the app's route enum shows, the root view of the `@main` App's window); a route case shown by no view of its own (`Route.licenses`) | a line in screen A's code that uses screen B as code; for SwiftUI, screen A's code, with the helper views and once-declared functions it uses, making screen B or handing on a route value whose case shows B (`path.append(.b)`, `NavigationLink(value: Route.b)`, `sheet = .b`) |
 | Flutter (both) | widgets shown as routes: `GoRoute` / `GetPage` builders, what `MaterialPageRoute` and other page routes build, named-route tables, `home:`, a page handed to a widget whose page route shows what it is handed; two classes of one name in two files are two screens (`folder/Name`) | a navigation call (`Navigator.push` with a page route; `push`, `go`, `pushNamed`... with a path, a route name or a route constant) in the code screen A runs: its widget and State class, the widgets it builds, the functions it calls |
+| React Native (both) | route names tied to a component: React Navigation screens (`<Stack.Screen>`, `createStackNavigator({...})`), react-native-navigation's `registerComponent`, an app's own `Name: { screen: X }` table, and a `switch` over route names the code opens | a call handing a route name on (`navigate('B')`, `push`, an app's own `go('B')`, `dispatch({ routeName: 'B' })`, `{ screen: 'B' }`) in the code screen A runs: its component, what it draws, the helpers it calls; a navigator drawn in A opens its tabs (or a stack's first screen); the code around the top navigator opens from the start screen |
 
 An app's own route type (a sealed class or enum of routes, also in shared Kotlin
 Multiplatform code) counts only when the code navigates with it: a typed destination, a
@@ -72,8 +73,8 @@ source map, so the measure cannot leak into the behaviour being measured.
   by its own words**: after the walk code compares the step's saved screen (the app's own texts and
   descriptions) with the words only that screen draws, read from source by its toolkit's
   reader (for Compose, the string resources and on-screen literals its code uses, through
-  every function it calls; for Flutter, the literals and translated words of all the code
-  it runs; kept only when no other screen and no code outside the screens uses them). One of those words on screen means that screen is showing; none means it is
+  every function it calls; for Flutter and React Native, the literals and translated words
+  of all the code it runs; kept only when no other screen and no code outside the screens uses them). One of those words on screen means that screen is showing; none means it is
   not known, and nothing is guessed. The report lists screens seen this way apart
   (`reached_by_text`).
 
@@ -137,7 +138,11 @@ never what the agent said.
   start screen around them) were wrong: a settings search that lists another screen's
   entries. Pages a tab shows inside the start screen (not pushed as routes) count as the
   start screen's.
-- **React Native apps** are not read yet: their source map is empty and says so.
+- **React Native apps** draw every screen inside one host screen too, so a screen is seen
+  by its own words only and the number is a floor. A route named at run time, deep links,
+  web views and Expo Router's file routes are left out and counted in the notes. On
+  Joplin it finds 21 screens and 159 paths (a header banner every screen draws opens six
+  of them); 16 screens are in scope, none unlinked, and all 21 draw words of their own.
 - **Jetpack Compose screens** are told apart by their own words. A destination whose only
   words of its own show in one state (an empty list, an error) is missed when the walk
   saw it in another, so for Compose screens the number is a floor. On OneBusAway's latest

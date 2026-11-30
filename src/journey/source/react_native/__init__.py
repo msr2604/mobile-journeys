@@ -1,1 +1,1 @@
-"""React Native: the reader's place, not a reader yet (README.md says what it would read)."""
+"""React Native: screens, paths and own words read from JavaScript and TypeScript (README.md)."""

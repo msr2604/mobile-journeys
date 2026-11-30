@@ -179,6 +179,14 @@ First public version, created by Mayuresh Raut.
   out); OneBusAway and Wikipedia name exactly what they did before. Open Food Facts now
   reads as 78 screens, 253 paths, 58 in scope. Source maps made before this keep the old
   names: run `journey analyze` again.
+- A React Native reader: screens are route names tied to a component (React Navigation
+  elements and objects, react-native-navigation, an app's own route table or `switch`),
+  paths are the calls that hand a route name on in the code each screen runs (helpers
+  followed through imports), the start screen is the app's default route or the top
+  navigator's first, and each screen's own words come from its text elements, titles and
+  translated words (English locale JSON or `.po`). What it cannot read is said in the
+  notes. Joplin: 21 screens, 159 paths, 16 screens in scope, all 21 with words of their
+  own, on both platforms.
 - Research: two quotes from one page each get their own verdict; a cited page on a
   source-code host is never opened by the quote check ("blocked"); "duplicate of" is read
   however it is written, and two journeys named as each other's duplicate are never both

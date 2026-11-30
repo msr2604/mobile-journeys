@@ -7,13 +7,12 @@ this page. What works today:
 | | Android | iOS |
 |---|---|---|
 | Research | yes | yes |
-| Source counting and coverage | native, Compose and Flutter apps | native, SwiftUI and Flutter apps |
+| Source counting and coverage | native, Compose, Flutter and React Native apps | native, SwiftUI, Flutter and React Native apps |
 | Walking the app | yes | no: iOS is source-count only |
 | Modules (they judge walks) | yes | no |
 
-React Native apps can be researched and walked, but their screens cannot be counted from
-source yet (they need their own reader). Flutter screens are counted from the app's Dart
-code and, on the phone, told apart by their own words.
+Flutter screens are counted from the app's Dart code, React Native screens from its
+JavaScript or TypeScript, and on the phone both are told apart by their own words.
 
 ## Add your own app
 

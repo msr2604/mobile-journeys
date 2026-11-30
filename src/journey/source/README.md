@@ -43,7 +43,7 @@ a screen alone draws. The app's `framework` in the catalog picks the readers
 | `swiftui` | `ios/swiftui.py` | SwiftUI views opened as a screen, the view each route case shows, the `@main` App's root view |
 | `compose-multiplatform` | as `native` | |
 | `flutter` | `flutter/` ([what it reads](flutter/README.md)) | widgets shown as routes: GoRouter, page routes, named routes |
-| `react-native` | `react_native/` | not read yet ([what it would read](react_native/README.md)) |
+| `react-native` | `react_native/` ([what it reads](react_native/README.md)) | routes tied to a component: React Navigation, react-native-navigation, an app's own route table |
 
 ## Scope
 
@@ -59,7 +59,8 @@ So such a screen gets the words only it draws: for Compose, the string resources
 on-screen literals its code uses, through every function it calls
 (`android/compose_texts.py`); for Flutter, the literals and translated words (ARB) in all
 the code it runs (`flutter/texts.py`); for SwiftUI, its literals and localized strings
-(`ios/swiftui_texts.py`). A word is kept only when no other screen and no code outside the
+(`ios/swiftui_texts.py`); for React Native, its text elements, titles and translated words
+(`react_native/texts.py`). A word is kept only when no other screen and no code outside the
 screens uses it (`words.py`). Coverage sees the screen when one of those words is on the
 phone's screen.
 
@@ -83,7 +84,7 @@ map's notes count what was left out.
 `analyzer.py` runs the readers · `reader.py` what a reader gives · `registry.py` which
 readers a framework needs · `android/` views, Compose, its route types, string resources ·
 `ios/` UIKit, SwiftUI, its code and route types, its words ·
-`flutter/` routes, a screen's code, its words · `react_native/` · `lang/` class
-declarations a language (Kotlin, Java, Swift, Objective-C, Dart) · `code.py` reading one
+`flutter/` routes, a screen's code, its words · `react_native/` routes, a screen's code,
+its words · `lang/` declarations a language (Kotlin, Java, Swift, Objective-C, Dart, JS/TS) · `code.py` reading one
 file · `scan.py` reading a repository · `words.py` a screen's own words · `scope.py` the
 scope rules · `checkout.py` getting the source · `model.py` the source map

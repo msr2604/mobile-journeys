@@ -262,7 +262,7 @@ So any part can be lifted into a repository of its own with exactly the parts it
 | Journey list | `book/`, `workspace.py`, `catalog.py`, `errors.py` | the list, its rules, where it is saved (only `workspace.py` knows the folder layout), the known apps | itself | the shared kernel |
 | Safety guard | `safety/` | may this action touch the phone? | `screen`, `platform` | **yes**, with `screen.py` and `platform/` |
 | Research | `research/` | journeys from public information, quotes checked, "found N of about M" | kernel, `llm`, `stopping` | **yes**, with the kernel and `llm` |
-| Source | `source/` | screens and paths from source code, with scope: one reader a UI toolkit (Android views, Compose, UIKit, SwiftUI, Flutter; React Native to come), picked by the app's framework | `catalog`, `errors` | **yes** |
+| Source | `source/` | screens and paths from source code, with scope: one reader a UI toolkit (Android views, Compose, UIKit, SwiftUI, Flutter, React Native), picked by the app's framework | `catalog`, `errors` | **yes** |
 | Coverage | `coverage/` | screens reached and paths taken, against the source map | `source`, `screen` | with `source` and `screen.py` |
 | Explorer | `explore/` | an agent walks each journey; the second look checks "done" | kernel, `device`, `llm`, `platform`, `safety`, `screen`, `stopping` | the core of journey |
 | Scoring | `score.py` | precision, recall and second-look agreement against an answer key | `book` | **yes**, with the kernel |

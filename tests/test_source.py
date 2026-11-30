@@ -217,10 +217,16 @@ def test_compose_navigation_destinations_and_paths(tmp_path: Path) -> None:
     assert {s.name: s.kind for s in source.screens}["DetailRoute"] == "compose"
 
 
-def test_frameworks_the_reader_does_not_understand_are_said_so(android_root: Path) -> None:
+def test_frameworks_no_reader_counts_on_a_platform_are_said_so(android_root: Path) -> None:
+    source = analyze(demo_app(framework="uikit"), Platform.ANDROID, android_root)
+    assert source.screens == []
+    assert any("no reader counts uikit screens" in note for note in source.notes)
+
+
+def test_a_react_native_app_without_javascript_says_so(android_root: Path) -> None:
     source = analyze(demo_app(framework="react-native"), Platform.ANDROID, android_root)
     assert source.screens == []
-    assert any("not read yet" in note for note in source.notes)
+    assert any("no JavaScript or TypeScript code found" in note for note in source.notes)
 
 
 @pytest.mark.parametrize(("framework", "platform", "toolkits"), [

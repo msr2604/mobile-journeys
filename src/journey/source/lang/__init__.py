@@ -1,5 +1,7 @@
 """Class declarations read from each language a toolkit is written in: one module a
-language, all giving back the same `ClassDef`s. Nothing here knows a UI toolkit."""
+language, all giving back the same `ClassDef`s. Nothing here knows a UI toolkit.
+JavaScript and TypeScript (`js.py`) have no classes worth counting as screens: that module
+gives a file's top-level declarations, imports and exports instead."""
 
 from collections.abc import Callable
 from pathlib import Path
