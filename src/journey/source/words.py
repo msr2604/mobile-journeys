@@ -18,8 +18,16 @@ _CODE_LIKE = re.compile(r"\S*[_.#:/@\\]\S*|[a-z]+[A-Z]\w*")
 
 
 def normal(text: str) -> str:
-    """Text as compared: case and runs of spaces do not count."""
+    """Text as grouped when telling whose a word is: case and runs of spaces do not count,
+    so "Settings" and "SETTINGS" drawn by two screens are nobody's own."""
     return " ".join(text.split()).casefold()
+
+
+def as_drawn(text: str) -> str:
+    """Text as compared with the phone's screen: runs of spaces do not count, case does.
+    Words the app gets from a server often repeat an app's own words in another case
+    ("Nutrient levels" for "Nutrient Levels"), so a match must be exact."""
+    return " ".join(text.split())
 
 
 def usable(text: str) -> bool:

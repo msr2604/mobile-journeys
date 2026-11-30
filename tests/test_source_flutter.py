@@ -268,3 +268,116 @@ abstract class E<T extends F> extends G<T> {}
     (a, _) = dart.class_bodies(text)
     assert masked[a.end] == "}"
     assert "void g()" in masked[a.start:a.end]
+
+
+def test_two_classes_of_one_name_are_two_screens(tmp_path: Path) -> None:
+    lib = tmp_path / "lib"
+    for folder, words in (("onboarding", "Pick your diet"), ("settings", "Dark theme")):
+        (lib / folder).mkdir(parents=True)
+        (lib / folder / "preferences_page.dart").write_text(f"""
+class PreferencesPage extends StatelessWidget {{
+  @override
+  Widget build(BuildContext context) => Text('{words}');
+}}
+""")
+    (lib / "main.dart").write_text("""
+import 'package:food/onboarding/preferences_page.dart';
+
+void main() => runApp(MaterialApp(home: const StartPage()));
+
+class StartPage extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => TextButton(child: Text('Start'),
+      onPressed: () => Navigator.push(context,
+          MaterialPageRoute<void>(builder: (_) => PreferencesPage())));
+}
+""")
+    (lib / "tabs.dart").write_text("export 'settings/preferences_page.dart';\n")
+    (lib / "menu.dart").write_text("""
+import 'tabs.dart';
+
+class MenuPage extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => TextButton(child: Text('Open the menu'),
+      onPressed: () => Navigator.push(context,
+          MaterialPageRoute<void>(builder: (_) => PreferencesPage())));
+}
+
+void openMenu(BuildContext context) =>
+    Navigator.push(context, MaterialPageRoute<void>(builder: (_) => MenuPage()));
+""")
+    (lib / "lost.dart").write_text("""
+class LostPage extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => Column(children: [PreferencesPage()]);
+}
+""")
+    source = analyze(flutter_app(), Platform.ANDROID, tmp_path)
+    screens = {s.name: s for s in source.screens}
+    # each class is a screen of its own, named after the folder that tells them apart; a
+    # use means the class of the same file, an imported one, or one an import exports
+    assert {"onboarding/PreferencesPage", "settings/PreferencesPage"} <= set(screens)
+    assert screens["onboarding/PreferencesPage"].file == "lib/onboarding/preferences_page.dart"
+    assert screens["onboarding/PreferencesPage"].texts == ["Pick your diet"]
+    assert screens["settings/PreferencesPage"].texts == ["Dark theme"]
+    assert {(p.src, p.dst) for p in source.paths} == {
+        ("StartPage", "onboarding/PreferencesPage"), ("MenuPage", "settings/PreferencesPage")}
+    # a file that imports neither cannot say which one it means: said, not guessed
+    assert any("cannot tell which one is meant (PreferencesPage)" in n for n in source.notes)
+
+
+def test_a_page_handed_to_a_navigation_wrapper_is_a_screen(tmp_path: Path) -> None:
+    (tmp_path / "main.dart").write_text("""
+void main() => runApp(MaterialApp(home: const SettingsPage()));
+
+class NavTile extends StatelessWidget {
+  const NavTile({required this.title, this.target, this.page});
+
+  final String title;
+  final Widget? target;
+  final Widget? page;
+
+  @override
+  Widget build(BuildContext context) => ListTile(title: Text(title),
+      onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+          builder: (BuildContext context) => target ?? page!)));
+}
+
+class SettingsPage extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final Widget later = HelpPage();
+    return Column(children: <Widget>[
+      Text('All settings'),
+      NavTile(title: 'About', target: AboutPage(version: 2)),
+      NavTile(title: 'Help', page: later),
+    ]);
+  }
+}
+
+class AboutPage extends StatelessWidget {
+  const AboutPage({required this.version});
+  final int version;
+
+  @override
+  Widget build(BuildContext context) => Text('Made by volunteers');
+}
+
+class HelpPage extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => Text('Ask a question');
+}
+""")
+    source = analyze(flutter_app(), Platform.ANDROID, tmp_path)
+    texts = {s.name: s.texts for s in source.screens}
+    # the page handed to the tile is a screen of its own, with its own words, and the
+    # screen that builds the tile can open it
+    assert texts["AboutPage"] == ["Made by volunteers"]
+    assert "Made by volunteers" not in texts["SettingsPage"]
+    assert ("SettingsPage", "AboutPage") in {(p.src, p.dst) for p in source.paths}
+    assert "NavTile" not in texts
+    # a page handed in a variable is not read: counted in the notes
+    assert "HelpPage" not in texts
+    assert any(n.startswith("1 flutter widgets open the page they are handed (NavTile)")
+               for n in source.notes)
+    assert any(n.startswith("1 pages handed to such a widget") for n in source.notes)

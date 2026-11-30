@@ -167,6 +167,18 @@ First public version, created by Mayuresh Raut.
   routes, `home:`), paths are the navigation calls in the code each screen runs, and each
   screen's own words come from its literals and the app's ARB file. What it cannot read is
   said in the notes. Open Food Facts: 69 screens, 237 paths, 52 screens in scope.
+- Seen by its own words names fewer wrong screens. Words are compared with their case
+  (a server's "Nutrient levels" is not the app's "Nutrient Levels"). At one step, a screen
+  seen by a single word gives way to another seen by more words (the app's start screen,
+  often the frame around the others, is left out of this), and in the rest of that walk
+  the word is not trusted again for its screen. The Flutter reader keeps two classes of
+  one name in two files apart (`onboarding/PreferencesPage`), following imports to tell
+  which one a file means, and reads a page handed to a navigation wrapper (a tile whose
+  page route shows the widget it is handed) as a screen of its own. On a hand check of an
+  Open Food Facts walk, wrong names fell from 59 of 203 to 2 of 110 (start screen left
+  out); OneBusAway and Wikipedia name exactly what they did before. Open Food Facts now
+  reads as 78 screens, 253 paths, 58 in scope. Source maps made before this keep the old
+  names: run `journey analyze` again.
 - Research: two quotes from one page each get their own verdict; a cited page on a
   source-code host is never opened by the quote check ("blocked"); "duplicate of" is read
   however it is written, and two journeys named as each other's duplicate are never both

@@ -7,6 +7,15 @@ readers in journey.source). When one of them is on the phone's screen, in the ap
 window, that screen is showing; when none is, it is not known, and nothing is guessed. Code
 compares the words; no model is asked.
 
+Words are compared exactly, case included (only runs of spaces do not count): text from a
+server often repeats an app's own words in another case. And one word is weak evidence:
+- at one step, a screen seen by a single word is dropped when another screen is seen by
+  more of its own words. The app's start screen is left out of this both ways: in a
+  toolkit that draws every screen inside one, its frame (a tab bar) stays on screen around
+  the others.
+- in one walk, a word dropped that way is not trusted again for its screen: it is drawn,
+  at least sometimes, where that screen is not.
+
 A saved screen is read with the screen types (journey.screen), so this module never
 depends on how a look at the phone is written to a file.
 """
@@ -17,12 +26,12 @@ from pathlib import Path
 
 from journey.screen import Observation, screen_from_dict
 from journey.source.model import SourceMap
-from journey.source.words import normal
+from journey.source.words import as_drawn
 
 
 def screen_words(obs: Observation) -> set[str]:
     """The texts and descriptions the app in front draws, as compared."""
-    return {normal(value) for e in obs.elements if e.package == obs.foreground
+    return {as_drawn(value) for e in obs.elements if e.package == obs.foreground
             for value in (e.text, e.desc) if value}
 
 
@@ -44,7 +53,30 @@ def _saved_words(path: str, _mtime: int) -> frozenset[str]:
     return frozenset(screen_words(obs)) if obs is not None else frozenset()
 
 
+class WordReader:
+    """Tells screens apart by their own words, step after step of one walk (the module's
+    docstring). It remembers the words it stopped trusting, so use one a walk."""
+
+    def __init__(self, source: SourceMap) -> None:
+        self.own = {s.name: {as_drawn(t) for t in s.texts} for s in source.screens if s.texts}
+        self.frames = set(source.start.split(",")) - {""}
+        self.distrusted: dict[str, set[str]] = {}
+
+    def seen(self, on_screen: set[str] | frozenset[str]) -> tuple[str, ...]:
+        """The screens whose own words are among `on_screen` (from `screen_words`), sorted."""
+        found = {name: (words & on_screen) - self.distrusted.get(name, set())
+                 for name, words in self.own.items()}
+        found = {name: words for name, words in found.items() if words}
+        weighed = {name: len(words) for name, words in found.items()
+                   if name not in self.frames}
+        for name, count in weighed.items():
+            if count == 1 and any(other != name and more > 1
+                                  for other, more in weighed.items()):
+                self.distrusted.setdefault(name, set()).update(found.pop(name))
+        return tuple(sorted(found))
+
+
 def seen_by_text(source: SourceMap, on_screen: set[str] | frozenset[str]) -> tuple[str, ...]:
-    """The screens whose own words are among `on_screen` (from `screen_words`), sorted."""
-    return tuple(sorted(s.name for s in source.screens
-                        if any(normal(t) in on_screen for t in s.texts)))
+    """The screens whose own words are among `on_screen` at one step, sorted. A walk reads
+    its steps with one `WordReader`, which also stops trusting a word it dropped."""
+    return WordReader(source).seen(on_screen)

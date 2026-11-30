@@ -113,7 +113,7 @@ def compose_source() -> SourceMap:
 
 def tree(*texts: str, app: str = "com.example") -> dict[str, object]:
     """A saved look at the phone, written as the explorer writes it."""
-    elements = [Element(0, "android.widget.ImageButton", desc="Open Navigation  drawer",
+    elements = [Element(0, "android.widget.ImageButton", desc="Open navigation  drawer",
                         package=app),
                 *(Element(i, "android.widget.TextView", text=t, package=app)
                   for i, t in enumerate(texts, 1))]
@@ -145,8 +145,61 @@ def test_words_count_only_in_the_apps_own_window() -> None:
     other = Observation(b"", (Element(0, "android.widget.TextView", text="App theme",
                                       package="com.android.systemui"),), "com.example", (1, 1))
     assert screen_words(other) == set()
-    on_screen = screen_words(screen_from_dict(tree("app  THEME")))
+    on_screen = screen_words(screen_from_dict(tree("App  theme")))
     assert seen_by_text(compose_source(), on_screen) == ("HOME", "SETTINGS")
+
+
+def worded_source() -> SourceMap:
+    """A host start screen with a tab bar, and three screens drawn inside it."""
+    def dest(name: str, texts: list[str]) -> SourceScreen:
+        return SourceScreen(name, "flutter", f"{name}.dart", 1, texts=texts)
+
+    return SourceMap(
+        app="demo", platform="android", root="", commit="", start="Shell",
+        screens=[dest("Shell", ["Lists", "Scan a code"]),
+                 dest("Product", ["My compatibility", "Matches"]),
+                 dest("Settings", ["App settings", "Crash reports"]),
+                 dest("Editor", ["Food processing level"])],
+        paths=[])
+
+
+def test_a_word_in_another_case_is_not_a_screens_own() -> None:
+    # a server's "App Settings" or "APP SETTINGS" is not the app's own "App settings"
+    def look(*texts: str) -> set[str]:
+        return screen_words(screen_from_dict(tree(*texts)))
+
+    assert seen_by_text(worded_source(), look("App Settings", "APP SETTINGS")) == ()
+    assert seen_by_text(worded_source(), look("App   settings")) == ("Settings",)
+
+
+def test_a_single_word_gives_way_to_a_screen_seen_by_more_words() -> None:
+    source = worded_source()
+    # the product page shows a product whose data repeats the editor's word
+    on_product = {"My compatibility", "Matches", "Food processing level"}
+    assert seen_by_text(source, on_product) == ("Product",)
+    # alone, one word still names its screen; two screens of one word each are both kept
+    assert seen_by_text(source, {"Food processing level"}) == ("Editor",)
+    assert seen_by_text(source, {"Food processing level", "Crash reports"}) == (
+        "Editor", "Settings")
+    # the start screen's frame neither gives way nor pushes another screen out
+    assert seen_by_text(source, {"Lists", "Scan a code", "Crash reports"}) == (
+        "Settings", "Shell")
+    assert seen_by_text(source, {"Lists", "App settings", "Crash reports"}) == (
+        "Settings", "Shell")
+
+
+def test_a_word_that_gave_way_is_not_trusted_again_in_the_walk(tmp_path: Path) -> None:
+    looks = [("Matches", "My compatibility", "Food processing level"),   # product page
+             ("Food processing level",),          # its Health tab: the editor's word only
+             ("Food processing level",)]
+    for i, texts in enumerate(looks):
+        (tmp_path / f"{i}.json").write_text(json.dumps(tree(*texts)))
+    steps = [{"showing": ["MainActivity"], "tree": f"{i}.json"} for i in range(len(looks))]
+    seen = seen_from_steps(steps, worded_source(), tmp_path)
+    assert [s.by_text for s in seen] == [("Product",), (), ()]
+    # a new walk starts trusting again: it never saw the word beside the product page
+    later = seen_from_steps(steps[1:], worded_source(), tmp_path)
+    assert [s.by_text for s in later] == [("Editor",), ("Editor",)]
 
 
 def test_walks_of_one_app_are_covered_all_together() -> None:

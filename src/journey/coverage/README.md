@@ -37,6 +37,22 @@ by its own words instead: words only it draws (listed in the source map by its t
 reader) on the saved screen, read with the screen types. Screens seen that way are listed
 apart (`reached_by_text`). Details: [Coverage](../../../docs/COVERAGE.md).
 
+Text from a server can repeat an app's own words, so the comparison is strict (`text.py`,
+`WordReader`, one for each walk):
+
+- words match with their case; only runs of spaces do not count
+- at one step, a screen seen by a single word gives way when another screen is seen by
+  more words, and that word is not trusted again for its screen in the rest of the walk
+- the app's start screen (often the frame around the others, a tab bar) neither gives way
+  nor makes another give way
+
+```python
+from journey.coverage import WordReader
+
+words = WordReader(source)               # one for each walk: it remembers what it distrusts
+words.seen({"My compatibility", "Matches", "Food processing level"})   # -> ("Product",)
+```
+
 ## Inside
 
 `measure.py` the measure · `text.py` telling a screen the phone does not name by its own words

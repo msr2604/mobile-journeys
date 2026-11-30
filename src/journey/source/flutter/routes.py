@@ -7,6 +7,11 @@ A widget is a screen when it is shown as a route:
 - what a page route builds: `MaterialPageRoute(builder: (_) => X())`,
   `CupertinoPageRoute`, `PageRouteBuilder(pageBuilder: ...)`, an app's own route class
 - an entry of a named-route table, `routes: {'/x': (context) => X()}`, and an app's `home:`
+- a widget handed to a navigation wrapper: a widget of the app's whose own page route
+  shows one of its parameters (`MaterialPageRoute(builder: (_) => target)` in
+  `NavTile({this.target})`). Where the app builds `NavTile(target: AboutPage())`, AboutPage
+  is a screen, and the code that builds the tile can open it. A parameter handed a
+  variable or anything else that is not a widget written out is counted in the notes.
 
 The widget a builder shows is the first widget of the app's own it builds that is not a
 wrapper (a widget handed a `child:`, `body:` or `builder:` is a frame around the screen,
@@ -69,6 +74,9 @@ class Routes:
     unresolved: int = 0
     unread_builders: int = 0
     consts: dict[str, str] = field(default_factory=dict)
+    wrappers: dict[str, tuple[str, ...]] = field(default_factory=dict)   # widget id -> the
+    #                                         parameters whose widget its page route shows
+    unread_handed: int = 0           # widgets handed to a wrapper that cannot be read
 
 
 def args(masked: str, open_at: int) -> list[tuple[int, int]]:
@@ -211,9 +219,84 @@ class Reader:
             self.found.table.append(Route(screens, self._literal(written), "",
                                           [_last(d) for d in _DOTTED.findall(_code_of(written))]))
 
+    def read_wrappers(self) -> None:
+        """Every navigation wrapper of the app (the module's docstring): widget id -> the
+        parameters its page route shows."""
+        for widget in sorted(self.code.widgets):
+            params = self._parameters(widget)
+            if not params[0] and not params[1]:
+                continue
+            handed: set[str] = set()
+            for rel, start, end in self.code.class_code(widget):
+                masked = self.code.files[rel].masked
+                for m in _PAGE_ROUTE.finditer(masked, start, end):
+                    build = named(masked, args(masked, m.end() - 1))
+                    value = build.get("builder") or build.get("pageBuilder")
+                    if value and not self._builder(rel, value):
+                        shown = set(re.findall(r"(?<![\w$])(?:widget\s*\.\s*)?([a-z_]\w*)",
+                                               masked[value[0]:value[1]]))
+                        handed |= shown & ({p for p in params[0] if p} | params[1])
+            if handed:
+                self.found.wrappers[widget] = tuple(sorted(handed))
+
+    def _parameters(self, widget: str) -> tuple[list[str | None], set[str]]:
+        """A widget's constructor parameters that set a field (`this.x`): the positional
+        ones in order (None for one that sets no field), and the named ones."""
+        cls = self.code.classes[widget]
+        for rel, start, end in self.code.bodies.get(widget, ())[:1]:
+            masked = self.code.files[rel].masked
+            m = re.compile(rf"(?<![\w.$]){re.escape(cls.name)}\s*\(").search(masked, start, end)
+            if not m:
+                break
+            positional: list[str | None] = []
+            by_name: set[str] = set()
+            for s, e in args(masked, m.end() - 1):
+                value = masked[s:e].strip()
+                inner = re.findall(r"\bthis\s*\.\s*(\w+)", value)
+                if value[:1] == "{":                    # the named ones
+                    by_name.update(inner)
+                elif value[:1] == "[":                  # optional positional ones
+                    positional.extend(inner)
+                else:
+                    field_ = re.search(r"\bthis\s*\.\s*(\w+)", value)
+                    positional.append(field_.group(1) if field_ else None)
+            return positional, by_name
+        return [], set()
+
+    def handed(self, piece: Piece) -> Iterator[tuple[int, list[str]]]:
+        """The widgets `piece` hands to a navigation wrapper, with where: each is a screen
+        the wrapper can open."""
+        rel = piece[0]
+        masked = self.code.files[rel].masked
+        for at, widget in self.code.built(piece):
+            params = self.found.wrappers.get(widget)
+            if not params:
+                continue
+            spans = args(masked, masked.find("(", at))
+            values = named(masked, spans)
+            positional = [s for s in spans if not re.match(r"\s*\w+\s*:", masked[s[0]:s[1]])]
+            fields, _ = self._parameters(widget)
+            for p in params:
+                value = values.get(p)
+                if value is None and p in fields and fields.index(p) < len(positional):
+                    value = positional[fields.index(p)]
+                if value is None:
+                    continue
+                shown = self.first_widget(rel, *value)
+                if shown:
+                    yield at, [shown]
+                elif masked[value[0]:value[1]].strip() not in ("null", ""):
+                    self.found.unread_handed += 1
+
     def read_page_routes(self) -> None:
         """What every page route in the code builds is a screen, and so is what a
-        navigation call's builder builds (`Get.to(() => X())`, `push(myRoute((_) => X()))`)."""
+        navigation call's builder builds (`Get.to(() => X())`, `push(myRoute((_) => X()))`)
+        and a widget handed to a navigation wrapper."""
+        self.read_wrappers()
+        for rel, f in self.code.files.items():
+            for _, screens in self.handed((rel, 0, len(f.masked))):
+                self._add(screens)
+        self.found.unread_handed = 0          # counted again where a screen's code hands it
         for rel, f in self.code.files.items():
             for _, screens in self.page_routes((rel, 0, len(f.masked))):
                 self._add(screens)
@@ -247,7 +330,8 @@ class Reader:
         """The navigation in `piece`: where each call is and the screens it opens (worked
         out once a piece)."""
         if piece not in self._targets:
-            self._targets[piece] = [*self.page_routes(piece), *self._navigation(piece)]
+            self._targets[piece] = [*self.page_routes(piece), *self._navigation(piece),
+                                    *self.handed(piece)]
         return self._targets[piece]
 
     def _navigation(self, piece: Piece) -> Iterator[tuple[int, list[str]]]:
@@ -357,6 +441,19 @@ class Reader:
                        "navigate (push, go...) name a route this reader cannot resolve (built "
                        "at run time, handed in, or not a route at all); they are not counted "
                        "as paths")
+        if self.found.wrappers:
+            out.append(f"{len(self.found.wrappers)} flutter widgets open the page they are "
+                       "handed (" + ", ".join(sorted(self.found.wrappers)) + "); each page "
+                       "handed to one is read as a screen")
+        if self.found.unread_handed:
+            out.append(f"{self.found.unread_handed} pages handed to such a widget in "
+                       "flutter screens' code are a variable or built at run time; they are "
+                       "not counted")
+        if self.code.unsettled:
+            out.append("flutter classes declared in more than one file are used where this "
+                       "reader cannot tell which one is meant (" +
+                       ", ".join(sorted(self.code.unsettled)) + "); those uses are not "
+                       "followed")
         dialogs = sum(len(_DIALOGS.findall(f.masked)) for f in self.code.files.values())
         if dialogs:
             out.append(f"{dialogs} flutter dialogs and bottom sheets are shown over a screen; "
