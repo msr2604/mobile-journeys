@@ -19,7 +19,7 @@ counted from source, and every command that walks an app is Android only.
 | `journey research APP` | stage 1: journeys from public information |
 | `journey analyze APP [--platform ios] [--source FOLDER] [--version-tag V]` | stage 2: screens and paths from the source code (cloned, or a folder you name; with `--version-tag`, at the tag for that app version: a clone that is already there is moved to it, and when no tag matches, that is said) |
 | `journey explore APP [--snapshot NAME] [--rewalk] [--capture LIST] [--serial ID]` | stage 3: the agent walks the journeys (Android only); `--rewalk` walks every journey again, not only new ones. `--snapshot` names the starting point for this run instead of the one that is set. `--capture` also keeps each new screen another way during this walk: `dark`, `large-text`, `motion`, `language=CODE` (default: nothing; `journey build` makes one second pass for what its modules need) |
-| `journey serve [--port 8787]` | the live dashboard |
+| `journey serve [--port 8787]` | the live dashboard. When journey is updated on disk while it runs, the page says to restart it (Ctrl-C, then `journey serve` again) |
 | `journey status APP` / `journey watch APP` | the journey list in the terminal, once or live |
 | `journey stop APP` | ask the running stage to stop after its current step |
 | `journey report APP` | rebuild coverage and the report of the latest run |

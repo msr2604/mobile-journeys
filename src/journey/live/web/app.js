@@ -1,8 +1,8 @@
 // The page itself: fetch the state, hand it to the renderers, react to clicks and keys.
 // All the thinking is in model.js and render.js; this file only touches the DOM.
 import { esc, span } from "./format.js";
-import { isRunning, journeysOf, shotUrl, looksOf, freshness, showsNow, timing } from "./model.js";
-import { headline, tiles, numbersFold, runHead, tabs, journeyList, phonePanel, runsPage, feed, moveLog, nowCard, coverageSheet, freshnessText, freshnessAnnouncement } from "./render.js";
+import { isRunning, journeysOf, shotUrl, looksOf, freshness, showsNow, timing, afterCheck } from "./model.js";
+import { headline, tiles, numbersFold, runHead, tabs, journeyList, phonePanel, runsPage, feed, moveLog, nowCard, coverageSheet, freshnessText, freshnessAnnouncement, problemText } from "./render.js";
 import { buildCommand, buildPage, issues, issuesPage, journeyPage, scorecardPage } from "./pages.js";
 
 // While a stage is running the page checks every 2 s. With nothing running it only needs
@@ -12,6 +12,7 @@ const STALE_MS = 180000;                     // no change for 3 minutes while ru
 const $ = id => document.getElementById(id);
 
 let state = null;            // the picture being shown
+let load = null;             // what the last check of the server brought (model.js, afterCheck)
 let etag = "";               // its fingerprint, sent back so unchanged answers are empty
 let checkedAt = 0, reachable = true, timer = 0;
 let picked = "";             // the run opened from the list of runs; "" for what is going on now
@@ -145,7 +146,7 @@ function renderPage() {
 
 function tick() {            // every second: freshness and the running clock, nothing else
   if (!state) return;
-  const f = freshness(state, Date.now(), checkedAt, reachable, !!EMBEDDED, STALE_MS);
+  const f = freshness(state, Date.now(), checkedAt, reachable, !!EMBEDDED, STALE_MS, load ? load.goodAt : 0);
   $("dot").className = "dot" + (f.dot ? " " + f.dot : "");
   $("fresh").textContent = freshnessText(f);
   $("fresh").className = f.tone;
@@ -320,24 +321,40 @@ function asking() {
     `&run=${encodeURIComponent(picked)}`;
 }
 
+// One check of the server, as one of the outcomes `afterCheck` knows.
+async function check(q) {
+  let r;
+  try {
+    r = await fetch(`/api/state?${q}`, {headers: etag ? {"If-None-Match": etag} : {}});
+  } catch (err) { return {down: err.message}; }
+  const newer = r.headers.get("X-Journey-Code") === "newer";
+  if (r.status === 304) return {unchanged: true, newer};          // nothing changed
+  if (!r.ok) {
+    let words = "";
+    try { words = (await r.text()).slice(0, 400); } catch { /* cut off: the status says enough */ }
+    return {failed: words, status: r.status, newer};
+  }
+  try {
+    const fresh = await r.json();
+    return {state: fresh, tag: r.headers.get("ETag") || ""};
+  } catch (err) { return {failed: `its answer could not be read (${err.message})`, newer}; }
+}
+
 async function poll() {
   const q = asking();
-  let fresh = null;
-  try {
-    const r = await fetch(`/api/state?${q}`, {headers: etag ? {"If-None-Match": etag} : {}});
-    if (q !== asking()) return;              // another app or run was picked meanwhile: a
-    reachable = true; checkedAt = Date.now();    // late answer must not replace its picture
-    if (r.status === 304) return tick();                  // nothing changed: nothing to redo
-    if (!r.ok) return problem((await r.text()).slice(0, 400) || `The dashboard server answered ${r.status}.`);
-    const tag = r.headers.get("ETag") || "";
-    fresh = await r.json();
-    if (q !== asking()) return;
-    etag = tag;
-  } catch (err) { reachable = false; return tick(); }
-  state = fresh;
+  const outcome = await check(q);
+  if (q !== asking()) return;    // another app or run was picked meanwhile: a late answer
+  //                                must not replace its picture
+  load = afterCheck(load, outcome, Date.now());
+  reachable = !load.down; checkedAt = load.checkedAt;
+  // a failed check keeps the picture that is shown, marked as old, and says why
+  document.querySelector("main").classList.toggle("old", !!load.error);
+  if (!outcome.state) { problem(problemText(load)); return tick(); }
+  etag = outcome.tag;
+  state = outcome.state;
   try {
     render();
-    problem("");
+    problem(problemText(load));
   } catch (err) {              // say so and keep checking: one picture that cannot be drawn
     console.error(err);        // must not end the updates while the page still says "live"
     etag = "";

@@ -391,10 +391,27 @@ export function nowCard(state, now) {
     (a.stop_requested ? `<p class="nowline"><b>Stop requested:</b> it ends after its current step.</p>` : "");
 }
 
+// The line at the top of the page when something is wrong; "" when nothing is. It names
+// what failed in the server's own words and says the picture below is the last that
+// loaded, so a failed check never reads as "nothing is running". No clock in it: it is an
+// alert, read out each time its words change.
+export const RESTART = "journey was updated on disk since this dashboard started: restart it (Ctrl-C in its terminal, then journey serve again).";
+export function problemText(load) {
+  if (!load) return "";
+  const restart = load.newer && !(load.error || "").includes(RESTART) ? RESTART : "";
+  if (!load.error) return restart;
+  const what = load.down ? `The dashboard server could not be reached (${load.error}).`
+                         : `The latest picture could not be loaded: ${load.error}`;
+  const shown = load.state ? "Showing the last picture that loaded, which may be out of date."
+                           : "Nothing has loaded yet.";
+  return [what, shown, restart, "Still checking."].filter(Boolean).join(" ");
+}
+
 // What a screen reader is told about the page's state: one short sentence, which changes
 // only when the state does (the visible note counts seconds and must not be read out).
 export function freshnessAnnouncement(f) {
   if (f.kind === "down") return "The dashboard server is not reachable.";
+  if (f.kind === "old") return "The latest picture could not be loaded; an older one is shown.";
   if (f.kind === "live") return f.quiet ? "A stage is running, but nothing has changed for a while." : "A stage is running.";
   return f.kind === "idle" ? "Nothing is running." : "";
 }
@@ -403,6 +420,7 @@ export function freshnessAnnouncement(f) {
 export function freshnessText(f) {
   if (f.kind === "report") return "saved report";
   if (f.kind === "down") return `server not reachable for ${span(f.since)}`;
+  if (f.kind === "old") return `showing a picture from ${span(f.since)} ago`;
   if (f.kind === "idle") return "";
   return f.quiet ? `no change for ${span(f.quiet)}` : "live";
 }

@@ -48,6 +48,24 @@ It starts nothing and changes nothing: it binds to 127.0.0.1, answers only to a 
 host name, handles only GET, and serves only the page, the state and screenshots from
 inside the workspace.
 
+## When something goes wrong
+
+A check of the server that fails (an error, no server, a saved file that cannot be read)
+never empties the page: a line at the top says what failed, in the server's own words,
+and the last picture that loaded stays, faded, with its age beside the dot.
+
+`journey serve` can outlive the code it was started from. It notes a fingerprint of
+journey's own files when it starts (`CodeWatch` in `server.py`: each file's path, size and
+modification time, looked at again at most every 3 seconds) and each state answer says
+whether the code on disk is newer (`code.newer`, and an `X-Journey-Code: newer` header on
+any answer). The page then shows "journey was updated on disk since this dashboard
+started: restart it", and the terminal says it once. The server does not restart itself:
+the dashboard starts no program, itself included (a rule in `tests/test_architecture.py`),
+and code caught half-way through an update might not start again, leaving no page at all.
+
+Saved files written by a newer journey still load: the source map and journey list
+loaders leave out fields they do not know.
+
 ## Inside
 
 `state.py` the picture · `progress.py` what is running now · `server.py` the local server ·

@@ -1,6 +1,6 @@
 """What source analysis produces: the app's screens and the paths between them."""
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from enum import StrEnum
 from typing import Any
 
@@ -74,6 +74,15 @@ class SourceMap:
         return cls(
             app=raw["app"], platform=raw["platform"], root=raw.get("root", ""),
             commit=raw.get("commit", ""), start=raw.get("start", ""),
-            screens=[SourceScreen(**{**s, "scope": Scope(s["scope"])}) for s in raw["screens"]],
-            paths=[SourcePath(**{**p, "scope": Scope(p["scope"])}) for p in raw["paths"]],
+            screens=[SourceScreen(**{**_known(SourceScreen, s), "scope": Scope(s["scope"])})
+                     for s in raw["screens"]],
+            paths=[SourcePath(**{**_known(SourcePath, p), "scope": Scope(p["scope"])})
+                   for p in raw["paths"]],
             notes=list(raw.get("notes", ())))
+
+
+def _known(kind: type, raw: dict[str, Any]) -> dict[str, Any]:
+    """The fields `kind` has, out of a saved entry: a field a newer journey added is left
+    out, so an older journey still reads the file."""
+    names = {f.name for f in fields(kind)}
+    return {k: v for k, v in raw.items() if k in names}

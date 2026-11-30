@@ -275,3 +275,10 @@ First public version, created by Mayuresh Raut.
   handed, picked once from the app's platform. Nothing changes on Android.
 - A control smaller than its platform advises is noted as tight against that platform's
   own number: 48 dp on Android, 44 points on iOS.
+- A dashboard that outlives its code says so. `journey serve` notes a fingerprint of
+  journey's own files when it starts and, when they change on disk, every answer says the
+  code is newer: the page asks for a restart and the terminal says it once. A failed check
+  (a server error, no server, a saved file that cannot be read) is a line at the top with
+  the server's own words, and the last picture that loaded stays, faded and marked with
+  its age, so a failure never reads as "nothing is running". Saved source maps and
+  journey lists with fields a newer journey added still load.
