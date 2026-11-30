@@ -37,7 +37,8 @@ from journey.book.ops import MAX_EVIDENCE, JourneyOp
 
 # the fields that say what a journey is and whether it is in scope
 NOTE_MAX = 300               # characters of a stop note that are kept
-DESCRIBES = frozenset({"name", "goal", "steps", "done_when", "needs_first", "needs_account"})
+DESCRIBES = frozenset({"name", "goal", "entry_point", "steps", "done_when", "needs_first",
+                       "conditions", "needs_account"})
 # a reason that is about accounts or signing in ("can be done without an account")
 ABOUT_ACCOUNTS = re.compile(
     r"(?i)\baccount|\b(?:sign|log)(?:ed|ing|ged|ging)?[ -]?(?:in|on|out|up)\b")
@@ -256,7 +257,8 @@ class Book:
         journey = Journey(
             id=self._free_id(op.name), name=op.name, goal=op.goal, steps=op.steps,
             done_when=op.done_when, seen_by=(sighting,) if sighting else (),
-            needs_first=op.needs_first,
+            needs_first=op.needs_first, entry_point=op.entry_point,
+            conditions=op.conditions,
             importance=op.importance if op.importance is not None else 0.3,
             origin=origin, needs_account=account,
             status=Status.OUT_OF_SCOPE if account else Status.PROPOSED,
@@ -305,7 +307,7 @@ class Book:
         if op.op == "update" and op.name and name_key(op.name) != name_key(j.name) \
                 and self._by_name(op.name) is None:
             changes["name"] = op.name
-        for name in ("goal", "steps", "done_when", "needs_first"):
+        for name in ("goal", "entry_point", "steps", "done_when", "needs_first", "conditions"):
             asked = getattr(op, name)
             if asked and asked != getattr(j, name):
                 changes[name] = asked

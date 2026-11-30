@@ -10,7 +10,8 @@ from journey.catalog import Platform, find_app
 from journey.errors import PlanLimitError
 from journey.llm import Request
 from journey.research import Researcher, prompts
-from journey.research.lenses import FIRST_ROUND
+from journey.research.lenses import FIRST_ROUND, rounds
+from journey.research.sources import on_host
 from journey.stopping import QuietWindow
 from journey.workspace import AppSpace
 
@@ -258,3 +259,44 @@ def test_a_later_research_run_does_not_reuse_sighting_or_file_names(tmp_path: Pa
     assert not seen[1].startswith("r1:")
     raw = sorted(p.name for p in (tmp_path / "research").glob("round-*.json"))
     assert len(raw) == calls["n"]                         # no reply was written over
+
+
+def test_the_first_round_reads_the_makers_own_feature_lists_never_its_code_or_strings() -> None:
+    first_party = next(lens for lens in FIRST_ROUND if lens.key == "first-party")
+    assert first_party in rounds(4)[0]                    # with the default four probes
+    assert "what's new" in first_party.brief
+    assert "help centre, FAQ and support pages" in first_party.brief
+    text = " ".join(prompts.SYSTEM.split())
+    assert "Never read the app's code repository or its translation or strings files" in text
+    for url in ("https://github.com/acme/app", "https://raw.githubusercontent.com/a/b/c",
+                "https://crowdin.com/project/acme", "https://translatewiki.net/wiki/acme",
+                "https://hosted.weblate.org/projects/acme/"):
+        assert on_host(url, prompts.BLOCKED_DOMAINS), url   # never fetched, never checked
+
+
+def test_research_writes_hints_an_entry_point_and_the_conditions_sources_mention(
+        tmp_path: Path) -> None:
+    clock = FakeClock()
+    gated = add("See bikes on the map", entry_point="the map's layers button", conditions=[
+        {"kind": "region", "detail": "only where bike share runs"}])
+
+    def answer(request: Request) -> dict[str, Any]:
+        if request.web and lens_of(request) == "purpose":
+            return {"summary": "", "ops": [gated]}
+        return {"summary": "", "ops": []}
+
+    llm = FakeLLM(answer, clock, seconds=150)
+    space = AppSpace(tmp_path)
+    book = BookStore(space, clock=clock.now).open(APP.id, "android")
+    Researcher(llm, book, space, QuietWindow(120, clock), parallel=2).run(APP, Platform.ANDROID)
+    journey = book.journeys[0]
+    assert journey.entry_point == "the map's layers button"
+    assert [c.describe() for c in journey.conditions] == ["region: only where bike share runs"]
+    assert journey.labels_are_hints
+    tidy = next(r for r in llm.requests if not r.web)
+    assert "conditions: region: only where bike share runs" in tidy.prompt
+    text = " ".join(prompts.SYSTEM.split())
+    for kind in ("region", "account_type", "feature_flag", "hardware", "paid_tier", "platform"):
+        assert f"({kind})" in text
+    assert "passed on as hints, not as exact text" in text
+    assert "never guess one" in text

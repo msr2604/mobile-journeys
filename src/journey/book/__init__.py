@@ -5,7 +5,9 @@ Depends on: journey.workspace (where the list is saved) and journey.errors.
 
 from journey.book.book import Book
 from journey.book.model import (
+    CONDITION_KINDS,
     Checked,
+    Condition,
     Event,
     Evidence,
     Journey,
@@ -18,10 +20,12 @@ from journey.book.ops import OPS_SCHEMA, JourneyOp, parse_ops
 from journey.book.store import BookStore, read_book, read_events, write_atomic, write_json
 
 __all__ = [
+    "CONDITION_KINDS",
     "OPS_SCHEMA",
     "Book",
     "BookStore",
     "Checked",
+    "Condition",
     "Event",
     "Evidence",
     "Journey",

@@ -97,7 +97,7 @@ round one tidy-up call merges duplicates; it may update and remove, never add. T
 make the list checkable: every source carries the exact words that support the journey,
 and code fetches the page and looks for them; and every probe reports which listed
 journeys it found, which gives "found N of an estimated M" (Chao1). Research is kept off
-source-code hosts: the model may not fetch a page there, the quote check never opens one,
+source-code and translation hosts (an app's strings are its code too): the model may not fetch a page there, the quote check never opens one,
 and on the Anthropic API they are left out of search results too (on the Claude plan a
 search cannot be limited by site). How people use a product is a different question from
 how it is built.

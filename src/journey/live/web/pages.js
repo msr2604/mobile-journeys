@@ -172,6 +172,8 @@ export function journeyPage(state, journeyId, embedded, ui) {
     (j.stop_note ? `<p><b>What stopped it:</b> ${esc(j.stop_note)}</p>` : "") +
     (j.app_note ? `<p><b>What the app showed:</b> ${esc(j.app_note)}</p>` : "") +
     (j.needs_first ? `<p><b>Needed first:</b> ${esc(j.needs_first)}</p>` : "") +
+    ((j.conditions || []).length ? `<p><b>Only available under:</b> ${
+      j.conditions.map(c => esc(`${c.kind.replace("_", " ")}: ${c.detail}`)).join("; ")}</p>` : "") +
     (pictures ? `<div class="strip">${pictures}</div>` : "") +
     (plan ? fold(`plan:${j.id}`, "Expected steps and sources", plan, ui) : "") + `</section>`;
   const found = inOrder(entry.results);

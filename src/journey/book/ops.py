@@ -8,7 +8,7 @@ schema the model is held to.
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from journey.book.model import Evidence, clamp01
+from journey.book.model import CONDITION_KINDS, Condition, Evidence, clamp01
 
 OpKind = Literal["add", "update", "remove"]
 
@@ -19,6 +19,20 @@ MAX_STEP = 140
 MAX_EVIDENCE = 6
 MAX_QUOTE = 300
 PLATFORMS = ("android", "ios", "both", "web", "unknown")
+MAX_CONDITIONS = 6
+MAX_CONDITION = 140
+
+CONDITION_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["kind", "detail"],
+    "properties": {
+        "kind": {"type": "string", "enum": list(CONDITION_KINDS)},
+        "detail": {"type": "string", "description": "the condition in plain words, as the "
+                                                   "source puts it (\"only in regions with "
+                                                   "bike share\")"},
+    },
+}
 
 SOURCE_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -41,15 +55,25 @@ OPS_SCHEMA: dict[str, Any] = {
     "items": {
         "type": "object",
         "additionalProperties": False,
-        "required": ["op", "id", "name", "goal", "steps", "needs_first", "done_when",
-                     "importance", "needs_account", "reason", "sources"],
+        "required": ["op", "id", "name", "goal", "entry_point", "steps", "needs_first",
+                     "conditions", "done_when", "importance", "needs_account", "reason",
+                     "sources"],
         "properties": {
             "op": {"type": "string", "enum": ["add", "update", "remove"]},
             "id": {"type": "string", "description": "the journey's id for update/remove; "
                                                     "empty for add"},
             "name": {"type": "string"},
             "goal": {"type": "string", "description": "the user problem it solves"},
+            "entry_point": {"type": "string", "description": "where in the app it starts (a "
+                                                            "tab, a menu, a screen); empty "
+                                                            "if not known"},
             "steps": {"type": "array", "items": {"type": "string"}},
+            "conditions": {"type": "array", "items": CONDITION_SCHEMA,
+                           "description": "what it is only available under (a region or "
+                                          "language, a kind of account, a feature flag or "
+                                          "experimental setting, hardware, a paid tier, a "
+                                          "platform), when a source or the app says so; "
+                                          "empty if nothing"},
             "needs_first": {"type": "string", "description": "what has to be set or true "
                                                              "before the steps work (a "
                                                              "setting to change, something "
@@ -75,6 +99,8 @@ class JourneyOp:
     steps: tuple[str, ...] = ()
     done_when: str = ""
     needs_first: str = ""
+    entry_point: str = ""
+    conditions: tuple[Condition, ...] = ()
     importance: float | None = None
     needs_account: bool | None = None
     reason: str = ""
@@ -106,6 +132,8 @@ class JourneyOp:
             steps=steps[:MAX_STEPS],
             done_when=_text(raw.get("done_when"), MAX_TEXT),
             needs_first=_text(raw.get("needs_first"), MAX_TEXT),
+            entry_point=_text(raw.get("entry_point"), MAX_STEP),
+            conditions=_conditions(raw.get("conditions")),
             importance=clamp01(importance) if isinstance(importance, int | float) else None,
             needs_account=account if isinstance(account, bool) else None,
             reason=reason,
@@ -115,6 +143,18 @@ class JourneyOp:
 
 def parse_ops(raw: Any) -> list[JourneyOp]:
     return [op for op in (JourneyOp.parse(x) for x in _list(raw)) if op is not None]
+
+
+def _conditions(raw: Any) -> tuple[Condition, ...]:
+    """The conditions of a known kind and with words, each once, at most MAX_CONDITIONS."""
+    found: list[Condition] = []
+    for item in _list(raw):
+        if not isinstance(item, dict) or item.get("kind") not in CONDITION_KINDS:
+            continue
+        condition = Condition(item["kind"], _text(item.get("detail"), MAX_CONDITION))
+        if condition.detail and condition not in found:
+            found.append(condition)
+    return tuple(found[:MAX_CONDITIONS])
 
 
 def _source(raw: Any, note: str) -> Evidence | None:

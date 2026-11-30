@@ -6,9 +6,13 @@ from journey.book import Journey, Shot
 from journey.catalog import App, Platform
 from journey.screen import Element, Observation
 
-VERSION = "explore-13"
+VERSION = "explore-14"
 MAX_ELEMENTS = 90
 MAX_LABEL = 70
+# a journey that is only available under some condition (a region, a setting...) gets this
+# many moves to find it; then, if it is still not there, the walk stops as not available
+# in this setup rather than searching further
+PRECONDITION_SCREENS = 12
 
 SYSTEM = """\
 You are using a mobile app the way a real person would, one action at a time. Each turn \
@@ -18,7 +22,10 @@ You have two jobs.
 
 1. Walk the user journey you are given, from the app's start to the screen that shows its \
 result. Take the most direct path a user would. The listed steps come from research done \
-outside the app; where the app differs, follow the app.
+outside the app; where the app differs, follow the app. Names of buttons, tabs and screens \
+from research are hints, not checked in the app: match them by meaning, not by exact text \
+("Starred" may be what research called "Favourites"), and say in an update what the app \
+calls them.
 
 2. Keep the journey list true to the app. While you move through the app you will see \
 things users can do that are not on the list, and listed journeys that do not match what \
@@ -64,6 +71,19 @@ feature that is switched off)
 - stuck: no progress; every way you tried led nowhere
 - app_error: the app showed an error, froze or closed
 - other: none of these fits; then stop_note must say what it was
+
+Some journeys are only available under a condition (a region or language, a kind of \
+account, a feature flag or experimental setting, hardware, a paid tier, a platform); the \
+conditions are listed with the journey. When one may not be met here, you may make one \
+direct, safe change to meet it: one setting or one region switch, never signing in or \
+paying. If the feature is still not there within the moves given with the journey, stop: \
+journey_state "blocked", stopped_by precondition, and say in stop_note which \
+condition is not met. That is not the same as not_offered: the app has it, this setup does \
+not show it.
+
+When the journey changes a setting, its result is the setting's effect, not the switch: \
+end on a screen where the change shows (the screen in the new theme, the list in the new \
+order, the new region's map), not on the settings page.
 
 Actions:
 - tap / long_press: give "element" (its index in the list). Only when no element fits, \
@@ -226,9 +246,27 @@ def _focus_block(focus: Journey, moves_used: int, moves_max: int) -> str:
     done = f"Done when: {focus.done_when}\n" if focus.done_when else ""
     if focus.needs_first:
         done += f"Needed first: {focus.needs_first}\n"
+    done += _conditions_block(focus, moves_used)
+    start = f"Likely starts at: {focus.entry_point}\n" if focus.entry_point else ""
+    hints = " (from research: names are hints, match by meaning)" if focus.labels_are_hints \
+        else ""
     return (f"== The journey you are walking ==\n[{focus.id}] {focus.name}\n"
-            f"Goal: {focus.goal}\n{done}Expected steps:\n{steps}\n"
+            f"Goal: {focus.goal}\n{done}{start}Expected steps{hints}:\n{steps}\n"
             f"Screens so far:\n{walked}\nMoves used: {moves_used} of {moves_max}.")
+
+
+def _conditions_block(focus: Journey, moves_used: int) -> str:
+    """The conditions the journey depends on and, once its moves to find it are used, the
+    reminder that it may stop as not available in this setup."""
+    if not focus.conditions:
+        return ""
+    lines = "".join(f"  - {c.describe()}\n" for c in focus.conditions)
+    block = (f"Only available under:\n{lines}If it is not there within {PRECONDITION_SCREENS} "
+             "moves (one direct change allowed), stop as precondition.\n")
+    if moves_used >= PRECONDITION_SCREENS:
+        block += (f"{moves_used} moves used: if the feature is still not there, stop now "
+                  "(blocked, precondition).\n")
+    return block
 
 
 def _shot_line(shot: Shot) -> str:

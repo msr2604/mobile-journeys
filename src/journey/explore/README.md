@@ -51,6 +51,12 @@ sequenceDiagram
 - **The second look.** When the agent says a journey is done, a separate check sees only
   the last screenshots and decides whether the result is really shown. The walk waits for
   it: when it is not shown, the agent is told why and has 3 more moves to show it, once.
+- **Research is a hint.** Names of buttons and screens from research are matched by
+  meaning, not exact text. A journey with conditions (a region, an experimental setting,
+  a paid tier...) gets one direct, safe change to meet one and `PRECONDITION_SCREENS`
+  (12) moves to find the feature; then it stops as `precondition`, which is
+  "not in this setup", not "not in the app". A journey that changes a setting ends on a
+  screen that shows the setting's effect.
 - **Settings and menus first.** Before the walks, the agent looks in Settings and the
   overflow menus, changing nothing, and adds the journeys it finds there that the list
   lacks. A run that started from a snapshot loads it again right after, so nothing that

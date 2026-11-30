@@ -212,3 +212,16 @@ First public version, created by Mayuresh Raut.
   is kept for what none fits and always comes with that sentence. The terminal counts the
   reasons, the dashboard's Issues view groups the walks that stopped short by reason, and
   lessons count how often "other" was used (explore prompts `explore-13`).
+- Research writes down what a journey depends on when a source says so: a region or
+  language, a kind of account, a feature flag or experimental setting, hardware, a paid
+  tier, a platform. The conditions are kept on the journey (a book saved before opens
+  with none). The agent may make one direct, safe change to meet one; if the feature is
+  still not there after 12 moves it stops as "not available in this setup"
+  (`precondition`), not "not in the app". A journey that changes a setting ends
+  on a screen that shows its effect (research prompts `research-6`, explorer prompts
+  `explore-14`).
+- Research reads the maker's own lists of features first (store "what's new" notes, help,
+  FAQ and support pages), never the app's code repository or its translation files;
+  translation hosts are blocked like code hosts. Each journey has a guessed entry point,
+  and the names research gives buttons and screens are hints the agent matches by
+  meaning, not exact text.

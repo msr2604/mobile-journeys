@@ -286,3 +286,60 @@ def test_a_book_saved_before_stop_notes_existed_still_loads(tmp_path: Path) -> N
     loaded = BookStore(space, clock=FakeClock().now).open("demo", "android").get("plan-a-trip")
     assert loaded is not None
     assert (loaded.stopped_by, loaded.stop_note) == ("guard", "")
+
+
+GATED = [{"kind": "region", "detail": "only where bike share runs"},
+         {"kind": "paid_tier", "detail": "Pro plan"}]
+
+
+def test_a_journeys_conditions_and_entry_point_survive_saving_and_reopening(
+        tmp_path: Path) -> None:
+    space = AppSpace(tmp_path)
+    with BookStore(space, clock=FakeClock().now) as store:
+        book = store.open("demo", "android")
+        book.apply(add("See bikes on the map", conditions=GATED, entry_point="the map"),
+                   "research", Origin.RESEARCH)
+    journey = BookStore(space).open("demo", "android").journeys[0]
+    assert [(c.kind, c.detail) for c in journey.conditions] == [
+        ("region", "only where bike share runs"), ("paid_tier", "Pro plan")]
+    assert journey.entry_point == "the map"
+
+
+def test_a_book_saved_before_conditions_existed_still_opens(tmp_path: Path) -> None:
+    space = AppSpace(tmp_path)
+    with BookStore(space, clock=FakeClock().now) as store:
+        store.open("demo", "android").apply(add("Search and read"), "research",
+                                            Origin.RESEARCH)
+    saved = json.loads(space.book.read_text())
+    for journey in saved["journeys"]:
+        del journey["conditions"], journey["entry_point"]
+    space.book.write_text(json.dumps(saved))
+    old = BookStore(space).open("demo", "android").journeys[0]
+    assert old.name == "Search and read"
+    assert (old.conditions, old.entry_point) == ((), "")
+
+
+def test_conditions_from_a_model_are_checked_and_bounded() -> None:
+    op = add("See bikes on the map", conditions=[
+        *GATED, GATED[0],                                  # the same one twice: kept once
+        {"kind": "moon_phase", "detail": "full moon"},     # not a kind of condition
+        {"kind": "hardware", "detail": "   "},             # no words
+        {"kind": "feature_flag"}, "region: anywhere",
+        *({"kind": "platform", "detail": f"version {n}"} for n in range(9))])
+    assert [c.kind for c in op.conditions[:2]] == ["region", "paid_tier"]
+    assert len(op.conditions) == 6
+    assert all(c.detail for c in op.conditions)
+    assert add("Search and read", conditions="region: EU").conditions == ()
+
+
+def test_conditions_the_walk_corrects_are_kept_as_what_the_app_showed(book: Book) -> None:
+    book.apply(add("See bikes on the map", conditions=GATED), "research", Origin.RESEARCH)
+    book.apply(update("see-bikes-on-the-map", conditions=[GATED[0]],
+                      reason="the app sells no Pro plan; only the region matters"),
+               "explorer", Origin.EXPLORER)
+    journey = book.journeys[0]
+    assert [c.kind for c in journey.conditions] == ["region"]
+    assert journey.app_note.startswith("the app sells no Pro plan")
+    book.apply(update("see-bikes-on-the-map", conditions=GATED, reason="a help page"),
+               "research", Origin.RESEARCH)                # the app outranks the web
+    assert [c.kind for c in book.journeys[0].conditions] == ["region"]

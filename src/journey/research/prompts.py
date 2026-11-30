@@ -7,16 +7,19 @@ from typing import Any
 from journey.book import OPS_SCHEMA, Journey
 from journey.catalog import App, Platform
 
-VERSION = "research-5"
+VERSION = "research-6"
 
 # Research is about how people use the product. The app's source code and binaries are off
 # limits here: source is read separately, only to measure how much the explorer covered.
 # Research reads what the public sees of an app, never its code (the source count does
-# that, and the two must stay apart) or copies of its install files. Code hosts and the
-# sites that copy them, then sites that host app downloads. Subdomains count too.
+# that, and the two must stay apart), its translation files (the app's strings are its
+# code too) or copies of its install files. Code hosts and the sites that copy them, then
+# translation hosts, then sites that host app downloads. Subdomains count too.
 BLOCKED_DOMAINS = ("github.com", "githubusercontent.com", "gitlab.com", "bitbucket.org",
                    "codeberg.org", "gitee.com", "sr.ht", "notabug.org", "sourceforge.net",
                    "githubhot.com",
+                   "crowdin.com", "transifex.com", "weblate.org", "translatewiki.net",
+                   "lokalise.com", "poeditor.com",
                    "apkpure.com", "apkmirror.com", "apkcombo.com", "uptodown.com",
                    "aptoide.com", "apkmonk.com", "openapk.net", "appsapk.com",
                    "softonic.com", "malavida.com")
@@ -33,9 +36,18 @@ person completes in the app, across its screens, from opening it to seeing the r
 For each journey give:
 - name: a short verb phrase a user would recognise
 - goal: the user problem it solves, in one sentence
+- entry_point: where in the app it most likely starts (a tab, a menu, a screen), as your \
+best guess; empty if you cannot tell
 - steps: how a signed-out user gets it done in the app, in order (3 to 8 steps). Name \
 buttons, tabs and features with the words the app itself shows, in quotes ("Saved", not \
-"your collection"); the app's own help pages, FAQ and release notes are where to find them
+"your collection"); the app's own help pages, FAQ and release notes are where to find them. \
+Until someone walks the journey these names are guesses, and they are passed on as hints, \
+not as exact text: get the goal right first
+- conditions: what the journey is only available under, when a source says so: a region \
+or language (region), a kind of account (account_type), a feature flag or experimental \
+setting (feature_flag), a piece of hardware (hardware), a paid tier (paid_tier), a \
+platform or version (platform). Say each in plain words, as the source puts it. Empty \
+when no source mentions one; never guess one
 - needs_first: anything that has to be set or true before the steps work (a setting that \
 must be changed first, something that must already exist, a permission); empty if nothing
 - done_when: what the user sees on screen when it is done, in one sentence ("the article \
@@ -57,7 +69,11 @@ account or get past a paywall. Never read the app's source code or app binaries.
 app offers; when a source is about another platform, say so in the reason or leave it out.
 - Before you return a journey, check it against the app's official help or FAQ pages and \
 its recent release notes when they exist: the names, the order of the steps, and whether \
-anything has to be set first.
+anything has to be set first. The maker's own pages (its store listing and "what's new" \
+notes, help centre, FAQ, support pages) list features most completely.
+- Never read the app's code repository or its translation or strings files, even when \
+they are public: how the app is built is measured apart from this research, and the two \
+must stay independent.
 - The people walking these journeys are signed out. When the way to do something differs \
 for a signed-out user, give the signed-out way. When it cannot be done signed out at all, \
 set needs_account.
@@ -179,9 +195,16 @@ def journey_lines(journeys: list[Journey], detail: bool = False) -> str:
         if detail:
             lines.append(f"    goal: {j.goal}")
             lines.append(f"    steps: {' > '.join(j.steps)}")
+        if j.conditions:
+            lines.append(f"    conditions: {conditions_line(j)}")
         if j.checked_in_app:
             lines.append(f"    checked in the app: {j.app_note or 'walked to its result'}")
     return "\n".join(lines)
+
+
+def conditions_line(journey: Journey) -> str:
+    """A journey's conditions on one line: "region: only in the EU; paid_tier: Pro"."""
+    return "; ".join(c.describe() for c in journey.conditions)
 
 
 def repair_prompt(app: App, platform: Platform, misquotes: list[Misquote]) -> str:
