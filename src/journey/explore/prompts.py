@@ -77,7 +77,7 @@ account, a feature flag or experimental setting, hardware, a paid tier, a platfo
 conditions are listed with the journey. When one may not be met here, you may make one \
 direct, safe change to meet it: one setting or one region switch, never signing in or \
 paying. If the feature is still not there within the moves given with the journey, stop: \
-journey_state "blocked", stopped_by precondition, and say in stop_note which \
+journey_state "stopped", stopped_by precondition, and say in stop_note which \
 condition is not met. That is not the same as not_offered: the app has it, this setup does \
 not show it.
 
@@ -265,7 +265,7 @@ def _conditions_block(focus: Journey, moves_used: int) -> str:
              "moves (one direct change allowed), stop as precondition.\n")
     if moves_used >= PRECONDITION_SCREENS:
         block += (f"{moves_used} moves used: if the feature is still not there, stop now "
-                  "(blocked, precondition).\n")
+                  "(stopped, precondition).\n")
     return block
 
 

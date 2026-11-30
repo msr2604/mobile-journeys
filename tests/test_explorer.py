@@ -1227,7 +1227,7 @@ def test_the_agent_is_told_what_a_journey_depends_on_and_when_to_give_up() -> No
     assert "Likely starts at: the map's layers button" in prompt
     assert "stop now" not in prompt                              # not yet
     late = gated_prompt(moves_used=prompts.PRECONDITION_SCREENS)
-    assert "stop now (blocked, precondition)" in late
+    assert "stop now (stopped, precondition)" in late
     text = " ".join(SYSTEM.split())
     assert "one setting or one region switch" in text
     assert "stopped_by precondition" in text
@@ -1240,13 +1240,13 @@ def test_names_from_research_are_hints_to_match_by_meaning() -> None:
     assert "match them by meaning, not by exact text" in " ".join(SYSTEM.split())
 
 
-def test_a_walk_stopped_by_an_unmet_condition_is_blocked_not_missing(tmp_path: Path) -> None:
+def test_a_walk_stopped_by_an_unmet_condition_is_unfinished_not_missing(tmp_path: Path) -> None:
     clock, device = FakeClock(), phone()
-    script = iter([{**turn(state="blocked", note="no bike share in this region"),
-                    "stopped_by": "precondition"}])
+    script = iter([{**turn(state="stopped", note="no bike share in this region"),
+                    "stopped_by": "precondition", "stop_note": "no bike share here"}])
     llm = FakeLLM(lambda request: next(script, turn()), clock, seconds=70)
     explorer, book, _ = setup(tmp_path, llm, clock, device, ["See bikes on the map"],
                               max_free_moves=0)
     explorer.run()
     journey = book.journeys[0]
-    assert (journey.status, journey.stopped_by) == (Status.BLOCKED, "precondition")
+    assert (journey.status, journey.stopped_by) == (Status.PARTIAL, "precondition")
