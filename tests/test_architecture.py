@@ -218,7 +218,7 @@ ALLOWED: dict[str, set[str]] = {
     # the stages and checks, each standing on the shared parts only
     "safety": {"screen"},
     "source": {"catalog", "errors"},
-    "coverage": {"source"},
+    "coverage": {"source", "screen"},       # the screen types, to read a saved screen
     "research": KERNEL | {"journey", "llm", "stopping"},
     "explore": KERNEL | {"device", "imaging", "llm", "safety", "screen", "stopping"},
     "lessons": {"book", "llm"},

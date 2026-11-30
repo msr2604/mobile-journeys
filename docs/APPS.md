@@ -30,7 +30,14 @@ android_repo = "git@git.acme.example:mobile/shop-android.git"
 ios_repo = "https://git.acme.example/mobile/shop-ios.git"
 # optional: the maker's own web sites, so research can tell first-party pages apart
 sites = ["acme.example"]
+# optional: how the screens are built, which picks the source readers (default "native")
+framework = "native"
 ```
+
+`framework` is one of `native` (the platform's own toolkits: views and Compose on Android,
+UIKit and SwiftUI on iOS), `native-views`, `native-compose`, `uikit`, `swiftui`, `flutter`,
+`react-native` or `compose-multiplatform`. Case and spacing do not count ("React Native"
+is `react-native`); anything else is an error that lists these.
 
 Then use it like any other app: `journey run acme-shop`. An entry with the id of a
 built-in app replaces it, which is how you point one at your own fork.

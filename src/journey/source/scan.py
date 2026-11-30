@@ -1,14 +1,18 @@
-"""Reading code without building it: files, comments, class declarations, references.
+"""Reading a repository without building it: which files are the app's own code, the
+classes declared across them, and which code refers to which class.
 
 This is deliberately a light, regex-level reader, not a compiler front end: it needs no
 toolchain, runs in seconds on a large repository, and its known blind spots (navigation
 routed through helpers, a reference that is not navigation) are stated in docs/COVERAGE.md.
+One file is read by journey.source.code; each language's declarations by journey.source.lang.
 """
 
 import re
 from collections.abc import Iterable
-from dataclasses import dataclass
 from pathlib import Path
+
+from journey.source.code import ClassDef, read_code
+from journey.source.lang import parse_classes
 
 SKIP_DIRS = re.compile(
     r"(^|/)(build|\.git|\.gradle|Pods|Carthage|node_modules|DerivedData|test|tests|Tests|"
@@ -30,164 +34,16 @@ def skipped(relative: str) -> bool:
 _DECLARATION = re.compile(r"(.*\s)?(class|struct|interface|protocol|extension|object)\s")
 
 
-@dataclass(frozen=True, slots=True)
-class ClassDef:
-    name: str
-    supers: tuple[str, ...]
-    file: str
-    line: int
-    abstract: bool = False
-
-
 def source_files(root: Path, exts: Iterable[str]) -> list[Path]:
+    """The app's own code files under `root` with one of `exts`, in a fixed order."""
     wanted = tuple(exts)
     return sorted(p for p in root.rglob("*")
                   if p.suffix in wanted and p.is_file()
                   and not skipped(p.relative_to(root).as_posix()))
 
 
-def strip_comments(text: str) -> str:
-    """Blank out comments and keep every line number. Strings are respected, so a URL or a
-    glob inside quotes is not taken for a comment."""
-    out: list[str] = []
-    i, n, quote = 0, len(text), ""
-    while i < n:
-        ch = text[i]
-        if quote:
-            out.append(ch)
-            if ch == "\\" and i + 1 < n:
-                out.append(text[i + 1])
-                i += 2
-                continue
-            if ch == quote or (ch == "\n" and quote != "`"):
-                quote = ""
-            i += 1
-        elif ch in "'\"`":
-            quote = ch
-            out.append(ch)
-            i += 1
-        elif text.startswith("//", i):
-            end = text.find("\n", i)
-            end = n if end < 0 else end
-            out.append(" " * (end - i))
-            i = end
-        elif text.startswith("/*", i):
-            end = text.find("*/", i + 2)
-            end = n if end < 0 else end + 2
-            out.append(re.sub(r"[^\n]", " ", text[i:end]))
-            i = end
-        else:
-            out.append(ch)
-            i += 1
-    return "".join(out)
-
-
-def read_code(path: Path) -> str:
-    return strip_comments(path.read_text(encoding="utf-8", errors="ignore"))
-
-
-def split_top(text: str) -> list[str]:
-    """Split on commas that are not inside brackets."""
-    parts, depth, cur = [], 0, ""
-    for i, ch in enumerate(text):
-        depth += _nesting(text, i, "(<[", ")>]")
-        if ch == "," and depth == 0:
-            parts.append(cur)
-            cur = ""
-        else:
-            cur += ch
-    return [*parts, cur] if cur.strip() else parts
-
-
-def _nesting(text: str, i: int, openers: str = "(<", closers: str = ")>") -> int:
-    """+1 when text[i] opens a bracket, -1 when it closes one, else 0. The `>` of a
-    function type's arrow (`(Int) -> Unit`) closes nothing."""
-    ch = text[i]
-    if ch in openers:
-        return 1
-    if ch in closers and not (ch == ">" and i > 0 and text[i - 1] == "-"):
-        return -1
-    return 0
-
-
-def _type_name(text: str) -> str:
-    text = re.sub(r"[<(].*", "", text.strip(), flags=re.S)
-    return text.strip().split(".")[-1].strip()
-
-
-def _kotlin_supers(text: str, start: int) -> tuple[str, ...]:
-    """From just after `class Name`: skip generics and the constructor, read `: A(), B`."""
-    i, depth = start, 0
-    while i < len(text):
-        ch = text[i]
-        step = _nesting(text, i)
-        if step:
-            depth += step
-        elif depth == 0 and ch in "{\n" and not text[start:i].strip().endswith((",", ":")):
-            if ch == "\n" and text[i + 1:].lstrip().startswith(":"):
-                i += 1
-                continue
-            return ()
-        elif depth == 0 and ch == ":":
-            j, inner = i + 1, 0
-            while j < len(text):
-                c = text[j]
-                step = _nesting(text, j)
-                if step:
-                    inner += step
-                elif inner == 0 and (c == "{" or (     # `:` may end a line: read on
-                        c == "\n" and text[i + 1:j].strip()
-                        and not text[i + 1:j].rstrip().endswith(","))):
-                    break
-                j += 1
-            return tuple(_type_name(x) for x in split_top(text[i + 1:j]) if x.strip())
-        i += 1
-    return ()
-
-
-# modifiers and annotations in any order, then `class Name` (`@AndroidEntryPoint class X`,
-# `@OptIn(Foo::class) internal class Y`); an annotation's arguments may hold one level of
-# brackets
-_KT_CLASS = re.compile(
-    r"^[ \t]*((?:@[\w.:]+(?:\([^()\n]*(?:\([^()\n]*\)[^()\n]*)*\))?[ \t]+|\w+[ \t]+)*)"
-    r"(?:class|object)[ \t]+(\w+)", re.M)
-_ABSTRACT = re.compile(r"(?:^|[ \t])(?:abstract|sealed)[ \t]")
-_JAVA_EXTENDS = re.compile(r"\s*(?:<[^>]*>)?\s*extends\s+([\w.<>, ]+?)(?:\s+implements|\s*\{)")
-_SWIFT_CLASS = re.compile(
-    r"^[ \t]*((?:@\w+(?:\([^)]*\))?[ \t]+|\w+[ \t]+)*)(class|struct)[ \t]+(\w+)"
-    r"(?:<[^>{]*>)?[ \t]*:[ \t]*([^{\n]+)", re.M)
-_OBJC_CLASS = re.compile(r"@interface[ \t]+(\w+)[ \t]*:[ \t]*(\w+)")
-
-
-def parse_classes(path: Path, root: Path) -> list[ClassDef]:
-    text = read_code(path)
-    rel = path.relative_to(root).as_posix()
-
-    def line_of(pos: int) -> int:
-        return text.count("\n", 0, pos) + 1
-
-    found: list[ClassDef] = []
-    if path.suffix in (".kt", ".java"):
-        for m in _KT_CLASS.finditer(text):
-            mods, name = m.group(1), m.group(2)
-            if path.suffix == ".java":
-                ext = _JAVA_EXTENDS.match(text[m.end():m.end() + 300])
-                supers = tuple(_type_name(x) for x in split_top(ext.group(1))) if ext else ()
-            else:
-                supers = _kotlin_supers(text, m.end())
-            found.append(ClassDef(name, supers, rel, line_of(m.start(2)),
-                                  abstract=_ABSTRACT.search(mods) is not None))
-    elif path.suffix == ".swift":
-        for m in _SWIFT_CLASS.finditer(text):
-            supers = tuple(_type_name(x) for x in split_top(m.group(4).split(" where ")[0]))
-            found.append(ClassDef(m.group(3), supers, rel, line_of(m.start(3))))
-    elif path.suffix in (".h", ".m"):
-        found.extend(ClassDef(m.group(1), (m.group(2),), rel, line_of(m.start(1)))
-                     for m in _OBJC_CLASS.finditer(text))
-    return found
-
-
 def index_classes(root: Path, exts: Iterable[str]) -> dict[str, ClassDef]:
+    """Every class declared in the app's code, by name (the first declaration wins)."""
     classes: dict[str, ClassDef] = {}
     for f in source_files(root, exts):
         for c in parse_classes(f, root):

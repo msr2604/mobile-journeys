@@ -1,7 +1,9 @@
-"""Android screens and paths from Kotlin/Java source.
+"""Android views: screens and paths from the manifest, Kotlin/Java classes and XML.
 
 Screens: activities declared in a manifest; concrete Fragment / DialogFragment subclasses
-(any depth inside the repository). Paths: screen A's code refers to screen B. Compose
+(any depth inside the repository). Paths: screen A's code refers to screen B. The start
+screen is the activity the launcher icon opens. XML layouts and menus are read for the
+words they draw (`layout_words`), which no Compose destination can call its own. Compose
 navigation destinations are read by `compose.py`.
 """
 
@@ -9,6 +11,7 @@ import re
 from pathlib import Path
 
 from journey.source import scan
+from journey.source.android.resources import XML_REF
 from journey.source.model import SourcePath, SourceScreen
 
 EXTS = (".kt", ".java")
@@ -98,3 +101,22 @@ def paths(root: Path, found: list[SourceScreen]) -> list[SourcePath]:
     refs = scan.find_references(root, owners, {s.name for s in found}, EXTS)
     return [SourcePath(src, dst, sites) for (src, dst), sites in sorted(refs.items())]
 
+
+# a word written out in a layout or a menu: android:text="Settings"
+_XML_LITERAL = re.compile(
+    r"\b\w+:(?:text|title|contentDescription|hint|summary)\s*=\s*\"([^@?\"][^\"]*)\"")
+
+
+def layout_words(root: Path) -> list[str]:
+    """What the XML layouts, menus and preference screens draw, in the order written: the
+    resources they name (`string:name`, `array:name`) and the words they write out
+    (`literal:Settings`). The resource definitions themselves (values folders) are not
+    uses."""
+    found: list[str] = []
+    for path in scan.source_files(root, (".xml",)):
+        if path.parent.name.startswith("values"):
+            continue
+        xml = path.read_text(encoding="utf-8", errors="ignore")
+        found += [f"{m.group(1)}:{m.group(2)}" for m in XML_REF.finditer(xml)]
+        found += [f"literal:{m.group(1)}" for m in _XML_LITERAL.finditer(xml)]
+    return found

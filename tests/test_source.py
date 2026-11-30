@@ -4,12 +4,15 @@ from pathlib import Path
 
 import pytest
 
-from journey.catalog import App, Platform, ScopeRule
+from journey.catalog import App, Framework, Platform, ScopeRule
 from journey.errors import ConfigError
-from journey.source import Scope, analyze, android, checkout
+from journey.source import Scope, analyze, checkout
+from journey.source.android import views as android
+from journey.source.android.compose_texts import destination_texts
 from journey.source.checkout import match_tag
+from journey.source.code import strip_comments
 from journey.source.model import SourceMap
-from journey.source.scan import strip_comments
+from journey.source.registry import readers_for
 from journey.source.scope import (
     INTERNAL_WORDS,
     SAFETY_WORDS,
@@ -17,7 +20,6 @@ from journey.source.scope import (
     name_words,
     sign_in_gate,
 )
-from journey.source.texts import destination_texts
 
 MANIFEST = """<manifest><application>
   <activity android:name=".MainActivity"><intent-filter>
@@ -83,7 +85,7 @@ KOTLIN = {
 
 
 def demo_app(framework: str = "native", scope_rule: tuple[ScopeRule, ...] = ()) -> App:
-    return App(id="demo", name="Demo", kind="reference", framework=framework,
+    return App(id="demo", name="Demo", kind="reference", framework=Framework.parse(framework),
                account="optional", android_package="com.example", ios_bundle="com.example",
                android_repo="x/y", ios_repo="x/z", scope_rule=scope_rule)
 
@@ -216,8 +218,52 @@ def test_compose_navigation_destinations_and_paths(tmp_path: Path) -> None:
 
 
 def test_frameworks_the_reader_does_not_understand_are_said_so(android_root: Path) -> None:
-    source = analyze(demo_app(framework="flutter"), Platform.ANDROID, android_root)
-    assert any("floor" in note for note in source.notes)
+    source = analyze(demo_app(framework="react-native"), Platform.ANDROID, android_root)
+    assert source.screens == []
+    assert any("not read yet" in note for note in source.notes)
+
+
+@pytest.mark.parametrize(("framework", "platform", "toolkits"), [
+    (Framework.NATIVE, Platform.ANDROID, ["views", "compose"]),
+    (Framework.NATIVE, Platform.IOS, ["uikit", "swiftui"]),
+    (Framework.NATIVE_VIEWS, Platform.ANDROID, ["views"]),
+    (Framework.NATIVE_COMPOSE, Platform.ANDROID, ["compose"]),
+    (Framework.SWIFTUI, Platform.IOS, ["swiftui"]),
+    (Framework.FLUTTER, Platform.IOS, ["flutter"]),
+    (Framework.REACT_NATIVE, Platform.ANDROID, ["react-native"]),
+    (Framework.UIKIT, Platform.ANDROID, []),
+])
+def test_an_apps_framework_picks_its_toolkit_readers(
+        framework: Framework, platform: Platform, toolkits: list[str]) -> None:
+    assert [r.toolkit for r in readers_for(framework, platform)] == toolkits
+
+
+def test_a_compose_only_app_opens_on_its_start_destination(tmp_path: Path) -> None:
+    (tmp_path / "Nav.kt").write_text("""
+        fun Graph(nav: NavController) {
+            NavHost(nav, startDestination = HomeRoute) {
+                composable<HomeRoute> { Home(onOpen = { nav.navigate(DetailRoute) }) }
+                composable<DetailRoute> { Detail() }
+            }
+        }""")
+    source = analyze(demo_app(framework="native-compose"), Platform.ANDROID, tmp_path)
+    assert source.start == "HomeRoute"
+    assert {(p.src, p.dst) for p in source.paths} == {("HomeRoute", "DetailRoute")}
+
+
+def test_a_view_controller_opens_a_swiftui_view_and_back(tmp_path: Path) -> None:
+    (tmp_path / "Screens.swift").write_text("""
+        final class ListViewController: UIViewController {
+            func open() { present(UIHostingController(rootView: DetailView()), animated: true) }
+        }
+        struct DetailView: View {
+            var body: some View { Button("Back") { ListViewController.show() } }
+        }""")
+    source = analyze(demo_app(), Platform.IOS, tmp_path)
+    assert {s.name: s.kind for s in source.screens} == {
+        "ListViewController": "view_controller", "DetailView": "swiftui"}
+    assert {(p.src, p.dst) for p in source.paths} == {
+        ("ListViewController", "DetailView"), ("DetailView", "ListViewController")}
 
 
 def test_comments_are_blanked_but_strings_and_line_numbers_are_kept() -> None:

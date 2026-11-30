@@ -12,6 +12,7 @@ from journey.coverage import (
     seen_from_steps,
 )
 from journey.device.showing import parse_showing
+from journey.screen import Element, Observation, screen_from_dict, screen_to_dict
 from journey.source.model import Scope, SourceMap, SourcePath, SourceScreen
 
 DUMP = """TASK 12:
@@ -111,9 +112,12 @@ def compose_source() -> SourceMap:
 
 
 def tree(*texts: str, app: str = "com.example") -> dict[str, object]:
-    return {"foreground": app, "elements": [
-        {"package": app, "text": "", "desc": "Open Navigation  drawer"},
-        *({"package": app, "text": t, "desc": ""} for t in texts)]}
+    """A saved look at the phone, written as the explorer writes it."""
+    elements = [Element(0, "android.widget.ImageButton", desc="Open Navigation  drawer",
+                        package=app),
+                *(Element(i, "android.widget.TextView", text=t, package=app)
+                  for i, t in enumerate(texts, 1))]
+    return screen_to_dict(Observation(b"", tuple(elements), app, (1080, 1920)))
 
 
 def test_a_compose_destination_is_seen_by_its_own_words(tmp_path: Path) -> None:
@@ -138,10 +142,10 @@ def test_a_compose_destination_is_seen_by_its_own_words(tmp_path: Path) -> None:
 
 
 def test_words_count_only_in_the_apps_own_window() -> None:
-    other = {"foreground": "com.example", "elements": [
-        {"package": "com.android.systemui", "text": "App theme", "desc": ""}]}
+    other = Observation(b"", (Element(0, "android.widget.TextView", text="App theme",
+                                      package="com.android.systemui"),), "com.example", (1, 1))
     assert screen_words(other) == set()
-    on_screen = screen_words(tree("app  THEME"))
+    on_screen = screen_words(screen_from_dict(tree("app  THEME")))
     assert seen_by_text(compose_source(), on_screen) == ("HOME", "SETTINGS")
 
 

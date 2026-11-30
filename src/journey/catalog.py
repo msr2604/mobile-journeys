@@ -41,6 +41,33 @@ class Platform(StrEnum):
         return Platform.IOS if self is Platform.ANDROID else Platform.ANDROID
 
 
+class Framework(StrEnum):
+    """How an app's screens are built: which toolkit readers count them (journey.source).
+    `native` is the platform's own toolkits together: views and Compose on Android, UIKit
+    and SwiftUI on iOS."""
+
+    NATIVE = "native"
+    NATIVE_VIEWS = "native-views"
+    NATIVE_COMPOSE = "native-compose"
+    UIKIT = "uikit"
+    SWIFTUI = "swiftui"
+    FLUTTER = "flutter"
+    REACT_NATIVE = "react-native"
+    COMPOSE_MULTIPLATFORM = "compose-multiplatform"
+
+    @classmethod
+    def parse(cls, value: object, where: str = "catalog.toml", label: str = "?") -> "Framework":
+        """A framework as written in a catalog. Case, spaces and underscores do not count
+        ("React Native", "react_native"); anything else is an error naming the choices."""
+        written = "-".join(str(value).strip().lower().replace("_", " ").split())
+        try:
+            return cls(written)
+        except ValueError:
+            allowed = ", ".join(f.value for f in cls)
+            raise ConfigError(f"{where}: app {label!r} has framework {value!r}; allowed: "
+                              f"{allowed}") from None
+
+
 @dataclass(frozen=True, slots=True)
 class ScopeRule:
     """A reviewed, app-specific scope rule (see catalog.toml)."""
@@ -55,7 +82,7 @@ class App:
     id: str
     name: str
     kind: str
-    framework: str
+    framework: Framework
     account: str
     android_package: str
     ios_bundle: str
@@ -151,4 +178,6 @@ def _app(row: dict[str, Any], own: bool, where: str = "catalog.toml") -> App:
     if not isinstance(sites, list | tuple) or not all(isinstance(s, str) for s in sites):
         raise ConfigError(f"{where}: app {label!r}: sites is a list, like [\"acme.example\"]")
     sites = tuple(sites)
-    return App(**{**OPTIONAL, **row}, scope_rule=rules, sites=sites, own=own)
+    framework = Framework.parse(row.pop("framework", OPTIONAL["framework"]), where, label)
+    return App(**{**OPTIONAL, **row, "framework": framework}, scope_rule=rules, sites=sites,
+               own=own)

@@ -103,7 +103,11 @@ search cannot be limited by site). How people use a product is a different quest
 how it is built.
 
 **Source** ([README](../src/journey/source/README.md)). Code is read without building it:
-regex-level, no toolchain, seconds on a large repository. The source comes from a folder
+regex-level, no toolchain, seconds on a large repository. Each UI toolkit has its own
+reader in its own package (`source/android/`, `source/ios/`, `source/flutter/`,
+`source/react_native/`), all giving the same four things (`ToolkitReader`: screens, paths,
+the start screen, a screen's own words); the app's framework in the catalog picks which
+run, and the analyzer puts what they found together. The source comes from a folder
 or a shallow clone of any git address, with the person's own git sign-in; git is never left
 at a password prompt, and tokens in URLs are masked. The source never reaches a model.
 What is counted and the blind spots: [Coverage](COVERAGE.md).
@@ -223,7 +227,7 @@ flowchart TB
     views --> book & coverage
     research --> llm & book & stopping
     explore --> llm & device & safety & book & stopping
-    coverage --> source
+    coverage --> source & screen
     lessons --> llm & book
     score --> book
     builder --> contract & scorecard & book
@@ -245,8 +249,8 @@ So any part can be lifted into a repository of its own with exactly the parts it
 | Journey list | `book/`, `workspace.py`, `catalog.py`, `errors.py` | the list, its rules, where it is saved, the known apps | itself | the shared kernel |
 | Safety guard | `safety/` | may this action touch the phone? | `screen` | **yes**, with `screen.py` |
 | Research | `research/` | journeys from public information, quotes checked, "found N of about M" | kernel, `llm`, `stopping` | **yes**, with the kernel and `llm` |
-| Source | `source/` | screens and paths from Android and iOS source code, with scope | `catalog`, `errors` | **yes** |
-| Coverage | `coverage/` | screens reached and paths taken, against the source map | `source` | with `source` |
+| Source | `source/` | screens and paths from source code, with scope: one reader a UI toolkit (Android views, Compose, UIKit, SwiftUI, Flutter; React Native to come), picked by the app's framework | `catalog`, `errors` | **yes** |
+| Coverage | `coverage/` | screens reached and paths taken, against the source map | `source`, `screen` | with `source` and `screen.py` |
 | Explorer | `explore/` | an agent walks each journey; the second look checks "done" | kernel, `device`, `llm`, `safety`, `screen`, `stopping` | the core of journey |
 | Scoring | `score.py` | precision, recall and second-look agreement against an answer key | `book` | **yes**, with the kernel |
 | Module contract | `module.py` | what every module is given and gives back | `screen`, `llm` | shared by the modules |

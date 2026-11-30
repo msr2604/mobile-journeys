@@ -70,8 +70,8 @@ def render(state: dict[str, Any], width: int = 100) -> str:
                      f"{source['paths_in_scope']} paths in scope "
                      f"({source['screens_sign_in']} screens need sign-in, "
                      f"{source.get('screens_safety', 0)} are behind a safety limit"
-                     + (f", {source['screens_unseen']} are Compose screens the referee "
-                        "cannot see" if source.get("screens_unseen") else "") + ")")
+                     + (f", {source['screens_unseen']} are screens the referee cannot "
+                        "tell apart" if source.get("screens_unseen") else "") + ")")
     if coverage:
         walks = coverage.get("walks", 1)
         lines.append(f"  covered{f' across {walks} walks' if walks > 1 else ''}: "

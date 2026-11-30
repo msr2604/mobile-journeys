@@ -14,7 +14,8 @@ adds what it reached and takes nothing away. See [All walks together](#all-walks
 
 ## What a screen and a path are
 
-Read from source, without building the app (`journey/source`):
+Read from source, without building the app, by one reader for each UI toolkit
+(`journey/source`; the app's `framework` in the catalog picks them):
 
 | Platform | Screens | Paths |
 |---|---|---|
@@ -60,18 +61,19 @@ readings go to the step log only. The explorer's model never sees them, and neve
 source map, so the measure cannot leak into the behaviour being measured.
 
 - A screen is **reached** when the referee saw it showing at any step.
-- A Compose destination is **seen by its text**: Android does not name it, so after the
-  walk code compares the step's saved screen (the app's own texts and descriptions) with
-  the words only that destination draws, read from source (the string resources and
-  on-screen literals its code uses, through every function it calls, kept only when no
-  other destination and no code outside the destinations uses them). One of those words on
-  screen means that destination is showing; none means it is not known, and nothing is
-  guessed. The report lists screens seen this way apart (`reached_by_text`).
+- A screen the phone does not name (a Compose destination) is **seen by its own
+  words**: after the walk code compares the step's saved screen (the app's own texts and
+  descriptions) with the words only that screen draws, read from source by its toolkit's
+  reader (for Compose, the string resources and on-screen literals its code uses, through
+  every function it calls, kept only when no other screen and no code outside the screens
+  uses them). One of those words on screen means that screen is showing; none means it is
+  not known, and nothing is guessed. The report lists screens seen this way apart
+  (`reached_by_text`).
 - A path A → B is **covered** when B came on screen right after an action taken while A was
   showing, or B appeared inside A (an activity and the fragment it hosts).
 
 4. **What can be seen on the phone.** Android says which activity and which fragments are
-   showing, not which Compose destination; a destination is seen by its text instead
+   showing, not which Compose destination; such a screen is seen by its own words instead
    (above). One that is otherwise in scope but draws no words of its own is *unseen*: it
    is counted in the source totals and left out of both fractions, because a walk that
    reaches it cannot be told from one that did not.

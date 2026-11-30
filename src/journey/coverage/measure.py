@@ -1,9 +1,10 @@
 """How much of the app the explorer covered, against the source map.
 
 - A screen is *reached* when the referee saw it showing at any step. Android names the
-  activity and fragments in front; a Compose destination is seen by its text instead: the
-  words only it draws are on screen (journey.coverage.text). Screens seen that way are
-  listed apart, so a report can tell the two kinds of evidence apart.
+  activity and fragments in front; a screen it does not name (a Compose destination, a
+  Flutter route) is seen by its own words instead: words only it draws are on screen
+  (journey.coverage.text). Screens seen that way are listed apart, so a report can tell
+  the two kinds of evidence apart.
 - A path A -> B is *covered* when B came on screen right after an action taken while A was
   showing, or when B appeared inside A (A hosts B: an activity and its fragment). Reopening
   the app starts over: the screen it opens on was not reached from the one before.
@@ -32,14 +33,14 @@ class Seen(NamedTuple):
 
     showing: tuple[str, ...]     # code screens in front, outermost first
     fresh_start: bool = False    # the app had just been (re)opened: nothing led here
-    by_text: tuple[str, ...] = ()   # Compose destinations whose own words were on screen
+    by_text: tuple[str, ...] = ()   # screens whose own words were on screen
 
 
 def seen_from_steps(steps: Iterable[Mapping[str, Any]], source: SourceMap | None = None,
                     run_root: Path | None = None) -> list[Seen]:
     """What the referee saw at each step. Given the source map and the run's folder, a step
-    whose saved screen (`tree`) shows a Compose destination's own words sees it too; only
-    while one of the app's screens is in front."""
+    whose saved screen (`tree`) shows a screen's own words sees that screen too; only while
+    one of the app's screens is in front."""
     worded = source is not None and any(s.texts for s in source.screens)
     seen = []
     for s in steps:
