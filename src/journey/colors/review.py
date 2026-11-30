@@ -28,6 +28,7 @@ from journey.colors.contrast import TextContrast, can_measure, measure
 from journey.colors.parts import PartContrast, measure_parts
 from journey.colors.vision import KINDS, WHO, simulate
 from journey.llm import LLM, Request, ask_with_retry
+from journey.module import parse_seen
 from journey.platform import ANDROID, PlatformProfile
 from journey.screen import Element
 
@@ -202,12 +203,9 @@ def _verdict(measured: list[TextContrast], seen: list[Seen],
 
 
 def _seen(raw: Any) -> Seen | None:
-    if not isinstance(raw, dict) or raw.get("kind") not in KIND:
-        return None
-    what = " ".join(str(raw.get("what", "")).split())[:300]
-    where = " ".join(str(raw.get("where", "")).split())[:160]
-    if not what:
+    found = parse_seen(raw, KIND, {"where": 160, "what": 300}, needs="what")
+    if found is None:
         return None
     who = tuple(str(w) for w in raw.get("who", []) if isinstance(w, str))[:6]
-    severity = "serious" if raw.get("severity") == "serious" else "minor"
-    return Seen(kind=str(raw["kind"]), where=where, what=what, who=who, severity=severity)
+    return Seen(kind=found["kind"], where=found["where"], what=found["what"], who=who,
+                severity=found["severity"])

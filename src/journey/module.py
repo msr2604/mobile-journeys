@@ -23,7 +23,7 @@ interface, so a module lifted out of journey takes this file, `screen.py`, `plat
 and (if it uses a model) the model interface.
 """
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
@@ -73,6 +73,23 @@ def verdict_of(findings: tuple[Finding, ...] | list[Finding]) -> str:
 
 def not_checked(why: str) -> Result:
     return Result(UNKNOWN, why)
+
+
+def parse_seen(raw: Any, kinds: Collection[str], limits: Mapping[str, int],
+               needs: str) -> dict[str, str] | None:
+    """One thing a model says it saw, made safe to keep: its `kind` (one of `kinds`),
+    each text field named in `limits` with its spaces tidied and cut to its limit, and its
+    `severity` ("serious", else "minor"). None when it is not an object, its kind is not
+    known, or the field `needs` is empty: a model's malformed answer is dropped, never
+    guessed at."""
+    if not isinstance(raw, dict) or raw.get("kind") not in kinds:
+        return None
+    fields = {key: " ".join(str(raw.get(key, "")).split())[:limit]
+              for key, limit in limits.items()}
+    if not fields.get(needs):
+        return None
+    return {"kind": str(raw["kind"]), **fields,
+            "severity": "serious" if raw.get("severity") == "serious" else "minor"}
 
 
 # ---- input ---------------------------------------------------------------------------------

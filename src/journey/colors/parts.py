@@ -34,20 +34,8 @@ import io
 from dataclasses import asdict, dataclass
 from typing import Any
 
-from journey.colors.contrast import (
-    BUSY_COLOURS,
-    RGB,
-    _colours,
-    _hex,
-    _ink,
-    _letters,
-    beneath,
-    can_measure,
-    covered,
-    field_line,
-    ratio,
-    shown,
-)
+from journey.colors.contrast import BUSY_COLOURS, beneath, can_measure, covered, shown
+from journey.colors.pixels import RGB, colours_of, field_line, hex_of, ink_of, letters_of, ratio
 from journey.platform import ANDROID, PlatformProfile
 from journey.screen import Element
 
@@ -103,7 +91,7 @@ def measure_parts(png: bytes, elements: tuple[Element, ...] | list[Element],
                 continue                         # beneath an open layer: maybe shaded
                 #                                  (see contrast.measure); never failed
             found.append(PartContrast(e.index, kind, _name(e), shown(value), NEEDED,
-                                      value >= NEEDED, _hex(colour), _hex(background)))
+                                      value >= NEEDED, hex_of(colour), hex_of(background)))
     return sorted(found, key=lambda p: p.ratio)
 
 
@@ -143,11 +131,11 @@ def _icon(image: Any, e: Element) -> tuple[float, RGB, RGB] | None:
     box = _box(image, e)
     if box is None:
         return None
-    colours = _colours(box)
+    colours = colours_of(box)
     if len(colours) < 2 or len(colours) > BUSY_COLOURS:
         return None                          # nothing drawn, or a photo: not measurable
     background = colours[0][1]
-    ink = _ink(_colours(_letters(box, background)), background)
+    ink = ink_of(colours_of(letters_of(box, background)), background)
     value = ratio(ink, background)
     return None if value < NOTHING_DRAWN else (value, ink, background)
 
@@ -168,7 +156,7 @@ def _field(image: Any, e: Element, underlined: bool = True) -> tuple[float, RGB,
     around = outside[0][1]
     inset = max(EDGE, min(inside.size) // 6)
     middle = inside.crop((inset, inset, inside.width - inset, inside.height - inset))
-    fill = _colours(middle)[0][1] if middle.width > 0 and middle.height > 0 else around
+    fill = colours_of(middle)[0][1] if middle.width > 0 and middle.height > 0 else around
     edge = _merge([image.crop(r) for r in _ring(x1, y1, x2, y2, width, height)])
     total = sum(n for n, _ in edge) or 1
     border = max((c for n, c in edge if n >= BORDER_SHARE * total),
@@ -193,6 +181,6 @@ def _merge(boxes: list[Any]) -> list[tuple[int, RGB]]:
     """The colours of several boxes together, most common first."""
     counts: dict[RGB, int] = {}
     for box in boxes:
-        for n, colour in _colours(box):
+        for n, colour in colours_of(box):
             counts[colour] = counts.get(colour, 0) + n
     return sorted(((n, c) for c, n in counts.items()), key=lambda item: -item[0])

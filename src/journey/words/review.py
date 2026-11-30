@@ -22,11 +22,14 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from journey.llm import LLM, Request, ask_with_retry
+from journey.module import parse_seen
 
 VERSION = "words-1"
 PASSES, CHECK, FAILS = "passes", "check", "fails"
 KIND = ("jargon", "unclear_action", "unclear_error", "two_names", "abbreviation",
         "long_sentence", "other")
+# each text field a model gives, and its limit
+FIELDS = {"screen": 100, "words": 200, "why": 240, "plainer": 200}
 
 SYSTEM = """\
 You review the words of a mobile app for plain language. You get the texts that appear on \
@@ -115,22 +118,9 @@ def review(llm: LLM, screens: list[tuple[str, list[str]]]) -> WordsReview:
         system=SYSTEM, schema=SCHEMA,
         prompt="The texts on the app's screens:\n\n" + "\n\n".join(blocks)
                + "\n\nWhich of the app's own words would trip someone up?"))
-    seen = [s for s in (_seen(raw) for raw in reply.data.get("findings", [])) if s]
+    seen = [Seen(**said) for raw in reply.data.get("findings", [])
+            if (said := parse_seen(raw, KIND, FIELDS, needs="words"))]
     summary = " ".join(str(reply.data.get("summary", "")).split())[:300]
     verdict = FAILS if any(s.severity == "serious" for s in seen) else CHECK if seen else PASSES
     return WordsReview(verdict=verdict, summary=summary, seen=seen,
                        cost_usd=reply.cost_usd)
-
-
-def _seen(raw: Any) -> Seen | None:
-    if not isinstance(raw, dict) or raw.get("kind") not in KIND:
-        return None
-
-    def text(key: str, limit: int) -> str:
-        return " ".join(str(raw.get(key, "")).split())[:limit]
-
-    if not text("words", 200):
-        return None
-    return Seen(kind=str(raw["kind"]), screen=text("screen", 100), words=text("words", 200),
-                why=text("why", 240), plainer=text("plainer", 200),
-                severity="serious" if raw.get("severity") == "serious" else "minor")

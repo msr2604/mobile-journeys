@@ -70,5 +70,6 @@ Path("red-weak.png").write_bytes(simulate(png, "protan") or b"")
 
 ## Inside
 
-`contrast.py` measuring text · `parts.py` measuring icons and fields · `vision.py` the colour-vision views · `review.py` one
+`contrast.py` measuring text · `parts.py` measuring icons and fields · `pixels.py` the
+arithmetic on pixels both share · `vision.py` the colour-vision views · `review.py` one
 screenshot reviewed · `module.py` the module

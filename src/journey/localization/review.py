@@ -25,12 +25,15 @@ from typing import Any
 
 from journey.llm import LLM, Request, ask_with_retry
 from journey.localization.texts import leftovers, maybe_keys, right_to_left, same_as
+from journey.module import parse_seen
 from journey.screen import Observation, texts_of
 
 VERSION = "localization-1"
 PASSES, CHECK, FAILS = "passes", "check", "fails"
 KIND = ("untranslated", "mixed", "cut_off", "format", "not_mirrored", "garbled", "raw_key",
         "other")
+# each text field a model gives, and its limit
+FIELDS = {"words": 200, "where": 160, "what": 300}
 MAX_LISTED = 60
 
 SYSTEM = """\
@@ -143,23 +146,10 @@ def review(llm: LLM, png: bytes, language: str, screen: Observation | None = Non
               + "\n\nWhat on this screen is not properly in that language?")
     reply = ask_with_retry(llm, Request(system=SYSTEM, prompt=prompt, schema=SCHEMA,
                                         images=(png,)))
-    seen = [s for s in (_seen(item) for item in reply.data.get("findings", [])) if s]
+    seen = [Seen(**said) for raw in reply.data.get("findings", [])
+            if (said := parse_seen(raw, KIND, FIELDS, needs="what"))]
     summary = " ".join(str(reply.data.get("summary", "")).split())[:300]
     serious = bool(raw) or any(s.severity == "serious" for s in seen)
     return LocalizationReview(verdict=FAILS if serious else CHECK if seen else PASSES,
                               summary=summary, language=language, raw=raw, seen=seen,
                               cost_usd=reply.cost_usd)
-
-
-def _seen(raw: Any) -> Seen | None:
-    if not isinstance(raw, dict) or raw.get("kind") not in KIND:
-        return None
-
-    def text(key: str, limit: int) -> str:
-        return " ".join(str(raw.get(key, "")).split())[:limit]
-
-    if not text("what", 300):
-        return None
-    return Seen(kind=str(raw["kind"]), words=text("words", 200), where=text("where", 160),
-                what=text("what", 300),
-                severity="serious" if raw.get("severity") == "serious" else "minor")

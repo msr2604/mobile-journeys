@@ -22,9 +22,10 @@ Pillow is needed for the measuring and the views; without it the model reviews t
 original alone.
 """
 
-from journey.colors.contrast import TextContrast, luminance, measure, ratio
+from journey.colors.contrast import TextContrast, measure
 from journey.colors.module import COLOURS
 from journey.colors.parts import PartContrast, measure_parts
+from journey.colors.pixels import luminance, ratio
 from journey.colors.review import ColourReview, Seen, review
 from journey.colors.vision import KINDS, simulate
 

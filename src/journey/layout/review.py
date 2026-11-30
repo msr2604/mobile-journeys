@@ -21,11 +21,14 @@ from typing import Any
 
 from journey.layout.fit import Problem, fit
 from journey.llm import LLM, Request, ask_with_retry
+from journey.module import parse_seen
 from journey.screen import Observation
 
 VERSION = "layout-1"
 PASSES, CHECK, FAILS = "passes", "check", "fails"
 KIND = ("cut_off", "clipped", "overlap", "out_of_reach", "did_not_grow", "other")
+# each text field a model gives, and its limit
+FIELDS = {"where": 160, "what": 300}
 
 SYSTEM = """\
 You review one screen of a mobile app that was opened with the phone's text set to its \
@@ -112,19 +115,10 @@ def review(llm: LLM, png: bytes, screen: Observation | None = None) -> LayoutRev
     reply = ask_with_retry(llm, Request(
         system=SYSTEM, prompt=prompt, schema=SCHEMA,
         images=(png,)))
-    seen = [s for s in (_seen(raw) for raw in reply.data.get("findings", [])) if s]
+    seen = [Seen(**said) for raw in reply.data.get("findings", [])
+            if (said := parse_seen(raw, KIND, FIELDS, needs="what"))]
     summary = " ".join(str(reply.data.get("summary", "")).split())[:300]
     serious = bool(problems) or any(s.severity == "serious" for s in seen)
     verdict = FAILS if serious else CHECK if seen else PASSES
     return LayoutReview(verdict=verdict, summary=summary, problems=problems, seen=seen,
                         cost_usd=reply.cost_usd)
-
-
-def _seen(raw: Any) -> Seen | None:
-    if not isinstance(raw, dict) or raw.get("kind") not in KIND:
-        return None
-    what = " ".join(str(raw.get("what", "")).split())[:300]
-    if not what:
-        return None
-    return Seen(kind=str(raw["kind"]), where=" ".join(str(raw.get("where", "")).split())[:160],
-                what=what, severity="serious" if raw.get("severity") == "serious" else "minor")

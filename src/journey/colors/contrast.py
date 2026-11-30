@@ -54,6 +54,15 @@ import io
 from dataclasses import asdict, dataclass
 from typing import Any
 
+from journey.colors.pixels import (
+    colours_of,
+    field_line,
+    hex_of,
+    ink_height,
+    ink_of,
+    letters_of,
+    ratio,
+)
 from journey.platform import ANDROID, PlatformProfile
 from journey.screen import Element
 
@@ -66,16 +75,13 @@ CAP_SHARE, SMALL_SHARE, BELOW_SHARE = 0.72, 0.53, 0.21
 RISES, HANGS = set("bdfhijklt"), set("gjpqy")
 LARGE_TEXT_CHARS = 40        # ...in a box of one line: longer text wraps and cannot be sized
 PHONE_WIDTH = 400            # points: a typical phone, used when the density is unknown
-MIN_SHARE = 0.004            # the strongest pixels making up this share of the box are the text
 HIDDEN = 1.5                 # below this ratio nothing readable is drawn in the box
 BUSY_COLOURS = 60            # more distinct colours than this: a picture, not a flat ground
 MAX_BOXES = 150
-LINE_SHARE = 0.8             # a line under a field's text crosses at least this share of it
 # An open layer (a bottom sheet, a dialog, a drawer) the page beneath is shaded under is
 # known by the platform's ids and classes (PlatformProfile: layer_ids, drawer_kinds...).
 DRAWER_SHARE = 0.4           # an open drawer is at least this share of its layout's width
 COVER_SHARE = 0.9            # a wordless clickable element over this share of the screen
-RGB = tuple[int, int, int]
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,22 +98,6 @@ class TextContrast:
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
-
-
-def luminance(colour: RGB) -> float:
-    """Relative luminance, as WCAG defines it."""
-    def channel(v: int) -> float:
-        c = v / 255
-        return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
-
-    r, g, b = (channel(v) for v in colour)
-    return 0.2126 * r + 0.7152 * g + 0.0722 * b
-
-
-def ratio(a: RGB, b: RGB) -> float:
-    """The WCAG contrast ratio of two colours, from 1 (the same) to 21 (black on white)."""
-    high, low = sorted((luminance(a), luminance(b)), reverse=True)
-    return (high + 0.05) / (low + 0.05)
 
 
 def can_measure() -> bool:
@@ -144,31 +134,31 @@ def measure(png: bytes, elements: tuple[Element, ...] | list[Element],
             if line[0] < 8:
                 continue                         # nothing but the line: no text to see
             box = box.crop((0, 0, box.width, line[0]))   # the letters, not the line
-        colours = _colours(box)
+        colours = colours_of(box)
         if len(colours) < 2:
             continue                             # nothing drawn in this box
         background = colours[0][1]
         text = " ".join(e.text.split())[:60]
         if len(colours) > BUSY_COLOURS:
-            found.append(TextContrast(e.index, text, 0.0, NORMAL, True, "", _hex(background),
+            found.append(TextContrast(e.index, text, 0.0, NORMAL, True, "", hex_of(background),
                                       over_picture=True))
             continue
-        ink = _ink(_colours(_letters(box, background)), background)
+        ink = ink_of(colours_of(letters_of(box, background)), background)
         measured = ratio(ink, background)
         at = place[id(e)]
         one_line = "\n" not in e.text and len(e.text) <= LARGE_TEXT_CHARS
-        font = _ink_height(box, background) * scale / ink_share(e.text)
+        font = ink_height(box, background) * scale / ink_share(e.text)
         needed = LARGE if one_line and font >= LARGE_TEXT_POINTS else NORMAL
         # Beneath an open drawer, sheet or dialog the page may be under a shade, or may not
         # (a panel that draws none): code cannot tell. Text that is clear enough even so is
         # measured as ever; text that is not is handed on, never failed for a shade.
         shaded = at in under and measured < needed
         if measured < HIDDEN or shaded or covered(e, listed[at + 1:]):
-            found.append(TextContrast(e.index, text, shown(measured), NORMAL, True, _hex(ink),
-                                      _hex(background), hidden=True))
+            found.append(TextContrast(e.index, text, shown(measured), NORMAL, True, hex_of(ink),
+                                      hex_of(background), hidden=True))
             continue
         found.append(TextContrast(e.index, text, shown(measured), needed, measured >= needed,
-                                  _hex(ink), _hex(background)))
+                                  hex_of(ink), hex_of(background)))
     return sorted(found, key=lambda c: (c.over_picture or c.hidden, c.ratio))
 
 
@@ -298,88 +288,3 @@ def _reaches_under(o: Element, box: tuple[int, int, int, int]) -> bool:
     contains = ox1 <= box[0] and oy1 <= box[1] and ox2 >= box[2] and oy2 >= box[3]
     overlaps = min(ox2, box[2]) > max(ox1, box[0]) and min(oy2, box[3]) > max(oy1, box[1])
     return overlaps and not contains
-
-
-def field_line(box: Any) -> tuple[int, RGB] | None:
-    """The line a text field draws under its text, wherever it is: on the field's edge or
-    a few pixels above it (a classic Android field draws its underline inset). The lowest
-    band of rows, in the bottom third of the box, that one colour other than the field's
-    own crosses almost from side to side. Its first row, and its colour that stands out
-    most from the field's; None when there is no such line."""
-    width, height = box.size
-    if width < 8 or height < 8:
-        return None
-    fill = _colours(box)[0][1]
-    top, colour = -1, fill
-    for y in range(height - 1, height - 1 - height // 3, -1):
-        n, main = _colours(box.crop((0, y, width, y + 1)))[0]
-        if n >= LINE_SHARE * width and _group(main) != _group(fill):
-            top = y
-            colour = max((colour, main), key=lambda c: ratio(c, fill))
-        elif top >= 0:
-            break                                # the line has ended
-    return (top, colour) if top >= 0 else None
-
-
-def _group(colour: RGB) -> RGB:
-    return colour[0] >> 3, colour[1] >> 3, colour[2] >> 3
-
-
-def _letters(box: Any, background: RGB) -> Any:
-    """The part of the box the letters are in. A short word in a row as wide as the screen
-    covers so little of it that "the strongest share of the pixels" would be the letters'
-    soft edges, not their strokes; within the letters' own box it is the strokes."""
-    chops = importlib.import_module("PIL.ImageChops")
-    plain = importlib.import_module("PIL.Image").new("RGB", box.size, background)
-    differs = chops.difference(box, plain).convert("L").point(lambda v: 255 if v > 24 else 0)
-    bounds = differs.getbbox()
-    return box.crop(bounds) if bounds else box
-
-
-def _ink(colours: list[tuple[int, RGB]], background: RGB) -> RGB:
-    """The colour of the letters: the contrast that the strongest `MIN_SHARE` of the
-    pixels reach, in the letters' own box. Letters are drawn with soft edges in many
-    shades, so no single shade covers much; taken together, the strongest of them are the
-    middle of the strokes.
-
-    Known limit: a text that shares its box with something darker (an icon beside a
-    label) is measured by that. The review hands such boxes to the model as well."""
-    total = sum(n for n, _ in colours)
-    need = max(3, MIN_SHARE * total)
-    seen = 0
-    ranked = sorted((item for item in colours if item[1] != background),
-                    key=lambda item: -ratio(item[1], background))
-    for count, colour in ranked:
-        seen += count
-        if seen >= need:
-            return colour
-    return ranked[-1][1] if ranked else background
-
-
-def _ink_height(box: Any, background: RGB) -> int:
-    """How tall the letters are, in pixels: the rows of the box that hold anything clearly
-    different from the background. For one line of text that is close to its size."""
-    chops = importlib.import_module("PIL.ImageChops")
-    plain = importlib.import_module("PIL.Image").new("RGB", box.size, background)
-    differs = chops.difference(box, plain).convert("L").point(lambda v: 255 if v > 48 else 0)
-    bounds = differs.getbbox()
-    return bounds[3] - bounds[1] if bounds else 0
-
-
-def _colours(box: Any) -> list[tuple[int, RGB]]:
-    """The box's colours, most common first. Near-identical shades are counted together
-    (32 levels a channel), and each group is given its true average colour, so a ratio
-    worked out from it is not shifted by the grouping."""
-    groups: dict[RGB, list[int]] = {}
-    for count, (r, g, b) in box.getcolors(maxcolors=box.width * box.height) or []:
-        group = groups.setdefault(_group((r, g, b)), [0, 0, 0, 0])
-        group[0] += count
-        group[1] += r * count
-        group[2] += g * count
-        group[3] += b * count
-    merged = [(n, (round(r / n), round(g / n), round(b / n))) for n, r, g, b in groups.values()]
-    return sorted(merged, key=lambda item: -item[0])
-
-
-def _hex(colour: RGB) -> str:
-    return "#{:02x}{:02x}{:02x}".format(*colour)
