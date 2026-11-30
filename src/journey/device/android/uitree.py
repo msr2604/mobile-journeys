@@ -12,6 +12,7 @@ Four things real apps do that a naive reader gets wrong are handled here:
 import re
 import xml.etree.ElementTree as ET
 
+from journey.platform import ANDROID
 from journey.screen import Element
 
 _EDITABLE = re.compile(r"EditText|TextField|SearchView|AutoComplete", re.I)
@@ -75,7 +76,7 @@ def parse(xml: str) -> list[Element]:
 def _reads_itself(el: Element) -> bool:
     """A screen reader stops on this node as one item and reads its children's text with
     it: it can be pressed, or it takes focus and is not a scrolling list."""
-    return el.clickable or (el.focusable and not el.scroller)
+    return el.clickable or (el.focusable and not ANDROID.is_scroller(el))
 
 
 def _name_by_area(elements: list[Element], owned: set[int]) -> None:

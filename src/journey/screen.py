@@ -15,11 +15,6 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass, field, fields
 from typing import Any
 
-# Kept only for `Element.scroller`, which the Android adapter (journey.device) still asks.
-# Everything else asks its platform profile (journey.platform: `is_scroller`), which is
-# where these names belong; a test keeps the two the same.
-_ANDROID_SCROLLERS = ("ScrollView", "RecyclerView", "ListView", "GridView", "ViewPager")
-
 
 @dataclass(slots=True)
 class Element:
@@ -62,12 +57,6 @@ class Element:
         """Its id without what comes before the last "/": "org.wikipedia:id/search" ->
         "search". An id with no "/" is returned whole."""
         return self.resource_id.rsplit("/", 1)[-1]
-
-    @property
-    def scroller(self) -> bool:
-        """An Android scrolling container, even one that cannot scroll right now. Kept for
-        the Android adapter; other code asks `PlatformProfile.is_scroller`."""
-        return self.scrollable or self.kind.endswith(_ANDROID_SCROLLERS)
 
     @property
     def center(self) -> tuple[int, int]:
@@ -237,6 +226,6 @@ def structure(elements: list[Element] | tuple[Element, ...]) -> str:
 
 def signature(elements: list[Element] | tuple[Element, ...]) -> str:
     """A short fingerprint of what is on screen, to notice "that changed nothing"."""
-    parts = sorted(f"{e.cls.rsplit('.', 1)[-1]}|{e.resource_id}|{e.label[:24]}|{e.checked}"
+    parts = sorted(f"{e.kind}|{e.resource_id}|{e.label[:24]}|{e.checked}"
                    for e in elements if e.area > 0)
     return hashlib.sha1("\n".join(parts).encode(), usedforsecurity=False).hexdigest()[:12]

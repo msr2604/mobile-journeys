@@ -8,7 +8,7 @@ a platform beside it.
 | **Takes in** | an emulator (today: Android, through `adb`) |
 | **Gives back** | plain data: the screen (a screenshot and its elements), the names of the app's code screens in front, and the few inputs a walk needs |
 | **Uses a model** | no |
-| **Depends on** | `screen.py`, `errors.py` |
+| **Depends on** | `screen.py`, `errors.py`; the Android adapter also `platform/` (its profile: which classes scroll) |
 
 ## Use it alone
 

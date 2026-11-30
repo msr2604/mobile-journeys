@@ -8,7 +8,7 @@ folder and removes it again.
 |---|---|
 | **Takes in** | one running emulator (a physical phone only with `allow_physical=True`) |
 | **Gives back** | the screen as `journey.screen` elements, the app's code screens in front as names, raw input, the walk's settings set and put back |
-| **Depends on** | `journey.device` (the port and the conditions), `journey.screen`, `journey.errors` |
+| **Depends on** | `journey.device` (the port and the conditions), `journey.screen`, `journey.errors`, `journey.platform` (the Android profile: which classes scroll) |
 
 ## Use it alone
 

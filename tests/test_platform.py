@@ -6,7 +6,7 @@ from fakes import el
 from journey.explore.prompts import system
 from journey.platform import ANDROID, COMPOSE, IOS, profile_for
 from journey.safety import Guard
-from journey.screen import _ANDROID_SCROLLERS, Element
+from journey.screen import Element
 from journey.screenreader import announce
 
 APP = "com.example"
@@ -41,14 +41,6 @@ def test_ios_identifiers_are_the_apps_own_and_written_whole() -> None:
     assert IOS.short_id("search/field") == "search/field"
     assert IOS.id_words("saveButton") == "save Button"
     assert not IOS.is_shared_id("android:id/button1")      # no id is shared by every app
-
-
-def test_the_android_scrollers_the_adapter_still_asks_are_the_profiles() -> None:
-    """`Element.scroller` stays for the Android adapter; it must say what the profile says."""
-    assert ANDROID.scrollers == _ANDROID_SCROLLERS
-    for cls in ("androidx.recyclerview.widget.RecyclerView", "android.widget.TextView"):
-        e = Element(0, cls)
-        assert e.scroller == ANDROID.is_scroller(e), cls
 
 
 def test_each_platform_names_its_own_scrolling_lists() -> None:

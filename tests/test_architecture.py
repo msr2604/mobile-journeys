@@ -220,7 +220,8 @@ ALLOWED: dict[str, set[str]] = {
     "activity": {"book", "errors", "workspace"},
     # ports and their adapters
     "llm": {"errors", "imaging"},
-    "device": {"errors", "screen"},
+    "device": {"errors", "screen", "platform"},    # the Android adapter reads its
+    #                                                  profile (which classes scroll)
     # the stages and checks, each standing on the shared parts only
     "safety": {"screen", "platform"},
     "source": {"catalog", "errors"},
