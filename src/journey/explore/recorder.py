@@ -33,7 +33,8 @@ class Step:
     thumb: str = ""                  # the screenshot's small copy, when one was made
     prev_worked: str = ""            # the agent's verdict on its previous action
     prev_note: str = ""              # ...and what it saw
-    fresh_start: bool = False        # the app had just been reopened before this step
+    fresh_start: bool = False        # the app had just been opened from the walk's snapshot:
+                                     # nothing an earlier journey changed is left
     seconds: float = 0.0             # the model call
     look_s: float = 0.0              # reading the screen (elements + screenshot + referee)
     act_s: float = 0.0               # re-checking the screen and performing the action
@@ -58,6 +59,8 @@ class Step:
     # the same screen under each variant the walk captures (dark, large-text...): for each
     # its screenshot and its elements, as files
     variants: dict[str, dict[str, Any]] = field(default_factory=dict)
+    reopened: bool = False           # the app had just been (re)opened before this step, from
+                                     # the snapshot or not: nothing on screen led here
     screen_kind: str = ""            # the screen's frame (journey.screen.frame_of): steps
                                      # on the same screen share it, and its variants
 

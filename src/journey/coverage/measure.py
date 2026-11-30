@@ -49,7 +49,9 @@ def seen_from_steps(steps: Iterable[Mapping[str, Any]], source: SourceMap | None
         if words is not None and words.own and run_root is not None and showing \
                 and s.get("tree"):
             by_text = words.seen(saved_words(run_root / s["tree"]))
-        seen.append(Seen(showing, bool(s.get("fresh_start")), by_text))
+        # `reopened` since steps tell it apart from a start from the snapshot; before, every
+        # reopening was written as `fresh_start`
+        seen.append(Seen(showing, bool(s.get("reopened", s.get("fresh_start"))), by_text))
     return seen
 
 

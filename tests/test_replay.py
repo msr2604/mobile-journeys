@@ -491,7 +491,8 @@ def test_a_pass_that_follows_the_light_walk_does_not_find_out_its_theme_again(
 def test_a_walk_of_the_list_loads_its_snapshot_again_after_the_look_in_settings(
         tmp_path: Path) -> None:
     """The look in Settings and menus may flick a switch; the snapshot is loaded once more
-    before the first journey is walked, and the phone is set to light mode again."""
+    before the first journey is walked, and the phone is set to light mode again. Each
+    journey after it, and the look around at the end, start from the snapshot too."""
     ctx = workspace_with_a_walked_journey(tmp_path)
     device = phone()
     nights: list[str] = []
@@ -505,7 +506,8 @@ def test_a_walk_of_the_list_loads_its_snapshot_again_after_the_look_in_settings(
     device.reader = SimpleNamespace(name="fake reader")      # type: ignore[attr-defined]
     pipeline.explore(ctx, rewalk=True, llm=walker([]), device=device, snapshot="clean")
     loads = [i for i, what in enumerate(device.inputs) if what == "load clean"]
-    assert len(loads) == 2                                   # at the start, after the look
+    # at the start, after the look, before the second journey, before the look around
+    assert len(loads) == 4
     assert nights.count("no") >= 2                           # light mode set again after it
     run = ctx.space.latest_run()
     assert run is not None

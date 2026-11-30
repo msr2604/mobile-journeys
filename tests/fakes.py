@@ -73,6 +73,8 @@ class FakeScreen:
     # label tapped -> name of the next screen
     taps: dict[str, str] = field(default_factory=dict)
     foreground: str = "com.example"
+    # label tapped -> (the app's own setting, its new value): a language, a region, a sort
+    sets: dict[str, tuple[str, str]] = field(default_factory=dict)
 
 
 class FakePhone:
@@ -98,6 +100,8 @@ class FakePhone:
         self.language: str | None = ""       # the app's language; None: the phone cannot say
         self.locale = "en-US"                # the phone's own language; "": cannot be read
         self.saved: list[str] = []           # the emulator's snapshots
+        self.prefs: dict[str, str] = {}      # the app's own settings; survive a restart
+        self._states: dict[str, dict[str, Any]] = {}     # what each saved snapshot holds
 
     # ---- Device -------------------------------------------------------------------
     def observe(self, screenshot: bool = True) -> Observation:
@@ -117,6 +121,9 @@ class FakePhone:
         hits = [e for e in screen.elements if e.contains(x, y)]
         if hits:
             target = min(hits, key=lambda e: e.area)
+            if target.label in screen.sets:
+                key, value = screen.sets[target.label]
+                self.prefs[key] = value
             self._go(screen.taps.get(target.label, self.current))
 
     def long_press(self, x: int, y: int) -> None:
@@ -179,6 +186,7 @@ class FakePhone:
     def save_snapshot(self, name: str) -> None:
         self.inputs.append(f"save {name}")
         self.saved.append(name)
+        self._states[name] = self._state()
 
     def snapshots(self) -> list[str]:
         return list(self.saved)
@@ -186,6 +194,10 @@ class FakePhone:
     def load_snapshot(self, name: str) -> None:
         self.inputs.append(f"load {name}")
         self.current, self.history = self.start, [self.start]
+        state = self._states.get(name)
+        if state is not None:                # one saved here: the phone as it was then
+            self.settings, self.prefs = dict(state["settings"]), dict(state["prefs"])
+            self.night, self.language = state["night"], state["language"]
 
     def phone_language(self) -> str:
         return self.locale
@@ -207,6 +219,10 @@ class FakePhone:
         self.inputs.append("close")
 
     # ---- helpers ------------------------------------------------------------------
+    def _state(self) -> dict[str, Any]:
+        return {"settings": dict(self.settings), "prefs": dict(self.prefs),
+                "night": self.night, "language": self.language}
+
     def _go(self, name: str) -> None:
         if name != self.current:
             self.current = name

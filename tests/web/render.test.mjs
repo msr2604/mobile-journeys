@@ -402,3 +402,14 @@ test("how long a read of the phone's screen takes is one line, with a word when 
   assert.match(line({screen_reads: {median_s: 5.6, p90_s: 7.1, reads: 300}}), /5\.6 s a read .* · slow: something else may be keeping this computer busy/);
   assert.equal(line({screen_reads: null}), "");                 // a run from before reads were timed
 });
+
+test("loading the snapshot before each journey is one line, and so is having none", () => {
+  const base = state([]);
+  const lines = run => moreNumbers({...base, run: {...base.run, moves: 3, refused: 0, missed: 0, ...run}}, 0);
+  assert.ok(lines({extra: {restores: {count: 4, seconds: 50}}})
+    .includes("Each journey starts from the snapshot: loaded 4 times again, 12.5 s each"));
+  assert.ok(lines({extra: {not_fresh: "no snapshot: settings may carry between journeys"}})
+    .includes("No snapshot: settings may carry between journeys"));
+  assert.ok(!lines({extra: {restores: {count: 0, seconds: 0}}}).some(l => l.includes("snapshot")));
+  assert.ok(!lines({}).some(l => l.includes("snapshot")));        // a run from before
+});

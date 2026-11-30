@@ -61,6 +61,10 @@ sequenceDiagram
   overflow menus, changing nothing, and adds the journeys it finds there that the list
   lacks. A run that started from a snapshot loads it again right after, so nothing that
   look switched carries into the walks.
+- **Each journey from the snapshot** (`fresh_phone`): loaded again, light mode set, the
+  app opened (and past first-launch screens and to the walk's theme where the start had
+  to). Only then is a step's `fresh_start` true; `run.json` counts the loads
+  (`restores`). Without a snapshot the app is only reopened (`not_fresh`).
 - **Capture.** A walk can be asked to keep each new screen other ways too (dark mode,
   largest text, another language): the phone is switched for a moment, nothing is
   pressed, and it is put back. The builder asks this of a second pass, never of the
