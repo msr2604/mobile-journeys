@@ -1,6 +1,7 @@
 """The documents stay true: links lead somewhere, the commands and files they name exist,
 every part has its own README, and the top-level README stays short."""
 
+import ast
 import re
 from pathlib import Path
 
@@ -159,6 +160,22 @@ def test_every_part_has_its_own_short_readme() -> None:
         for file in re.findall(r"`([\w/]+\.(?:py|js)|\w+/)`", inside):
             assert (part / file).exists() or (part / "web" / file).exists(), \
                 f"{part.name}/README.md names {file}, which is not there"
+
+
+# parts that are one file, with no folder for a README: their docstring says it instead
+SINGLE_FILE_PARTS = ("screen.py", "module.py", "score.py", "activity.py")
+PART_ROWS = ("Takes in", "Gives back", "Depends on")
+
+
+def test_every_part_says_what_it_takes_gives_and_depends_on() -> None:
+    parts = [p / "README.md" for p in SOURCE.iterdir() if (p / "__init__.py").exists()]
+    for readme in parts:
+        for row in PART_ROWS:
+            assert f"| **{row}** |" in text_of(readme), f"{readme.parent.name}: no '{row}' row"
+    for name in SINGLE_FILE_PARTS:
+        said = ast.get_docstring(ast.parse(text_of(SOURCE / name))) or ""
+        for row in PART_ROWS:
+            assert re.search(rf"^{row}: ", said, re.M), f"{name}: no '{row}:' in its docstring"
 
 
 def test_the_readme_links_every_part_and_stays_short() -> None:

@@ -8,6 +8,11 @@ out of journey with this one file and nothing more.
 It says nothing of one platform: how an id the app gave its own control is written, which
 classes scroll, which packages are the system's are in the platform profiles
 (journey.platform), and the functions here that need one are handed it.
+
+Takes in:   a screen as a device adapter reads it, or as a walk saved it (a dict)
+Gives back: `Element`s and an `Observation`; what kind of screen it is, its fingerprint,
+            its texts
+Depends on: nothing else in journey
 """
 
 import hashlib

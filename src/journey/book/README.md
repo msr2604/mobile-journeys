@@ -5,8 +5,8 @@ The journey list ("book"): the one piece of state every stage shares.
 | | |
 |---|---|
 | **Holds** | every journey of one app: its goal, where it starts, steps, the conditions it depends on, sources, status, screenshots |
-| **Changes through** | small operations (add, update, remove) and status changes, each logged as an event |
-| **Saved as** | `book.json` (the list now) and `events.jsonl` (every change, in order) |
+| **Takes in** | small operations (add, update, remove) and status changes, from research and the walk |
+| **Gives back** | the list now (`book.json`) and every change as an event, in order (`events.jsonl`) |
 | **Depends on** | `workspace.py`, `errors.py` |
 
 ## Use it alone

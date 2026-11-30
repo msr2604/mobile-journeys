@@ -22,6 +22,11 @@ without editing the file (`questions`, `answer`). Then `journey score APP` count
 Only what the person decided is counted. Anything still `null` is reported as left to
 judge, never guessed. Journeys that need sign-in or were removed are listed for the
 record but left out of the counts, as they are out of scope for a signed-out walk.
+
+Takes in:   one app's journey list and the answer key a person wrote (`answer_key.json`)
+Gives back: precision, recall and how often the second look agreed with the person, and
+            what is still left to judge
+Depends on: journey.book (its atomic file write) and journey.errors
 """
 
 import json

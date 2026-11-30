@@ -346,3 +346,46 @@ def test_only_the_executor_touches_the_phone() -> None:
                     and node.func.attr in INPUT_METHODS):
                 callers.add(module)
     assert callers - {m for m in callers if package(m) == "device"} == {"explore.executor"}
+
+
+def is_private(name: str) -> bool:
+    return name.startswith("_") and not name.startswith("__")
+
+
+def journey_modules_named_in(tree: ast.Module) -> set[str]:
+    """The local names a file gives to journey's own modules (`from journey import builder`,
+    `import journey.screen as screen`)."""
+    named = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and (node.module or "").startswith("journey"):
+            base = SRC.parent.joinpath(*(node.module or "").split("."))
+            named |= {alias.asname or alias.name for alias in node.names
+                      if (base / alias.name).is_dir() or (base / f"{alias.name}.py").exists()}
+        elif isinstance(node, ast.Import):
+            named |= {alias.asname for alias in node.names
+                      if alias.name.startswith("journey") and alias.asname}
+    return named
+
+
+def test_no_file_reaches_into_another_files_private_names() -> None:
+    """A name that starts with an underscore belongs to the file that defines it. Taking it
+    from another file (`from journey.x import _helper`, or `x._helper`) ties the two
+    together where nothing says so: what is shared is made public, or moved."""
+    reached = []
+    for path in SRC.rglob("*.py"):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        modules = journey_modules_named_in(tree)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and (node.module or "").startswith("journey"):
+                reached += [f"{path.name}: {node.module}.{a.name}" for a in node.names
+                            if is_private(a.name)]
+            elif (isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name)
+                    and node.value.id in modules and is_private(node.attr)):
+                reached.append(f"{path.name}: {node.value.id}.{node.attr}")
+    assert reached == []
+
+
+def test_the_rule_about_private_names_sees_a_module_by_its_local_name() -> None:
+    tree = ast.parse("from journey import builder\nimport journey.screen as screen\n"
+                     "from journey.screen import Element\nfrom journey.colors import pixels\n")
+    assert journey_modules_named_in(tree) == {"builder", "screen", "pixels"}

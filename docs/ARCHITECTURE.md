@@ -300,6 +300,14 @@ To split a part out:
 Adding an import between parts is a design decision: change `ALLOWED` in the same commit,
 on purpose, so the map above stays true.
 
+Inside a part the same holds between files: a name that starts with an underscore belongs
+to the file that defines it, and a test fails when another file imports it or reaches it
+through its module. What two files share is made public (the colour measures share
+`colors/pixels.py`; every module parses what its model saw with `module.parse_seen`).
+Each part says what it takes in, gives back and depends on: in its README, or, for a part
+that is one file (`screen.py`, `module.py`, `score.py`, `activity.py`), in its docstring;
+`tests/test_docs.py` checks both.
+
 ## Modules and the builder
 
 A module is one question about a walked journey, in a package of its own.
@@ -320,7 +328,10 @@ A module is one question about a walked journey, in a package of its own.
 
 - **Modules know nothing of each other**, nor a phone, the journey list or the explorer.
 - **The builder knows no module.** It is handed picks, finds each walk's saved material or
-  asks a `Walker` to make it, calls `judge`, and stores what comes back.
+  asks a `Walker` to make it, calls `judge`, and stores what comes back. Inside
+  `builder/`: which walks are needed (`plan.py`), which saved walk is judged (`saved.py`,
+  `steps.py`), the build (`judging.py`), the results file (`results.py`) and the
+  scorecard's evidence (`findings.py`).
 - **The dashboard knows no module.** Its state carries the list of modules and the
   results, all in one shape. Its builder page writes a command and starts nothing.
 - **The scorecard knows the rules, not the modules.** Each module names the WCAG rules its

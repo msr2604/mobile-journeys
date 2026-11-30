@@ -21,6 +21,11 @@ watches each new screen (for motion). The walk uses them without knowing what th
 This file depends only on the screen types, the platform profiles and the model
 interface, so a module lifted out of journey takes this file, `screen.py`, `platform/`
 and (if it uses a model) the model interface.
+
+Takes in:   nothing itself; it says what a module takes in (`Walked`, `Shot`, `Tools`)
+Gives back: the shapes every module answers in (`Result`, `Finding`), and the helpers
+            every module may use (`screens`, `unfinished`, `parse_seen`...)
+Depends on: journey.screen, journey.platform and journey.llm (the model interface)
 """
 
 from collections.abc import Callable, Collection, Mapping

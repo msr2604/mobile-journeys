@@ -24,7 +24,10 @@ app at a time; a second one that starts while the first is alive does not write 
 Steps are named by a key: "research", "source", "explore" (the walk of the whole list),
 "wrap" (coverage, report and lessons), "walk:<walk>" (a walk made for modules) and "judge".
 
-Depends on: journey.book (its atomic file write) and journey.workspace only.
+Takes in:   what a running command says: its plan, the step in hand, how far it is,
+            how it ended
+Gives back: the record (`activity.json`) and, for a reader, whether its command is alive
+Depends on: journey.book (its atomic file write), journey.errors and journey.workspace
 """
 
 import fcntl

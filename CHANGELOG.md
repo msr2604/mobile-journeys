@@ -245,6 +245,15 @@ First public version, created by Mayuresh Raut.
   the names of the code screens in front, not Android's text, and the screen's
   fingerprint is in `screen.py`. Only `workspace.py` knows the workspace's folder layout,
   the dashboard's screenshot addresses included. Nothing a run does changes.
+- Smaller files, same behaviour: the builder is a package of its own (`builder/`: the
+  plan, the saved walks, the build, the results file, the scorecard's evidence), and a
+  move's capture under other settings and how a walk ends are apart from the move
+  (`explore/capture.py`, `explore/closing.py`). The modules share one parser for what
+  their model saw (`module.parse_seen`), and the colour measures share their pixel
+  arithmetic (`colors/pixels.py`). The Android adapter reads which classes scroll from
+  the Android profile, so the screen types know no platform at all. A test fails when a
+  file imports another file's private name, and every part says what it takes in, gives
+  back and depends on.
 - What differs from Android to iOS lives in one part, `platform`: a profile each, with
   how an app's own ids are written and read, the system's own and permission packages,
   dialog and sheet ids, which classes scroll and what kind of control each is, the touch
