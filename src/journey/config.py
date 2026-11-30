@@ -10,6 +10,10 @@ EFFORTS = ("low", "medium", "high", "xhigh", "max")
 # Where model calls go: "plan" runs them through Claude Code on a signed-in Claude plan;
 # "api" sends them to the Anthropic API, billed per call to the key's account (opt-in).
 BACKENDS = ("plan", "api")
+# How the app is put back between the journeys of a walk (journey.pipeline): its data
+# cleared ("clear"), or the emulator snapshot loaded again ("snapshot"). Loading a snapshot
+# many times in a row can crash some emulators' graphics, so clearing is the default.
+RESETS = ("clear", "snapshot")
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,6 +44,9 @@ class Settings:
     # so runs can be compared, and what a walk changes in the app is undone by the next.
     # An app's own `snapshot` in apps.toml, or --snapshot, goes before it.
     snapshot: str = ""
+    # How the app is put back between journeys (RESETS). The snapshot is loaded once at the
+    # start of a walk either way. --reset goes before it.
+    reset: str = "clear"
 
     def __post_init__(self) -> None:
         for effort in (self.effort, self.explore_effort, self.access_effort):
@@ -48,6 +55,8 @@ class Settings:
         if self.backend not in BACKENDS:
             raise ConfigError(f"JOURNEY_BACKEND must be one of {BACKENDS}, not "
                               f"{self.backend!r}")
+        if self.reset not in RESETS:
+            raise ConfigError(f"JOURNEY_RESET must be one of {RESETS}, not {self.reset!r}")
         if self.quiet_seconds <= 0 or self.research_parallel < 1:
             raise ConfigError("quiet_seconds must be positive and research_parallel at least 1")
 
@@ -71,6 +80,7 @@ def load_settings(env: dict[str, str] | None = None) -> Settings:
             model_image_side=int(e.get("JOURNEY_IMAGE_SIDE", base.model_image_side)),
             settle_seconds=float(e.get("JOURNEY_SETTLE_SECONDS", base.settle_seconds)),
             snapshot=e.get("JOURNEY_SNAPSHOT", base.snapshot),
+            reset=e.get("JOURNEY_RESET", base.reset),
         )
     except ValueError as err:
         raise ConfigError(f"bad JOURNEY_* setting: {err}") from err

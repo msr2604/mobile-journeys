@@ -42,11 +42,14 @@ flowchart LR
    does not offer. What the app showed outranks what a web page said. Names from research
    are hints, matched by meaning. A journey whose condition this setup does not meet
    stops early as "not available in this setup", which is not the same as "not in the
-   app". With an emulator snapshot, every journey starts from it: a journey that switches
-   the app's language, region, theme or sort order does not leave it switched for the
-   next one. Loading it takes some seconds a journey; the run records how many
-   (`restores` in `run.json`). Without a snapshot the app is only reopened between
-   journeys, and the run, its steps and the command say that settings may carry over.
+   app". Every journey starts afresh: a journey that switches the app's language,
+   region, theme or sort order does not leave it switched for the next one. The emulator
+   snapshot is loaded once a walk; between journeys the app's data is cleared and the
+   permissions it had granted again (or, with `--reset snapshot`, the snapshot is loaded
+   again). After a clear the app shows its first-launch screens: the agent gets past them
+   once, signed out, and later journeys follow those moves as a recipe. What they set (a
+   region) comes back; other settings the snapshot had do not. The run records how and
+   how often (`restores` in `run.json`).
 
 Both research and exploration stop by the same rule: **nothing new for two minutes.** For
 research, new means a new journey. For exploration it also means a kind of screen not

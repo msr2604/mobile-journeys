@@ -77,14 +77,23 @@ class FakeScreen:
     sets: dict[str, tuple[str, str]] = field(default_factory=dict)
 
 
+ONBOARDED = "onboarded"           # the app's own flag: its first-launch screens were done
+
+
 class FakePhone:
-    """A phone whose app is a handful of screens linked by taps."""
+    """A phone whose app is a handful of screens linked by taps.
+
+    `onboarding`: the screen the app opens on while its first-launch screens are not done
+    (the app's own setting ONBOARDED, kept in `prefs`, says they are). Clearing the app's
+    data empties `prefs`, so they show again."""
 
     serial = "emulator-test"
 
-    def __init__(self, screens: list[FakeScreen], start: str, package: str = "com.example") -> None:
+    def __init__(self, screens: list[FakeScreen], start: str, package: str = "com.example",
+                 onboarding: str = "") -> None:
         self.screens = {s.name: s for s in screens}
         self.start = start
+        self.onboarding = onboarding
         self.package = package
         self.current = start
         self.history: list[str] = [start]
@@ -101,6 +110,8 @@ class FakePhone:
         self.locale = "en-US"                # the phone's own language; "": cannot be read
         self.saved: list[str] = []           # the emulator's snapshots
         self.prefs: dict[str, str] = {}      # the app's own settings; survive a restart
+        self.granted: set[str] = set()       # the app's runtime permissions
+        self.cleared_apps: list[str] = []    # every package whose data was cleared
         self._states: dict[str, dict[str, Any]] = {}     # what each saved snapshot holds
 
     # ---- Device -------------------------------------------------------------------
@@ -157,7 +168,8 @@ class FakePhone:
 
     def launch(self, package: str) -> None:
         self.inputs.append("launch")
-        self.current, self.history = self.start, [self.start]
+        first = self._first_screen()
+        self.current, self.history = first, [first]
 
     def stop(self, package: str) -> None:
         self.inputs.append("stop")
@@ -198,6 +210,7 @@ class FakePhone:
         if state is not None:                # one saved here: the phone as it was then
             self.settings, self.prefs = dict(state["settings"]), dict(state["prefs"])
             self.night, self.language = state["night"], state["language"]
+            self.granted = set(state["granted"])
 
     def phone_language(self) -> str:
         return self.locale
@@ -208,6 +221,16 @@ class FakePhone:
     def set_app_language(self, package: str, tags: str) -> None:
         self.setting_log.append(("language", package, tags))
         self.language = tags
+
+    def granted_permissions(self, package: str) -> tuple[str, ...]:
+        return tuple(sorted(self.granted)) if package == self.package else ()
+
+    def clear_app_data(self, package: str, grant: tuple[str, ...] = ()) -> None:
+        """As `pm clear`, then `pm grant` for each of `grant`."""
+        self.inputs.append(f"clear-data {package}")
+        self.cleared_apps.append(package)
+        if package == self.package:
+            self.prefs, self.granted = {}, set(grant)
 
     def installed(self, package: str) -> bool:
         return package == self.package
@@ -221,7 +244,12 @@ class FakePhone:
     # ---- helpers ------------------------------------------------------------------
     def _state(self) -> dict[str, Any]:
         return {"settings": dict(self.settings), "prefs": dict(self.prefs),
-                "night": self.night, "language": self.language}
+                "night": self.night, "language": self.language, "granted": set(self.granted)}
+
+    def _first_screen(self) -> str:
+        """Where the app opens: its first-launch screens until they were done."""
+        return self.onboarding if self.onboarding and ONBOARDED not in self.prefs \
+            else self.start
 
     def _go(self, name: str) -> None:
         if name != self.current:

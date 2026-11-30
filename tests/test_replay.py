@@ -359,7 +359,8 @@ def test_dark_mode_is_judged_from_pictures_with_no_move_decided_for_it(
     assert ("night", "", "yes") in device.setting_log        # and the phone really was dark
     light = ctx.space.walk("light").latest_run()
     assert light is not None
-    assert not any(s["replayed"] for s in read_steps(light)) # the walk is decided, always
+    # the walk is decided, always (only the first-launch screens follow a recipe)
+    assert not any(s["replayed"] for s in read_steps(light) if s["journey_id"])
 
 
 def test_a_walk_by_ear_is_never_replayed(tmp_path: Path) -> None:
@@ -371,7 +372,7 @@ def test_a_walk_by_ear_is_never_replayed(tmp_path: Path) -> None:
     assert len(decisions(seen)) == 2
     run = ctx.space.walk("by-ear").latest_run()
     assert run is not None
-    assert not any(s["replayed"] for s in read_steps(run))
+    assert not any(s["replayed"] for s in read_steps(run) if s["journey_id"])
 
 
 def test_every_walk_starts_from_the_snapshot_that_is_set(tmp_path: Path) -> None:
@@ -504,7 +505,8 @@ def test_a_walk_of_the_list_loads_its_snapshot_again_after_the_look_in_settings(
 
     device.set_night_mode = night                            # type: ignore[method-assign]
     device.reader = SimpleNamespace(name="fake reader")      # type: ignore[attr-defined]
-    pipeline.explore(ctx, rewalk=True, llm=walker([]), device=device, snapshot="clean")
+    pipeline.explore(ctx, rewalk=True, llm=walker([]), device=device, snapshot="clean",
+                     reset="snapshot")
     loads = [i for i, what in enumerate(device.inputs) if what == "load clean"]
     # at the start, after the look, before the second journey, before the look around
     assert len(loads) == 4

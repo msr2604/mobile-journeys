@@ -14,7 +14,7 @@ from journey import __version__, builder, modules, pipeline, score, scorecard
 from journey.activity import DONE, FAILED, PAUSED, STOPPED, how_ended, running
 from journey.book import read_book, read_events
 from journey.catalog import Platform, all_apps, find_app
-from journey.config import Settings, load_settings
+from journey.config import RESETS, Settings, load_settings
 from journey.doctor import run_checks
 from journey.errors import JourneyError, PlanLimitError
 from journey.lessons import Decision, LessonBook
@@ -58,6 +58,7 @@ def build_parser() -> argparse.ArgumentParser:
                             "apps.toml, else JOURNEY_SNAPSHOT)")
         p.add_argument("--rewalk", action="store_true",
                        help="walk every journey again, not only the new ones")
+        _reset_flag(p)
         p.add_argument("--capture", default="", metavar="LIST",
                        help="what else is kept of each new screen during the walk, so the "
                             "modules need no second pass: dark, large-text, motion, "
@@ -97,6 +98,12 @@ def build_parser() -> argparse.ArgumentParser:
 STAGES = ("research", "source", "walk")
 
 
+def _reset_flag(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--reset", choices=RESETS, default="",
+                   help="how the app is put back between journeys: clear its data, or load "
+                        "the snapshot again (default: JOURNEY_RESET, else clear)")
+
+
 def _module_commands(sub: Any, app_command: Callable[[str, str],
                                                      argparse.ArgumentParser]) -> None:
     """The commands of the modules (journey.modules) and the builder (journey.builder)."""
@@ -124,6 +131,7 @@ def _module_commands(sub: Any, app_command: Callable[[str, str],
     build.add_argument("--snapshot", default="",
                        help="emulator snapshot every walk starts from (default: the app's "
                             "own in apps.toml, else JOURNEY_SNAPSHOT)")
+    _reset_flag(build)
     card = app_command("scorecard", "the accessibility findings laid against the WCAG 2.2 rules")
     card.add_argument("--json", action="store_true", help="print it as JSON")
     card.add_argument("--save", type=Path, default=None, help="write it to this file as Markdown")
@@ -248,7 +256,7 @@ def _analyze(ctx: pipeline.Context, args: argparse.Namespace) -> None:
 def _explore(ctx: pipeline.Context, args: argparse.Namespace) -> int:
     _warn_without_snapshot(ctx, args)
     result = pipeline.explore(ctx, args.serial, args.snapshot, args.rewalk,
-                              capture=_capture(args))
+                              capture=_capture(args), reset=args.reset)
     print(f"explore: {result.moves} moves; {result.stopped}")
     return exit_code(result.stopped)
 
@@ -368,7 +376,7 @@ def _build(ctx: pipeline.Context, args: argparse.Namespace) -> int:
             print(_source_line(pipeline.analyze_source(ctx).summary()))
         if "walk" in stages and ran_its_course(ended):
             _warn_without_snapshot(ctx, args)
-            result = pipeline.explore(ctx, args.serial, args.snapshot)
+            result = pipeline.explore(ctx, args.serial, args.snapshot, reset=args.reset)
             print(f"explore: {result.moves} moves; {result.stopped}")
             ended = result.stopped
         if not ran_its_course(ended):
@@ -378,7 +386,8 @@ def _build(ctx: pipeline.Context, args: argparse.Namespace) -> int:
             return exit_code(ended)
         results = pipeline.build(ctx, picked, tuple(args.journey), args.serial, args.rewalk,
                                  walk=not args.no_walk, snapshot=args.snapshot,
-                                 say=print, warn=lambda line: print(line, file=sys.stderr))
+                                 say=print, warn=lambda line: print(line, file=sys.stderr),
+                                 reset=args.reset)
     counts = results["scorecard"]["counts"]
     print(f"build: {len(results['journeys'])} journeys have results; accessibility "
           f"scorecard: {counts['fails']} rules with evidence against them, "

@@ -4,11 +4,11 @@ First it gets the app ready: past onboarding and first-launch prompts to its mai
 Those screens belong to no journey, so they stay out of every journey's screenshot strip.
 Then one loop, two modes:
 
-- *walking*: take the most important journey not walked yet, start the app afresh (from
-  the walk's emulator snapshot when it has one, else only reopened), and move through it
-  one model-chosen action at a time until the model says it is completed, blocked or not
-  available (or the move budget runs out). Every screen on the way is
-  saved as that journey's next screenshot.
+- *walking*: take the most important journey not walked yet, start the app afresh (its
+  data cleared, or the walk's emulator snapshot loaded again), and move through it one
+  model-chosen action at a time until the model says it is completed, blocked or not
+  available (or the move budget runs out). Every screen on the way is saved as that
+  journey's next screenshot.
 - *looking around*: when no journey is left, explore freely for things users can do that
   are not on the list. A new journey sends the loop back to walking.
 
@@ -61,10 +61,18 @@ SETUP_MOVES = 12                 # moves it may spend getting past first-launch 
 INVENTORY_MOVES = 15
 THEME_MOVES = 10                 # moves it may spend switching the app's own theme
 THEME_JUDGED_BY = 3              # the last screens of a journey that say which theme it is
-# What a run without a snapshot says about itself: the app is only reopened between
-# journeys, and what one journey switched in the app (its language, region, theme, sort
-# order) is still switched for the next.
-NO_SNAPSHOT = "no snapshot: settings may carry between journeys"
+# How the app is put back between journeys (`fresh_phone`): its data cleared, or the
+# walk's emulator snapshot loaded again.
+CLEAR, SNAPSHOT = "clear", "snapshot"
+# What clearing cannot give back: the onboarding recipe sets again what onboarding sets
+# (a region, a country), and nothing else.
+CLEAR_NOTE = "settings outside onboarding are not restored by clearing data"
+# What a walk without a snapshot is told: every journey starts from cleared data.
+NO_SNAPSHOT = ("no snapshot: the app starts from cleared data, so set-up the snapshot had "
+               "(sign-in is never done) must be redone each journey")
+# A walk with no way to put the app back: it is only reopened between journeys, and what
+# one journey switched in the app (its language, region, theme) is still switched.
+NOT_RESET = "no reset: settings may carry between journeys"
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,6 +93,7 @@ class Explorer:
                  probes: tuple[Probe, ...] = (), fixed_list: bool = False,
                  inventory_moves: int = INVENTORY_MOVES,
                  fresh_phone: Callable[[], None] | None = None,
+                 reset_kind: str = SNAPSHOT, starts_clean: bool = True,
                  replayer: Replayer | None = None, theme: str = "",
                  theme_seen: Callable[[bytes], str] = theme_of,
                  variants: tuple[Variant, ...] = (), theme_measured: bool = False) -> None:
@@ -98,11 +107,14 @@ class Explorer:
         apps open on a screen that is dark in every theme, and each walk would spend
         moves finding out); the screens of the journeys still say if it is not so.
 
-        `fresh_phone`: puts the phone back as the walk started (its emulator snapshot
-        loaded again, the walk's light mode set again); None when the walk has no snapshot.
-        With it, every journey and every look around starts from the snapshot, so nothing
-        one journey switched in the app carries into the next. Without it the app is only
-        reopened, and the run says so (`NO_SNAPSHOT`)."""
+        `fresh_phone`: puts the app back as the walk started, the way `reset_kind` says
+        (CLEAR: its data cleared and its permissions granted again; SNAPSHOT: the emulator
+        snapshot loaded again), and the walk's light mode set again. With it, every
+        journey and every look around starts afresh, so nothing one journey switched in
+        the app carries into the next. Without it the app is only reopened, and the run
+        says so (`NOT_RESET`). `starts_clean`: the phone is already as a reset leaves it
+        when the walk begins (its snapshot was just loaded); else the first journey is
+        put back too."""
         self._book = book
         self._recorder = recorder
         self._quiet = quiet
@@ -113,14 +125,16 @@ class Explorer:
         self._setup_moves = setup_moves
         self._inventory_moves = 0 if fixed_list else inventory_moves
         self._fresh_phone = fresh_phone      # puts the phone back as the run started
-        self._clean = True               # nothing walked since the snapshot was loaded
+        self._reset_kind = reset_kind
+        self._clean = starts_clean       # nothing walked since the app was put back
         self._set_up = True              # ...and the app is past first-launch screens
         self._setup_acted = False        # getting ready took moves: a restored app needs them
         self._theme_from = ""            # the theme the app showed, when it had to be switched
         if fresh_phone is None:
-            record.extra["not_fresh"] = NO_SNAPSHOT
-        else:                            # what starting each journey afresh cost
-            record.extra["restores"] = {"count": 0, "seconds": 0.0}
+            record.extra["not_fresh"] = NOT_RESET
+        else:                            # how each journey starts afresh, and what it cost
+            record.extra["restores"] = {"kind": reset_kind, "count": 0, "seconds": 0.0,
+                                        **({"note": CLEAR_NOTE} if reset_kind == CLEAR else {})}
         self._should_stop = should_stop
         self._clock = clock
         self._theme = theme
@@ -160,6 +174,8 @@ class Explorer:
         late = self._mover.late_cost()
         if late:
             self._record.extra["late_cost_usd"] = round(late, 4)
+        if self._mover.onboarding["by_model"]:   # the first-launch screens, as a recipe
+            self._record.extra["onboarding"] = self._mover.onboarding
         reads = screen_reads(self._mover.reads)
         if reads:                            # how long the phone took to read its screen
             self._record.extra["screen_reads"] = reads
@@ -174,13 +190,15 @@ class Explorer:
         walk (or screenshot strip) starts with first-launch screens. Returns why the whole
         run must stop, or ""."""
         notices: list[str] = []
-        self._mover.restart_app(notices, fresh=self._fresh_phone is not None)
+        self._mover.restart_app(notices, fresh=self._fresh_phone is not None and self._clean)
         return self._first_launch(notices) or self._keep_theme()
 
     def _first_launch(self, notices: list[str]) -> str:
         """The moves past onboarding and first-launch prompts, from the app just opened.
-        Returns why the whole run must stop, or ""."""
+        The model makes them the first time; after that they follow its recipe where the
+        screens match (`onboarding.py`). Returns why the whole run must stop, or ""."""
         self._book.set_phase("explore", "getting the app ready", ACTOR)
+        self._mover.begin_onboarding()
         history: list[str] = []
         for move in range(self._setup_moves):
             halt = self._halt_reason()
@@ -195,10 +213,11 @@ class Explorer:
     def _start(self, notices: list[str], theme: bool = True) -> str:
         """Open the app for a journey (or a look around) from the walk's start.
 
-        With a snapshot, a phone that was walked on since it was loaded is put back first:
-        the snapshot, then the walk's light mode, then the app opened. The app is then
-        taken past its first-launch screens and to the walk's theme again, where the start
-        of the run had to. Without a snapshot the app is only reopened. `theme`: see that
+        A phone that was walked on since the app was put back is put back first (its data
+        cleared or its snapshot loaded, then the walk's light mode), then the app opened.
+        The app is then taken past its first-launch screens (always, after its data was
+        cleared) and to the walk's theme again, where the start of the run had to. With no
+        way to put it back the app is only reopened. `theme`: see that
         the app shows the walk's theme (for a journey; a look around does not need it).
         Returns why the whole run must stop, or ""."""
         if self._fresh_phone is None:
@@ -207,7 +226,7 @@ class Explorer:
         if not self._clean:
             err = self._restore()
             if err:
-                return (f"failed: the phone could not be put back to the snapshot, so "
+                return (f"failed: the phone could not be put back to the {self._where}, so "
                         f"nothing more was walked on it ({err})")
         self._clean = False                  # what comes next is walked on it
         self._mover.restart_app(notices, fresh=True)
@@ -215,16 +234,22 @@ class Explorer:
             return self._again_after_restore(notices, theme)
         return self._keep_theme() if theme else ""
 
+    @property
+    def _where(self) -> str:
+        """What the app is put back to, in words."""
+        return "snapshot" if self._reset_kind == SNAPSHOT else "app's cleared data"
+
     def _restore(self) -> str:
-        """Put the phone back to the walk's snapshot. Returns what went wrong, or ""."""
+        """Put the app back as the walk began. Returns what went wrong, or ""."""
         if self._fresh_phone is None:
-            return "this walk has no snapshot to go back to"
+            return "this walk has no way to put the app back"
         began = self._clock()
         try:
             self._fresh_phone()
         except DeviceError as err:           # NotRestoredError too: nothing more is walked
             return str(err)
-        note = self._record.extra.setdefault("restores", {"count": 0, "seconds": 0.0})
+        note = self._record.extra.setdefault(
+            "restores", {"kind": self._reset_kind, "count": 0, "seconds": 0.0})
         note["count"] += 1
         note["seconds"] = round(note["seconds"] + (self._clock() - began).total_seconds(), 1)
         self._clean, self._set_up = True, False
@@ -233,8 +258,9 @@ class Explorer:
     def _again_after_restore(self, notices: list[str], theme: bool) -> str:
         """What the start of the run did to the app after its snapshot, done again: past
         its first-launch screens, and its own theme switched, where either was needed.
+        An app whose data was cleared shows its first-launch screens again, always.
         Returns why the whole run must stop, or ""."""
-        if self._setup_acted:
+        if self._setup_acted or self._reset_kind == CLEAR:
             halt = self._first_launch(notices)
             if halt:
                 return halt
@@ -245,7 +271,7 @@ class Explorer:
         if not self._theme:
             return ""
         self._keep_theme(last=True)          # what the journey before showed, written down
-        if self._theme_from:                 # the snapshot brought the other theme back
+        if self._theme_from:                 # the reset brought the other theme back
             return "" if self._theme_stuck else self._switch_theme(self._theme_from, notices)
         return self._keep_theme()
 
@@ -255,10 +281,10 @@ class Explorer:
 
         The agent is told to change nothing there, but the guard allows display settings on
         purpose, and a setting switched in this look would carry into every walk after it.
-        So when the run can put the phone back as it started (`fresh_phone`: it started
-        from an emulator snapshot), it does, right after the look (each journey after it
-        starts from the snapshot anyway, `_start`). A phone that cannot be
-        put back stops the run: no journey is walked on a phone that may have been changed.
+        So when the run can put the app back as it started (`fresh_phone`), it does, right
+        after the look (each journey after it starts afresh anyway, `_start`). A phone that
+        cannot be put back stops the run: no journey is walked on a phone that may have been
+        changed.
         Returns why the whole run must stop, or "". """
         if not self._inventory_moves:
             return ""
@@ -331,7 +357,7 @@ class Explorer:
 
     def _switch_theme(self, seen: str, notices: list[str]) -> str:
         """Ask the agent to switch the app from the `seen` theme to the walk's, as a step
-        of its own. A snapshot loaded again brings the `seen` one back, so then it is asked
+        of its own. A reset brings the `seen` one back, so then it is asked
         again (`_again_after_restore`). Returns why the run must stop, or ""."""
         self._book.set_phase("explore", f"setting the app to its {self._theme} theme", ACTOR)
         self._theme_from = seen
@@ -365,7 +391,7 @@ class Explorer:
         history: list[str] = []
         notices: list[str] = []
         self._mover.start_walk(journey.id)
-        halt = self._start(notices)          # from the snapshot, in the walk's theme
+        halt = self._start(notices)          # afresh, in the walk's theme
         if halt:
             self._book.set_status(journey.id, Status.PROPOSED, "", ACTOR, run_id)
             return halt
@@ -402,7 +428,7 @@ class Explorer:
         self._quiet.restart()
         history: list[str] = []
         notices: list[str] = []
-        halt = self._start(notices, theme=False)     # from the snapshot too
+        halt = self._start(notices, theme=False)     # afresh too
         if halt:
             return halt
         for move in range(self._max_free - self._free_left, self._max_free):

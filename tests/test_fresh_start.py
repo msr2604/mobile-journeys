@@ -1,6 +1,8 @@
-"""Every journey of a walk starts from the emulator snapshot, so what one journey switched
-in the app (its language, region, theme, sort order) does not carry into the next. Without
-a snapshot the app is only reopened, and the run says so."""
+"""Every journey of a walk starts afresh, so what one journey switched in the app (its
+language, region, theme, sort order) does not carry into the next. The snapshot is loaded
+once a walk; between journeys the app's data is cleared (the default) or the snapshot is
+loaded again (`reset="snapshot"`). After a clear the app shows its first-launch screens
+again: the model gets past them once, and the moves are followed as a recipe after."""
 
 import argparse
 import json
@@ -8,36 +10,63 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-from fakes import FakeLLM, FakePhone, FakeScreen, el
+import pytest
+
+from fakes import ONBOARDED, FakeLLM, FakePhone, FakeScreen, el
 from journey import cli, modules, pipeline
 from journey.book import write_json
 from journey.catalog import Platform, find_app
-from journey.config import Settings
-from journey.errors import NotRestoredError
-from journey.explore import read_steps
-from journey.explore.agent import NO_SNAPSHOT
+from journey.config import Settings, load_settings
+from journey.errors import ConfigError, NotRestoredError
+from journey.explore import mover, read_steps
+from journey.explore.agent import CLEAR_NOTE, NO_SNAPSHOT
 from journey.llm import Request
+from journey.safety import Guard
 from journey.workspace import Workspace
 from test_explorer import tap, turn
 
 APP = find_app("wikipedia")
+OWN = APP.android_package
 BG = el(9, "", cls="android.widget.FrameLayout", clickable=False, bounds=(0, 0, 1080, 2400),
-        package=APP.android_package)
+        package=OWN)
 WALKING = "== The journey you are walking ==\n"
+NOTIFY, CAMERA = "android.permission.POST_NOTIFICATIONS", "android.permission.CAMERA"
+
+
+def button(index: int, label: str) -> Any:
+    return el(index, label, package=OWN, resource_id=f"{OWN}:id/{label.lower()}")
 
 
 def phone() -> FakePhone:
-    """An app whose language can be switched, and kept: a restart does not undo it."""
-    own = APP.android_package
+    """An app whose language can be switched, and kept: a restart does not undo it. Until
+    its first-launch screens are done it opens on them: a welcome page, then a region to
+    pick (an app setting onboarding sets)."""
     device = FakePhone([
-        FakeScreen("home", [BG, el(0, "Language", package=own), el(1, "Search", package=own)],
-                   taps={"Language": "language", "Search": "search"}, foreground=own),
-        FakeScreen("language", [BG, el(0, "Français", package=own)],
-                   sets={"Français": ("language", "fr")}, foreground=own),
-        FakeScreen("search", [BG, el(0, "Query", package=own)], foreground=own),
-    ], start="home", package=own)
+        FakeScreen("home", [BG, button(0, "Language"), button(1, "Search")],
+                   taps={"Language": "language", "Search": "search"}, foreground=OWN),
+        FakeScreen("language", [BG, button(0, "Français")],
+                   sets={"Français": ("language", "fr")}, foreground=OWN),
+        FakeScreen("search", [BG, button(0, "Query")], foreground=OWN),
+        FakeScreen("welcome", [BG, button(0, "Continue")], taps={"Continue": "region"},
+                   sets={"Continue": (ONBOARDED, "yes")}, foreground=OWN),
+        FakeScreen("news", [BG, button(0, "Skip")], taps={"Skip": "region"}, foreground=OWN),
+        FakeScreen("region", [BG, button(0, "Seattle")], taps={"Seattle": "home"},
+                   sets={"Seattle": ("region", "seattle")}, foreground=OWN),
+    ], start="home", package=OWN, onboarding="welcome")
     device.reader = SimpleNamespace(name="fake reader")      # type: ignore[attr-defined]
     return device
+
+
+def set_up(device: FakePhone) -> None:
+    """The phone as a person left it for the snapshot: past the first-launch screens, a
+    region picked, a setting no first-launch screen sets, and one permission granted."""
+    device.prefs = {ONBOARDED: "yes", "region": "seattle", "units": "metric"}
+    device.granted = {NOTIFY}
+
+
+@pytest.fixture(autouse=True)
+def no_pause(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(mover, "REPLAY_PACE_S", 0.0)       # replayed moves need no wait here
 
 
 def context(tmp_path: Path, status: str = "proposed") -> pipeline.Context:
@@ -60,56 +89,128 @@ def context(tmp_path: Path, status: str = "proposed") -> pipeline.Context:
     return ctx
 
 
-def model(device: FakePhone, starts: dict[str, dict[str, str]]) -> FakeLLM:
-    """Walks "french" by switching the app to French, and notes the app's own settings as
-    each journey begins."""
+def model(device: FakePhone, starts: dict[str, dict[str, Any]],
+          asked: list[str] | None = None) -> FakeLLM:
+    """Walks "french" by switching the app to French (and granting the camera on the way),
+    gets past first-launch screens by pressing their one button, and notes the app's own
+    settings and permissions as each journey begins. `asked`: the screens it was asked
+    about while getting the app ready."""
 
     def answer(request: Request) -> dict[str, Any]:
         if "check another agent's claim" in request.system:
             return {"verdict": "confirmed", "reason": "shown"}
         if "review" in request.system:
             return {"findings": [], "summary": "fine"}
-        if WALKING not in request.prompt:
-            return turn(state="completed", screen="Home")    # getting ready, looks, lessons
+        if WALKING not in request.prompt:                    # getting ready, looks, lessons
+            if asked is not None:
+                asked.append(device.current)
+            if device.current in ("welcome", "news", "region"):
+                return turn(tap(1), screen=device.current)   # its one button
+            return turn(state="completed", screen="Home")
         focus = request.prompt.split(WALKING)[1].split("]")[0].lstrip("[")
-        starts.setdefault(focus, dict(device.prefs))
+        starts.setdefault(focus, {**device.prefs, "granted": set(device.granted)})
         if focus == "french" and device.prefs.get("language") != "fr":
+            device.granted.add(CAMERA)                        # granted in the journey
             return turn(tap(1), screen=device.current)        # Language, then Français
         return turn(state="completed", screen=device.current)
 
     return FakeLLM(answer)
 
 
-def test_a_setting_one_journey_switches_does_not_reach_the_next_one(tmp_path: Path) -> None:
-    ctx, device, starts = context(tmp_path), phone(), {}
-    device.save_snapshot("clean")                             # the app in English
-    pipeline.explore(ctx, rewalk=True, llm=model(device, starts), device=device,
-                     snapshot="clean")
-    assert device.prefs == {}                                 # the last load put it back
-    assert starts == {"french": {}, "search": {}}             # not French for "search"
+def run_extra(ctx: pipeline.Context) -> dict[str, Any]:
     run = ctx.space.latest_run()
     assert run is not None
-    steps = read_steps(run)
-    firsts = {s["journey_id"]: s for s in reversed(steps) if s["journey_id"]}
-    assert all(s["fresh_start"] and s["reopened"] for s in firsts.values())
-    extra = json.loads(run.meta.read_text())["extra"]
-    assert extra["restores"]["count"] >= 1                    # before "search" at least
-    assert "not_fresh" not in extra
+    extra: dict[str, Any] = json.loads(run.meta.read_text())["extra"]
+    return extra
 
 
-def test_without_a_snapshot_the_run_says_its_starts_were_not_fresh(tmp_path: Path) -> None:
+def test_a_setting_one_journey_switches_is_gone_after_the_apps_data_is_cleared(
+        tmp_path: Path) -> None:
     ctx, device, starts = context(tmp_path), phone(), {}
+    set_up(device)
+    device.save_snapshot("clean")
+    pipeline.explore(ctx, rewalk=True, llm=model(device, starts), device=device,
+                     snapshot="clean")
+    assert device.inputs.count("load clean") == 1             # once, at the walk's start
+    assert "language" not in starts["search"]                 # not French for "search"
+    assert starts["search"]["region"] == "seattle"            # onboarding set it again
+    assert "units" not in starts["search"]                    # outside onboarding: lost
+    run = ctx.space.latest_run()
+    assert run is not None
+    firsts = {s["journey_id"]: s for s in reversed(read_steps(run)) if s["journey_id"]}
+    assert all(s["fresh_start"] and s["reopened"] for s in firsts.values())
+    restores = run_extra(ctx)["restores"]
+    assert restores["kind"] == "clear"
+    assert restores["count"] >= 1                             # before "search" at least
+    assert restores["note"] == CLEAR_NOTE
+    assert "no_snapshot" not in run_extra(ctx)
+
+
+def test_the_permissions_granted_at_the_start_are_granted_again_and_no_more(
+        tmp_path: Path) -> None:
+    ctx, device, starts = context(tmp_path), phone(), {}
+    set_up(device)
+    device.save_snapshot("clean")
+    pipeline.explore(ctx, rewalk=True, llm=model(device, starts), device=device,
+                     snapshot="clean")
+    assert starts["french"]["granted"] == {NOTIFY}
+    assert starts["search"]["granted"] == {NOTIFY}            # the camera "french" granted
+    assert device.granted == {NOTIFY}                         # is denied again
+
+
+def test_the_first_launch_screens_are_done_by_the_model_once_then_followed(
+        tmp_path: Path) -> None:
+    ctx, device, asked = context(tmp_path), phone(), []
+    set_up(device)
+    device.save_snapshot("clean")
+    pipeline.explore(ctx, rewalk=True, llm=model(device, {}, asked), device=device,
+                     snapshot="clean")
+    clears = device.inputs.count(f"clear-data {OWN}")
+    assert clears >= 2                                        # after the look, before "search"
+    assert asked.count("welcome") == 1                        # the model, the first time only
+    assert asked.count("region") == 1
+    run = ctx.space.latest_run()
+    assert run is not None
+    replayed = [s for s in read_steps(run) if s["replayed"] and not s["journey_id"]]
+    assert {s["screen"] for s in replayed} >= {"welcome", "region"}
+    onboarding = run_extra(ctx)["onboarding"]
+    assert onboarding["moves"] == 2
+    assert onboarding["by_recipe"] >= 1
+
+
+def test_a_first_launch_screen_the_recipe_does_not_know_goes_to_the_model(
+        tmp_path: Path) -> None:
+    ctx, device, asked = context(tmp_path), phone(), []
+    set_up(device)
+    device.save_snapshot("clean")
+    walked = model(device, {}, asked)
+
+    def answer(request: Request) -> dict[str, Any]:
+        if WALKING in request.prompt and "[french]" in request.prompt:
+            device.screens["welcome"].taps["Continue"] = "news"     # the app now shows more
+        return walked.ask(request).data
+
+    pipeline.explore(ctx, rewalk=True, llm=FakeLLM(answer), device=device, snapshot="clean")
+    assert asked.count("news") == 1                           # the model, where it differs
+    assert asked.count("welcome") == 1                        # ...and the recipe elsewhere
+    assert device.prefs["region"] == "seattle"
+    assert run_extra(ctx)["onboarding"]["moves"] == 3         # the recipe now has it too
+
+
+def test_without_a_snapshot_each_journey_starts_from_cleared_data(tmp_path: Path) -> None:
+    ctx, device, starts = context(tmp_path), phone(), {}
+    set_up(device)
     pipeline.explore(ctx, rewalk=True, llm=model(device, starts), device=device)
-    assert starts["search"] == {"language": "fr"}             # it carried: nothing to load
+    assert "language" not in starts["search"]                 # cleared, not carried
     assert not any(what.startswith("load") for what in device.inputs)
     run = ctx.space.latest_run()
     assert run is not None
-    steps = read_steps(run)
-    assert not any(s["fresh_start"] for s in steps)           # reopened, never fresh
-    assert any(s["reopened"] for s in steps)
-    extra = json.loads(run.meta.read_text())["extra"]
-    assert extra["not_fresh"] == NO_SNAPSHOT
-    assert "restores" not in extra
+    firsts = {s["journey_id"]: s for s in reversed(read_steps(run)) if s["journey_id"]}
+    assert all(s["fresh_start"] for s in firsts.values())
+    extra = run_extra(ctx)
+    assert extra["no_snapshot"] == NO_SNAPSHOT
+    assert extra["restores"]["kind"] == "clear"
+    assert "not_fresh" not in extra
 
 
 def test_walking_without_a_snapshot_prints_one_warning(tmp_path: Path, capsys: Any) -> None:
@@ -128,13 +229,29 @@ def test_walking_without_a_snapshot_prints_one_warning(tmp_path: Path, capsys: A
     assert NO_SNAPSHOT in warned[0]
 
 
+def test_with_reset_snapshot_every_journey_starts_from_the_snapshot_loaded_again(
+        tmp_path: Path) -> None:
+    ctx, device, starts = context(tmp_path), phone(), {}
+    set_up(device)
+    device.save_snapshot("clean")
+    pipeline.explore(ctx, rewalk=True, llm=model(device, starts), device=device,
+                     snapshot="clean", reset="snapshot")
+    assert device.cleared_apps == []
+    assert device.inputs.count("load clean") >= 2             # the start, and again
+    assert starts["search"] == {**starts["french"], "granted": {NOTIFY}}
+    assert starts["search"]["units"] == "metric"              # the snapshot keeps it all
+    assert run_extra(ctx)["restores"]["kind"] == "snapshot"
+    assert "note" not in run_extra(ctx)["restores"]
+
+
 def test_the_second_pass_and_a_walk_by_ear_start_each_journey_from_the_snapshot(
         tmp_path: Path) -> None:
     ctx, device = context(tmp_path, status="completed"), phone()
+    set_up(device)
     device.save_snapshot("clean")
     warned: list[str] = []
     pipeline.build(ctx, modules.picks("colours:dark"), llm=model(device, {}), device=device,
-                   snapshot="clean", warn=warned.append)
+                   snapshot="clean", warn=warned.append, reset="snapshot")
     assert warned == []
     # the light walk and the second pass: each loads at its start and before its second
     # journey
@@ -145,22 +262,64 @@ def test_the_second_pass_and_a_walk_by_ear_start_each_journey_from_the_snapshot(
         assert json.loads(run.meta.read_text())["extra"]["restores"]["count"] == 1
     before = device.inputs.count("load clean")
     pipeline.walk_for_modules(ctx, "by-ear", ("french", "search"), llm=model(device, {}),
-                              device=device, snapshot="clean")
+                              device=device, snapshot="clean", reset="snapshot")
     assert device.inputs.count("load clean") - before == 2
     run = ctx.space.walk("by-ear").latest_run()
     assert run is not None
     assert {s["journey_id"] for s in read_steps(run) if s["fresh_start"]} >= {"search"}
 
 
+def test_walks_for_modules_clear_the_app_between_journeys_by_default(tmp_path: Path) -> None:
+    ctx, device = context(tmp_path, status="completed"), phone()
+    set_up(device)
+    device.save_snapshot("clean")
+    pipeline.build(ctx, modules.picks("colours:dark"), llm=model(device, {}), device=device,
+                   snapshot="clean")
+    assert device.inputs.count("load clean") == 2             # once a walk
+    assert device.inputs.count(f"clear-data {OWN}") == 2      # before each second journey
+    run = ctx.space.walk("capture").latest_run()
+    assert run is not None
+    assert json.loads(run.meta.read_text())["extra"]["restores"]["kind"] == "clear"
+
+
+def test_only_the_app_under_test_is_ever_cleared(tmp_path: Path) -> None:
+    ctx, device = context(tmp_path), phone()
+    set_up(device)
+    pipeline.explore(ctx, rewalk=True, llm=model(device, {}), device=device)
+    assert device.cleared_apps
+    assert set(device.cleared_apps) == {OWN}
+    guard = Guard(OWN)
+    assert guard.check_reset(OWN).ok
+    assert not guard.check_reset("com.android.settings").ok
+    assert not guard.check_reset("").ok
+    other = pipeline._restorer(device, "", "com.other.app", "clear", guard)
+    with pytest.raises(NotRestoredError):
+        other()
+    assert "com.other.app" not in device.cleared_apps
+
+
+def test_the_reset_is_a_setting_and_a_flag() -> None:
+    assert Settings().reset == "clear"
+    assert load_settings({"JOURNEY_RESET": "snapshot"}).reset == "snapshot"
+    with pytest.raises(ConfigError):
+        load_settings({"JOURNEY_RESET": "wipe"})
+    for command in ("explore", "run", "build"):
+        args = cli.build_parser().parse_args([command, "wikipedia", "--reset", "snapshot"])
+        assert args.reset == "snapshot"
+
+
 def test_reopening_the_app_inside_a_journey_is_not_a_fresh_start(tmp_path: Path) -> None:
-    """Only a start from the snapshot is fresh: the app reopened halfway (the agent's own
+    """Only a start after a reset is fresh: the app reopened halfway (the agent's own
     restart) still has what the journey switched."""
     ctx, device = context(tmp_path), phone()
+    set_up(device)
     device.save_snapshot("clean")
     asked: list[str] = []
 
     def answer(request: Request) -> dict[str, Any]:
         if WALKING not in request.prompt:
+            if device.current in ("welcome", "region"):
+                return turn(tap(1), screen=device.current)
             return turn(state="completed", screen="Home")
         asked.append(request.prompt)
         if len(asked) == 1:
@@ -177,8 +336,10 @@ def test_reopening_the_app_inside_a_journey_is_not_a_fresh_start(tmp_path: Path)
     assert not french[1]["fresh_start"]
 
 
-def test_a_phone_that_cannot_be_put_back_walks_nothing_more(tmp_path: Path) -> None:
+@pytest.mark.parametrize("reset", ["snapshot", "clear"])
+def test_a_phone_that_cannot_be_put_back_walks_nothing_more(tmp_path: Path, reset: str) -> None:
     ctx, device = context(tmp_path), phone()
+    set_up(device)
     device.save_snapshot("clean")
     loads = 0
     load = device.load_snapshot
@@ -190,9 +351,17 @@ def test_a_phone_that_cannot_be_put_back_walks_nothing_more(tmp_path: Path) -> N
             raise NotRestoredError("the emulator did not come back")
         load(name)
 
+    def broken(package: str, grant: tuple[str, ...] = ()) -> None:
+        nonlocal loads
+        loads += 1
+        if loads > 2:                                         # the load, after the look
+            raise NotRestoredError("pm clear failed")
+
     device.load_snapshot = flaky                              # type: ignore[method-assign]
+    device.clear_app_data = broken                            # type: ignore[method-assign]
     result = pipeline.explore(ctx, rewalk=True, llm=model(device, {}), device=device,
-                              snapshot="clean")
-    assert result.stopped.startswith("failed: the phone could not be put back to the snapshot")
+                              snapshot="clean", reset=reset)
+    where = "snapshot" if reset == "snapshot" else "app's cleared data"
+    assert result.stopped.startswith(f"failed: the phone could not be put back to the {where}")
     book = json.loads(ctx.space.book.read_text())
     assert {j["id"]: j["status"] for j in book["journeys"]}["search"] == "proposed"

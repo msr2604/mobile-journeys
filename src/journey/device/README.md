@@ -35,6 +35,8 @@ phone.close()
   `conditions.py` says what each means; the adapter says how its phone does it, reads it
   first and always puts it back.
 - **Snapshots:** save the emulator as it is; load it so every walk starts the same way.
+- **The app's own data:** the runtime permissions it holds; its data cleared, and those
+  permissions granted again. Only for the app under test, after the guard.
 
 Emulators only. Adding iOS driving means one new adapter in `ios/` behind the same
 interface; nothing outside `device/` changes but the line in `pipeline.py` that picks it.

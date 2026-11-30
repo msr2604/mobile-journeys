@@ -329,3 +329,16 @@ First public version, created by Mayuresh Raut.
   was just opened); `run.json` counts the loads and their seconds, shown on the
   dashboard. Without a snapshot the run says settings may carry between journeys, and
   `journey run`, `explore` and `build` print a warning.
+- Between journeys the app's data is now cleared by default instead of the snapshot being
+  loaded again: on a real emulator, loading a snapshot several times in a row crashed its
+  graphics. The snapshot is still loaded once at the start of a walk. A clear (`pm
+  clear`, only ever for the app under test, checked by the guard) is followed by the
+  runtime permissions the app held at the walk's start being granted again. The app then
+  shows its first-launch screens: the model gets past them once, signed out and under
+  the guard, and later journeys follow those moves as a recipe, asking the model only
+  where a screen differs. Settings the first-launch screens set come back; others the
+  snapshot had do not, and `run.json` says so (`restores` has the kind, count, seconds
+  and that note; `onboarding` has the recipe's length and how often each made it).
+  `--reset snapshot` (or `JOURNEY_RESET=snapshot`) loads the snapshot again as before.
+  Without a snapshot each journey now starts from cleared data too, so `fresh_start` is
+  true there, and the warning says set-up must be redone each journey.

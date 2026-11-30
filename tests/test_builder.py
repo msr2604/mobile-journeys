@@ -985,8 +985,12 @@ def test_every_walk_sets_the_phones_theme_and_puts_it_back(tmp_path: Path) -> No
     pipeline.build(ctx, modules.picks("colours:dark"), llm=walker([]), device=device)
     nights = [value for kind, _, value in device.setting_log if kind == "night"]
     assert nights[0] == "no"                                 # the walk is a light walk
-    assert nights[1:-1] == ["yes", "no"] * ((len(nights) - 2) // 2)   # each screen: dark, back
-    assert "yes" in nights[1:-1]
+    middle = nights[1:-1]
+    # each screen: dark, then back; a "no" on its own is light mode set again after the
+    # app was put back between journeys
+    shown = [v for i, v in enumerate(middle) if v == "yes" or (i and middle[i - 1] == "yes")]
+    assert shown == ["yes", "no"] * (len(shown) // 2)
+    assert "yes" in shown
     assert nights[-1] == "yes"                               # and the phone as it was
     assert device.night == "yes"
 

@@ -104,20 +104,35 @@ stops at the step that would publish, pay or reach another person.
 - At least one second between inputs.
 - Before the walks, the agent looks in Settings and the overflow menus for journeys the
   list lacks, and is told to change nothing there. Display settings are allowed on
-  purpose, so in a run that started from a snapshot the snapshot is loaded again right
-  after that look (and light mode set again); if it cannot be, no journey is walked.
+  purpose, so the app is put back right after that look (as between journeys, below, and
+  light mode set again); if it cannot be, no journey is walked.
 - Every walk starts from the emulator snapshot that is set (`--snapshot NAME`, the app's
   own in `apps.toml`, or `JOURNEY_SNAPSHOT`). `journey snapshot save NAME` saves the
   emulator as it is; journey never saves or deletes one on its own.
-- With a snapshot, every journey and every look around starts from it, in every kind of
-  walk (the walk of the list, the second pass, a walk by ear): the snapshot is loaded
-  again, light mode set again, then the app opened. So nothing one journey changed (a
-  language, a region, a theme, data it cleared) is there for the next. A step's
-  `fresh_start` means exactly this. If the snapshot cannot be loaded again, nothing more
-  is walked on that phone.
-- Without a snapshot the app is only stopped and reopened between journeys, so what one
-  journey switched stays switched. The run says so (`not_fresh` in `run.json`, no step
-  with `fresh_start`), and `journey run`, `explore` and `build` print a warning first.
+- The snapshot is loaded once, at the start of a walk. Every journey and every look
+  around after it starts with the app put back, in every kind of walk (the walk of the
+  list, the second pass, a walk by ear), then light mode set again and the app opened.
+  So nothing one journey changed (a language, a region, a theme, data it cleared) is
+  there for the next. A step's `fresh_start` means exactly this. If the app cannot be
+  put back, nothing more is walked on that phone. How it is put back (`--reset`,
+  `JOURNEY_RESET`):
+  - `clear` (the default): the app's own data is cleared on the emulator (`pm clear`),
+    as a fresh install has it. This deletes the test app's local data on the emulator
+    only: its settings, caches and what it saved there. It is allowed only for the app
+    under test (the guard's `check_reset`), never for another package. The runtime
+    permissions the app held when the walk began are granted again; the ones it was
+    denied stay denied. The app then shows its first-launch screens again; the agent
+    gets past them signed out, under the guard, as on any first launch (no sign-in,
+    sign-up, analytics and optional prompts declined), and later journeys follow those
+    moves as a recipe, each one checked by the guard. Settings the snapshot had that
+    the first-launch screens set (a region, a country) come back that way; any other
+    setting the snapshot had is lost, and the run says so (`restores` in `run.json`).
+  - `snapshot`: the snapshot is loaded again. Some emulators crash after a few loads in a
+    row, which is why it is not the default.
+- Without a snapshot the app's data is cleared before each journey too, so each starts
+  from cleared data: set-up a snapshot would hold must be redone each journey (and
+  sign-in is never done). The run says so (`no_snapshot` in `run.json`), and
+  `journey run`, `explore` and `build` print a warning first.
 - When a screen is gone after it was photographed, code presses nothing to bring it
   back: it cannot tell a menu that the switch closed from a message that went away by
   itself, and a second press of "Save" would undo it. The agent is told, looks at the

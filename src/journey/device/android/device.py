@@ -4,7 +4,8 @@ Input, screenshots and app control go through plain adb (`adb.py`). The element 
 read by a `TreeReader` (`reader.py`): a fast helper when the optional package is there,
 plain `uiautomator dump` otherwise, and turned into elements by `uitree.py`. Which code
 screens are in front is read by `showing.py`, and the settings a walk is made under are
-changed by `settings.py`. No app is ever installed on the device.
+changed by `settings.py`; the app's own data is cleared by `appdata.py`. No app is ever
+installed on the device.
 
 Emulators only by default: journey acts inside an app, and a personal phone is not a test
 bench. Pass `allow_physical=True` knowingly.
@@ -18,7 +19,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import IO
 
-from journey.device.android import settings, uitree
+from journey.device.android import appdata, settings, uitree
 from journey.device.android.adb import Adb, pick_serial
 from journey.device.android.reader import TreeReader, best_reader
 from journey.device.android.showing import parse_showing
@@ -260,6 +261,16 @@ class AndroidDevice:
         """The package itself is installed: not one whose name merely begins with it."""
         listed = self._adb.text("shell", "pm", "list", "packages", package)
         return f"package:{package}" in listed.split()
+
+    def granted_permissions(self, package: str) -> tuple[str, ...]:
+        """The runtime permissions `package` holds now (`appdata.py`)."""
+        return appdata.granted_permissions(self._adb, package)
+
+    def clear_app_data(self, package: str, grant: tuple[str, ...] = ()) -> None:
+        """Delete `package`'s own data on this emulator, as a fresh install has it, and
+        grant it the runtime permissions `grant` again (`appdata.py`). Only the app under
+        test, and only after the guard said so (journey.pipeline)."""
+        appdata.clear(self._adb, package, grant)
 
     def app_version(self, package: str) -> str:
         out = self._adb.text("shell", "dumpsys", "package", package)

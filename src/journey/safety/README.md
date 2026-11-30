@@ -38,6 +38,7 @@ and picks something else.
 
 What it refuses: money, accounts, publishing, contacting people, store actions and system
 grants; a "yes" to a risky question; clearing data in a run that cannot put it back.
+Between journeys only the app under test's own data is ever cleared (`check_reset`).
 The full list is in [Safety](../../../docs/SAFETY.md).
 
 ## Inside

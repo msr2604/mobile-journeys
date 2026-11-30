@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 
 from fakes import PNG, el
-from journey.device.android import Adb, AndroidDevice, pick_serial, uitree
+from journey.device.android import Adb, AndroidDevice, appdata, pick_serial, uitree
 from journey.device.android import device as android
 from journey.device.android.device import escape_input
 from journey.device.android.reader import DumpReader, HelperReader
@@ -340,3 +340,68 @@ def test_the_phones_language_is_the_first_it_is_set_to_else_the_one_it_was_built
 def test_english_is_told_by_the_language_not_the_region() -> None:
     assert all(is_english(t) for t in ("en", "en-US", "en_GB", "EN-in"))
     assert not any(is_english(t) for t in ("", "fr", "eng", "es-US", "ar-EG"))
+
+
+PACKAGE_DUMP = """Packages:
+  Package [org.demo] (5a1b2c):
+    versionName=2.7.1
+    install permissions:
+      android.permission.INTERNET: granted=true
+    User 0: ceDataInode=1234 installed=true
+      gids=[3003]
+      runtime permissions:
+        android.permission.POST_NOTIFICATIONS: granted=true, flags=[ USER_SET ]
+        android.permission.ACCESS_FINE_LOCATION: granted=false, flags=[ USER_SET ]
+        android.permission.READ_PHONE_STATE: granted=true, flags=[ SYSTEM_FIXED|GRANTED_BY_DEFAULT ]
+        android.permission.CAMERA: granted=true
+      enabledComponents:
+        org.demo.Other: granted=true
+"""
+
+
+class AppDataAdb(FakeAdb):
+    """A phone that answers `dumpsys package` with runtime permissions, and `pm clear`."""
+
+    def __init__(self, grant_fails: str = "") -> None:
+        super().__init__()
+        self.grant_fails = grant_fails
+
+    def run(self, *args: str, timeout: float = 30) -> bytes:
+        joined = " ".join(args)
+        if joined.startswith("shell dumpsys package"):
+            self.calls.append(args)
+            return PACKAGE_DUMP.encode()
+        if joined.startswith("shell pm clear"):
+            self.calls.append(args)
+            return b"Success\n"
+        if joined.startswith("shell pm grant"):
+            self.calls.append(args)
+            if self.grant_fails and args[-1] == self.grant_fails:
+                raise DeviceError("Operation not allowed")
+            return b""
+        return super().run(*args, timeout=timeout)
+
+
+def test_the_runtime_permissions_granted_are_read_and_fixed_ones_left_out() -> None:
+    phone = device(AppDataAdb())
+    assert phone.granted_permissions("org.demo") == (
+        "android.permission.POST_NOTIFICATIONS", "android.permission.CAMERA")
+    assert appdata.parse_granted("nothing here") == ()
+
+
+def test_clearing_an_apps_data_grants_its_permissions_again() -> None:
+    adb = AppDataAdb()
+    device(adb).clear_app_data("org.demo", ("android.permission.CAMERA",))
+    assert ("shell", "pm", "clear", "org.demo") in adb.calls
+    assert adb.calls[-1] == ("shell", "pm", "grant", "org.demo", "android.permission.CAMERA")
+    with pytest.raises(DeviceError, match="could not be granted again"):
+        device(AppDataAdb(grant_fails="android.permission.CAMERA")).clear_app_data(
+            "org.demo", ("android.permission.CAMERA",))
+
+
+def test_only_a_package_name_is_ever_cleared() -> None:
+    adb = AppDataAdb()
+    for bad in ("", "org.demo; rm -rf /", "demo", "org.demo com.other"):
+        with pytest.raises(DeviceError):
+            device(adb).clear_app_data(bad)
+    assert not any("clear" in " ".join(call) for call in adb.calls)

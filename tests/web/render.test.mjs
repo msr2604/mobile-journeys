@@ -403,13 +403,17 @@ test("how long a read of the phone's screen takes is one line, with a word when 
   assert.equal(line({screen_reads: null}), "");                 // a run from before reads were timed
 });
 
-test("loading the snapshot before each journey is one line, and so is having none", () => {
+test("putting the app back before each journey is one line, and so is having no way to", () => {
   const base = state([]);
   const lines = run => moreNumbers({...base, run: {...base.run, moves: 3, refused: 0, missed: 0, ...run}}, 0);
-  assert.ok(lines({extra: {restores: {count: 4, seconds: 50}}})
+  assert.ok(lines({extra: {restores: {count: 4, seconds: 50}}})            // a run from before
     .includes("Each journey starts from the snapshot: loaded 4 times again, 12.5 s each"));
-  assert.ok(lines({extra: {not_fresh: "no snapshot: settings may carry between journeys"}})
-    .includes("No snapshot: settings may carry between journeys"));
+  assert.ok(lines({extra: {restores: {kind: "snapshot", count: 4, seconds: 50}}})
+    .includes("Each journey starts from the snapshot: loaded 4 times again, 12.5 s each"));
+  assert.ok(lines({extra: {restores: {kind: "clear", count: 2, seconds: 3}}})
+    .includes("Each journey starts from the app's data cleared: 2 times, 1.5 s each · settings outside onboarding are not restored"));
+  assert.ok(lines({extra: {not_fresh: "no reset: settings may carry between journeys"}})
+    .includes("No reset: settings may carry between journeys"));
   assert.ok(!lines({extra: {restores: {count: 0, seconds: 0}}}).some(l => l.includes("snapshot")));
   assert.ok(!lines({}).some(l => l.includes("snapshot")));        // a run from before
 });

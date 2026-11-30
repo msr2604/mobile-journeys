@@ -129,10 +129,12 @@ export function moreNumbers(state, now) {
         (r.median_s > SLOW_READ_S ? " · slow: something else may be keeping this computer busy" : ""));
     }
     const ex = run.extra || {}, back = ex.restores;
-    if (back && back.count) {
+    if (back && back.count && back.kind === "clear") {
+      out.push(`Each journey starts from the app's data cleared: ${plural(back.count, "time")}, ${(back.seconds / back.count).toFixed(1)} s each · settings outside onboarding are not restored`);
+    } else if (back && back.count) {
       out.push(`Each journey starts from the snapshot: loaded ${plural(back.count, "time")} again, ${(back.seconds / back.count).toFixed(1)} s each`);
     } else if (ex.not_fresh) {
-      out.push(`No snapshot: settings may carry between journeys`);
+      out.push(`No reset: settings may carry between journeys`);
     }
     if (sp) {
       out.push(`Model: ${millions(sp.tokens_in)} tokens in · ${millions(sp.tokens_out)} out` +

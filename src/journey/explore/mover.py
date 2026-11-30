@@ -37,8 +37,9 @@ from journey.explore.capture import Capturer, LastMove
 from journey.explore.closing import Closer
 from journey.explore.executor import Executor, Outcome, target_of
 from journey.explore.no_effect import NoEffect
+from journey.explore.onboarding import Onboarding
 from journey.explore.recorder import Recorder, RunRecord, Step
-from journey.explore.replay import Replayer
+from journey.explore.replay import Recorded, Replayer
 from journey.explore.settle import settled_look
 from journey.explore.turn import TURN_SCHEMA, ActionType, JourneyState, Turn, Worked
 from journey.explore.verifier import Verifier
@@ -113,6 +114,8 @@ class Mover:
         self._fixed_list = fixed_list               # walk only what is listed: add nothing
         self._replayer = replayer                   # moves an earlier walk already made
         self._replaying = False                     # this move came from the replayer
+        # the first-launch screens, as the model first got past them (`onboarding.py`)
+        self._onboarding = Onboarding(guard.platform)
         self._acted_at = 0.0                        # when the last move was made
         self._probed: dict[str, Any] = {}           # what the probes found on this screen
         # pictures of each new screen under other settings (dark mode, larger text...)
@@ -172,6 +175,16 @@ class Mover:
         if self._replayer is not None:
             self._replayer.begin(journey_id)
 
+    def begin_onboarding(self) -> None:
+        """The app has just been opened, and its first-launch screens may show: the moves
+        past them follow the recipe of the last time, where the screens match it."""
+        self._onboarding.begin()
+
+    @property
+    def onboarding(self) -> dict[str, Any]:
+        """For run.json: the onboarding recipe and how often it was followed."""
+        return self._onboarding.note()
+
     def late_cost(self) -> float:
         """What second looks that finished after the last step cost."""
         return self._closer.late_cost()
@@ -212,6 +225,7 @@ class Mover:
             return Moved(JourneyState.COMPLETED)
         self._quiet.attempt_started()
         started = time.monotonic()
+        onboarding = setup and not goal          # the first-launch screens
         try:
             obs = self._observe(notices)
             kind = structure(obs.elements)
@@ -221,12 +235,8 @@ class Mover:
             looked = time.monotonic()
             fresh_start, self._fresh_start = self._fresh_start, False
             reopened, self._reopened = self._reopened, False
-            turn = self._replay(focus_id, obs, setup)
-            self._replaying = turn is not None
-            spent = Spent()
-            if turn is None:
-                turn, spent = self._decide(obs, focus_id, move, moves_max, history,
-                                           notices, setup, goal)
+            turn, spent = self._choose(obs, focus_id, move, moves_max, history, notices,
+                                       setup, goal)
         except (LLMError, DeviceError, ValueError) as err:
             if isinstance(err, PlanLimitError | NotRestoredError):
                 raise                        # no more moves: the run ends
@@ -253,8 +263,10 @@ class Mover:
             action = "app is ready" if setup else f"journey {turn.state.value}"
         else:
             outcome, action = self._act(turn, obs, notices)
-            if self._replaying and not outcome.done and self._replayer is not None:
-                self._replayer.missed(focus_id)      # the model decides the next move
+            if self._replaying and not outcome.done:
+                self._missed(focus_id, onboarding)   # the model decides the next move
+        if onboarding:
+            self._onboarded(turn, obs, outcome, ending)
         timing = (round(looked - started, 1), round(time.monotonic() - decided, 1),
                   round(time.monotonic() - started, 1))
         self._record_step(focus_id, turn, obs, action, outcome, showing,
@@ -366,12 +378,50 @@ class Mover:
             kind = structure(obs.elements)
         return obs, kind
 
-    def _replay(self, focus_id: str, obs: Observation, setup: bool) -> Turn | None:
-        """The next move of an earlier walk of this journey, when the screen matches it
-        (see journey.explore.replay). None: the model decides."""
-        if self._replayer is None or not focus_id or setup or not obs.elements:
+    def _choose(self, obs: Observation, focus_id: str, move: int, moves_max: int,
+                history: list[str], notices: list[str], setup: bool,
+                goal: str) -> tuple[Turn, Spent]:
+        """This move: the recipe's, where one is followed and the screen matches it, else
+        the model's."""
+        onboarding = setup and not goal
+        turn = self._replay(focus_id, obs, setup, onboarding)
+        self._replaying = turn is not None
+        if turn is not None:
+            return turn, Spent()
+        if onboarding:
+            self._onboarding.decided()
+        return self._decide(obs, focus_id, move, moves_max, history, notices, setup, goal)
+
+    def _missed(self, focus_id: str, onboarding: bool) -> None:
+        """A replayed move did not reach the phone (see Replayer.missed)."""
+        if onboarding:
+            self._onboarding.missed()
+        elif self._replayer is not None:
+            self._replayer.missed(focus_id)
+
+    def _replay(self, focus_id: str, obs: Observation, setup: bool,
+                onboarding: bool) -> Turn | None:
+        """The next move of an earlier walk of this journey (or of the first-launch
+        screens), when the screen matches it (see journey.explore.replay). None: the model
+        decides."""
+        if not obs.elements:
+            return None
+        if onboarding:
+            return self._onboarding.next(obs)
+        if self._replayer is None or not focus_id or setup:
             return None
         return self._replayer.next(focus_id, obs)
+
+    def _onboarded(self, turn: Turn, obs: Observation, outcome: Outcome, ending: bool) -> None:
+        """Keep a move past the first-launch screens for the recipe; at their end, the
+        recipe is made of them (`onboarding.py`)."""
+        if ending:
+            self._onboarding.end(obs, turn.screen, turn.state, turn.note)
+        elif outcome.done:
+            act = turn.action
+            self._onboarding.made(Recorded(screen=obs, name=turn.screen, kind=act.type.value,
+                                           target=outcome.target, text=act.text,
+                                           submit=act.submit, direction=act.direction))
 
     def _decide(self, obs: Observation, focus_id: str, move: int, moves_max: int,
                 history: list[str], notices: list[str],

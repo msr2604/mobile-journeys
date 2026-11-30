@@ -15,17 +15,17 @@ counted from source, and every command that walks an app is Android only.
 | `journey apps` | list the apps journey knows: built-in and yours |
 | `journey doctor` | check that this machine is ready |
 | `journey snapshot save NAME` / `journey snapshot list` | save the emulator as it is now, for walks to start from; list its snapshots |
-| `journey run APP [--snapshot NAME] [--rewalk] [--capture LIST] [--serial ID] [--source FOLDER]` | all three stages, then coverage and the report. The emulator and the app are checked first, before research spends anything, including that the phone and the app are in English (see [SAFETY.md](SAFETY.md), "Another language"). With `--platform ios`: research and the source count, no walk |
+| `journey run APP [--snapshot NAME] [--reset clear\|snapshot] [--rewalk] [--capture LIST] [--serial ID] [--source FOLDER]` | all three stages, then coverage and the report. The emulator and the app are checked first, before research spends anything, including that the phone and the app are in English (see [SAFETY.md](SAFETY.md), "Another language"). With `--platform ios`: research and the source count, no walk |
 | `journey research APP` | stage 1: journeys from public information |
 | `journey analyze APP [--platform ios] [--source FOLDER] [--version-tag V]` | stage 2: screens and paths from the source code (cloned, or a folder you name; with `--version-tag`, at the tag for that app version: a clone that is already there is moved to it, and when no tag matches, that is said) |
-| `journey explore APP [--snapshot NAME] [--rewalk] [--capture LIST] [--serial ID]` | stage 3: the agent walks the journeys (Android only); `--rewalk` walks every journey again, not only new ones. `--snapshot` names the starting point for this run instead of the one that is set. `--capture` also keeps each new screen another way during this walk: `dark`, `large-text`, `motion`, `language=CODE` (default: nothing; `journey build` makes one second pass for what its modules need) |
+| `journey explore APP [--snapshot NAME] [--reset clear\|snapshot] [--rewalk] [--capture LIST] [--serial ID]` | stage 3: the agent walks the journeys (Android only); `--rewalk` walks every journey again, not only new ones. `--snapshot` names the starting point for this run instead of the one that is set. `--reset` says how the app is put back between journeys: its data cleared (the default) or the snapshot loaded again ([SAFETY.md](SAFETY.md)). `--capture` also keeps each new screen another way during this walk: `dark`, `large-text`, `motion`, `language=CODE` (default: nothing; `journey build` makes one second pass for what its modules need) |
 | `journey serve [--port 8787]` | the live dashboard. When journey is updated on disk while it runs, the page says to restart it (Ctrl-C, then `journey serve` again) |
 | `journey status APP` / `journey watch APP` | the journey list in the terminal, once or live |
 | `journey stop APP` | ask the running stage to stop after its current step |
 | `journey report APP` | rebuild coverage and the report of the latest run |
 | `journey score APP [--fill] [--init] [--json]` | how right the run was, against an answer key you fill in; `--fill` asks you the open questions one at a time |
 | `journey modules [--json]` | list the modules: what each finds out and how to pick it |
-| `journey build APP [--with LIST] [--journey ID] [--rewalk] [--no-walk] [--snapshot NAME] [--serial ID]` | run modules on the walked journeys. `LIST` is module names separated by commas (`reader,colours:dark,localization:fr`, or `all`); with no list, the modules that judge the light walk, so the phone is not needed again |
+| `journey build APP [--with LIST] [--journey ID] [--rewalk] [--no-walk] [--snapshot NAME] [--reset clear\|snapshot] [--serial ID]` | run modules on the walked journeys. `LIST` is module names separated by commas (`reader,colours:dark,localization:fr`, or `all`); with no list, the modules that judge the light walk, so the phone is not needed again |
 | `journey use MODULE --png FILE [--tree JSON] [--want TEXT] [--language CODE] [--json]` | one module on one screenshot from anywhere: no app, no walk, no phone |
 | `journey scorecard APP [--json] [--save FILE]` | the accessibility findings against the WCAG 2.2 rules |
 | `journey reflect APP` | suggest changes to journey itself from the latest run |
@@ -54,6 +54,7 @@ All optional, as environment variables:
 | `JOURNEY_EXPLORE_EFFORT` | `medium` | effort for the agent's moves (hundreds of calls) |
 | `JOURNEY_ACCESS_EFFORT` | `medium` | effort for the modules' own model calls |
 | `JOURNEY_SNAPSHOT` | none | the emulator snapshot every walk starts from (`journey snapshot save NAME`) |
+| `JOURNEY_RESET` | `clear` | how the app is put back between journeys: `clear` its data, or load the `snapshot` again |
 | `JOURNEY_QUIET_SECONDS` | `120` | the stop rule: how long "nothing new" lasts |
 | `JOURNEY_RESEARCH_PARALLEL` | `4` | research searches run at once |
 | `JOURNEY_MAX_MOVES` | `30` | most moves for one journey (a safety valve, not a goal) |

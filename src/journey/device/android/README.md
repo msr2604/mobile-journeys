@@ -32,4 +32,5 @@ phone.close()
 | `reader.py` | an `Adb` | the screen's UiAutomator XML: `uiautomator dump`, or the faster helper |
 | `uitree.py` | UiAutomator XML | a flat list of `Element`s, named as TalkBack would read them |
 | `showing.py` | `dumpsys activity top` | the resumed activity and the fragments really visible |
+| `appdata.py` | a package | the runtime permissions it holds (`dumpsys package`); its data cleared (`pm clear`) and those granted again |
 | `settings.py` | a `Condition` | `settings put`, `cmd uimode`, `cmd locale`; `applied` puts them back; `not_english` |

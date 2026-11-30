@@ -7,6 +7,8 @@ What it enforces (the words are in journey.safety.rules):
 - a yes-button next to a question about one of those is refused; only a "no" may answer it
 - permission dialogs: only "deny"
 - clearing or deleting the user's own data only in a restorable run; the account, never
+- between journeys, the app's local data is cleared on the emulator (`check_reset`): only
+  the app under test's, never another package's
 - typing: short plain text, never into a field for a password, a code or a card, Enter
   only in a search field
 - clearing a field (deleting what it holds, nothing sent): only a text field of the app
@@ -138,6 +140,14 @@ class Guard:
         if submit and not rules.SEARCH_FIELD_RX.search(self._names_of(el)):
             return _refuse("Enter is only pressed in a search field")
         self._typed.add(normalise(text))
+        return ALLOW
+
+    def check_reset(self, package: str) -> Verdict:
+        """Clearing an app's local data on the emulator, between journeys (as a fresh
+        install has it). Only the app under test: never another app, nor the system's."""
+        if not package or package != self.app_package:
+            return _refuse(f"only the data of the app under test ({self.app_package}) is "
+                           f"ever cleared, not {package or 'an unnamed package'}'s")
         return ALLOW
 
     def check_clear(self, el: Element) -> Verdict:
