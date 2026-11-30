@@ -24,7 +24,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from journey.coverage.text import saved_words, seen_by_text
+from journey.coverage.text import WordReader, saved_words
 from journey.source.model import Scope, SourceMap
 
 
@@ -38,16 +38,17 @@ class Seen(NamedTuple):
 
 def seen_from_steps(steps: Iterable[Mapping[str, Any]], source: SourceMap | None = None,
                     run_root: Path | None = None) -> list[Seen]:
-    """What the referee saw at each step. Given the source map and the run's folder, a step
-    whose saved screen (`tree`) shows a screen's own words sees that screen too; only while
-    one of the app's screens is in front."""
-    worded = source is not None and any(s.texts for s in source.screens)
+    """What the referee saw at each step of one walk. Given the source map and the run's
+    folder, a step whose saved screen (`tree`) shows a screen's own words sees that screen
+    too; only while one of the app's screens is in front (journey.coverage.text)."""
+    words = WordReader(source) if source is not None else None
     seen = []
     for s in steps:
         showing = tuple(s.get("showing", ()))
         by_text: tuple[str, ...] = ()
-        if worded and source is not None and run_root is not None and showing and s.get("tree"):
-            by_text = seen_by_text(source, saved_words(run_root / s["tree"]))
+        if words is not None and words.own and run_root is not None and showing \
+                and s.get("tree"):
+            by_text = words.seen(saved_words(run_root / s["tree"]))
         seen.append(Seen(showing, bool(s.get("fresh_start")), by_text))
     return seen
 
