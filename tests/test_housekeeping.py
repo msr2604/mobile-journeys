@@ -49,6 +49,22 @@ def test_traffic_days_are_added_and_a_newer_number_replaces_an_older_one(
     assert traffic.parse({"message": "Not Found"}, "views") == {}
 
 
+def test_a_token_github_turns_away_says_what_to_fix_not_a_traceback(
+        monkeypatch: Any, tmp_path: Path, capsys: Any) -> None:
+    traffic = script("traffic")
+    monkeypatch.setenv("TRAFFIC_TOKEN", "t")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "owner/name")
+
+    def not_found(repo: str, kind: str, token: str) -> None:
+        raise traffic.urllib.error.HTTPError("u", 404, "Not Found", {}, None)
+
+    monkeypatch.setattr(traffic, "fetch", not_found)
+    assert traffic.main(["traffic.py", str(tmp_path)]) == 1
+    said = capsys.readouterr().err
+    assert "cannot read the traffic of owner/name" in said
+    assert "Administration" in said
+
+
 def test_the_traffic_script_does_nothing_without_a_token(monkeypatch: Any,
                                                          tmp_path: Path) -> None:
     traffic = script("traffic")

@@ -20,6 +20,7 @@ import csv
 import json
 import os
 import sys
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -67,6 +68,15 @@ def fetch(repo: str, kind: str, token: str) -> dict[str, object]:
     return data
 
 
+def refused(code: int, repo: str) -> str:
+    """What to fix when GitHub turns the token away, said once instead of a traceback."""
+    if code in (401, 403, 404):    # GitHub answers 404 for a repository a token cannot see
+        return (f"::error::TRAFFIC_TOKEN cannot read the traffic of {repo} (HTTP {code}). "
+                "Check that the token has not expired, that its repository access includes "
+                "this repository, and that it has 'Administration: Read-only' (RELEASING.md).")
+    return f"::error::GitHub answered HTTP {code} when asked for the traffic of {repo}"
+
+
 def main(argv: list[str]) -> int:
     token, repo = os.environ.get("TRAFFIC_TOKEN", ""), os.environ.get("GITHUB_REPOSITORY", "")
     if len(argv) != 2 or not token or not repo:
@@ -77,7 +87,12 @@ def main(argv: list[str]) -> int:
     folder.mkdir(parents=True, exist_ok=True)
     for kind in KINDS:
         path = folder / f"{kind}.csv"
-        rows = merge(read(path), parse(fetch(repo, kind, token), kind))
+        try:
+            answer = fetch(repo, kind, token)
+        except urllib.error.HTTPError as error:
+            print(refused(error.code, repo), file=sys.stderr)
+            return 1
+        rows = merge(read(path), parse(answer, kind))
         write(path, rows)
         print(f"{kind}: {len(rows)} days kept")
     return 0
