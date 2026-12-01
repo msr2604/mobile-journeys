@@ -53,6 +53,13 @@ The model never sees the screen. Code compares its pick with what the walk did, 
 control with no name, or a name that points the wrong way, shows up as a step that cannot
 be found.
 
+In the `by-ear` walk the agent hears a screen in parts of at most 120 items (to keep each
+move cheap). It asks for the next part by answering "wait" with the text "more" (or "from
+N" for item N, "start" for the top), as a person swipes on; nothing on the phone is
+pressed, and any item of the screen can be used, whichever part was heard last. So a
+panel read after hundreds of map markers can still be reached. How the walk ended is
+still judged by code and the second look.
+
 ## How close it is to TalkBack
 
 Measured on 20 native screens of Wikipedia for Android (TalkBack 17, API 37 emulator,

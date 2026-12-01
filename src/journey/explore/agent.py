@@ -43,14 +43,17 @@ from journey.device.port import Device
 from journey.errors import DeviceError, NotRestoredError, PlanLimitError
 from journey.explore import prompts
 from journey.explore.mover import ACTOR, SETTLE_SECONDS, Mover
+from journey.explore.onboarding import BACK_TO_START
 from journey.explore.recorder import Recorder, RunRecord, screen_reads
 from journey.explore.replay import Replayer
+from journey.explore.start_state import differs
 from journey.explore.turn import JourneyState
 from journey.explore.verifier import Verifier
 from journey.explore.view import Probe, ScreenView, Variant
 from journey.imaging import theme_of
 from journey.llm import LLM
 from journey.safety import Guard
+from journey.screen import Observation
 from journey.stopping import QuietWindow
 
 MAX_FAILURES = 3                 # model or phone failures in a row before the run stops
@@ -60,6 +63,7 @@ SETUP_MOVES = 12                 # moves it may spend getting past first-launch 
 # six in the app only, all in such places). Only in a walk that may add to the list.
 INVENTORY_MOVES = 15
 THEME_MOVES = 10                 # moves it may spend switching the app's own theme
+BACK_MOVES = 5                   # moves it may spend putting the app back as the walk began
 THEME_JUDGED_BY = 3              # the last screens of a journey that say which theme it is
 # How the app is put back between journeys (`fresh_phone`): its data cleared, or the
 # walk's emulator snapshot loaded again.
@@ -130,6 +134,9 @@ class Explorer:
         self._set_up = True              # ...and the app is past first-launch screens
         self._setup_acted = False        # getting ready took moves: a restored app needs them
         self._theme_from = ""            # the theme the app showed, when it had to be switched
+        self._start_look: Observation | None = None  # the app's first screen, once ready
+        self._back_failed = False        # the model could not put the app back as it began
+        self._start_differs = ""         # how the app differs from it now, after a reset
         if fresh_phone is None:
             record.extra["not_fresh"] = NOT_RESET
         else:                            # how each journey starts afresh, and what it cost
@@ -191,24 +198,88 @@ class Explorer:
         run must stop, or ""."""
         notices: list[str] = []
         self._mover.restart_app(notices, fresh=self._fresh_phone is not None and self._clean)
-        return self._first_launch(notices) or self._keep_theme()
+        halt = self._first_launch(notices)
+        look = self._mover.last_look
+        if self._fresh_phone is not None and look is not None and look.elements:
+            self._start_look = look          # what each reset is compared with
+        return halt or self._keep_theme()
 
     def _first_launch(self, notices: list[str]) -> str:
         """The moves past onboarding and first-launch prompts, from the app just opened.
         The model makes them the first time; after that they follow its recipe where the
         screens match (`onboarding.py`). Returns why the whole run must stop, or ""."""
         self._book.set_phase("explore", "getting the app ready", ACTOR)
-        self._mover.begin_onboarding()
+        self._mover.begin_recipe()
         history: list[str] = []
-        for move in range(self._setup_moves):
-            halt = self._halt_reason()
+        try:
+            for move in range(self._setup_moves):
+                halt = self._halt_reason()
+                if halt:
+                    return halt
+                result = self._mover.move("", move, self._setup_moves, history, notices,
+                                          setup=True)
+                if result.state is not JourneyState.WORKING:
+                    break                    # the main screen is showing (or cannot be reached)
+                self._setup_acted = True     # a snapshot loaded again shows them again
+        finally:
+            self._mover.end_recipe()
+        return ""
+
+    def _back_to_start(self, notices: list[str]) -> str:
+        """After a reset: is the app's first screen as it was at the start of the walk
+        (`start_state.py`)? Where it is clearly not (a full map now empty), the agent gets
+        a few moves to bring it back, kept as a recipe for the next resets. Where that
+        does not work, the run says so, and which journeys started from the other state.
+        Returns why the whole run must stop, or ""."""
+        self._start_differs = ""
+        if self._start_look is None:
+            return ""
+        now = self._mover.look_now()
+        why = differs(self._start_look, now, self._mover.profile) if now is not None else ""
+        note = self._record.extra.setdefault(
+            "start_state", {"checked": 0, "differed": 0, "put_back": 0})
+        note["checked"] += 1
+        if not why:
+            return ""
+        note["differed"] += 1
+        if not self._back_failed:
+            halt, why = self._put_back(why, notices)
             if halt:
                 return halt
-            result = self._mover.move("", move, self._setup_moves, history, notices, setup=True)
-            if result.state is not JourneyState.WORKING:
-                break                        # the main screen is showing (or cannot be reached)
-            self._setup_acted = True         # a snapshot loaded again shows them again
+        if why:
+            self._start_differs = why
+            note["note"] = why
+        else:
+            note["put_back"] += 1
         return ""
+
+    def _put_back(self, why: str, notices: list[str]) -> tuple[str, str]:
+        """The agent's moves (or their recipe) to bring the app back as the walk began.
+        Returns why the whole run must stop (or ""), and how the app still differs ("" when
+        it is back)."""
+        self._book.set_phase("explore", "putting the app back as the walk began", ACTOR)
+        self._mover.begin_recipe(BACK_TO_START)
+        goal = prompts.back_to_start_goal(why)
+        history: list[str] = []
+        still = why
+        try:
+            for move in range(BACK_MOVES):
+                halt = self._halt_reason()
+                if halt:
+                    return halt, why
+                result = self._mover.move("", move, BACK_MOVES, history, notices, setup=True,
+                                          goal=goal)
+                if result.state is not JourneyState.WORKING:
+                    break
+            now = self._mover.look_now()
+            still = differs(self._start_look, now, self._mover.profile) \
+                if now is not None and self._start_look is not None else why
+        finally:
+            by_model = self._mover.end_recipe(worked=not still)
+        if still and by_model:
+            self._back_failed = True         # the model could not: it is not asked again
+        self._mover.start_here(fresh=True)   # the journey starts here, as after the reset
+        return "", still
 
     def _start(self, notices: list[str], theme: bool = True) -> str:
         """Open the app for a journey (or a look around) from the walk's start.
@@ -265,6 +336,9 @@ class Explorer:
             if halt:
                 return halt
             self._mover.restart_app(notices, fresh=True)
+        halt = self._back_to_start(notices)
+        if halt:
+            return halt
         if not theme:
             return ""                        # the next journey switches the theme
         self._set_up = True
@@ -395,6 +469,9 @@ class Explorer:
         if halt:
             self._book.set_status(journey.id, Status.PROPOSED, "", ACTOR, run_id)
             return halt
+        if self._start_differs:              # it starts from another state than the rest
+            self._record.extra["start_state"].setdefault("journeys", {})[journey.id] = \
+                self._start_differs
         for move in range(self._max_moves):
             halt = self._halt_reason()
             if halt:

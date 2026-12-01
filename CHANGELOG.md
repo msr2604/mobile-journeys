@@ -360,3 +360,28 @@ First public version, created by Mayuresh Raut.
   system's bundle is used. A failed send says which part went and which did not.
 - `make bench` (`journey bench`): an offline benchmark of the built-in apps' saved source
   maps and the answer keys' numbers, written to `bench/results.json`.
+- After a clear the app is put back as the walk found it, not only past its first-launch
+  screens. The walk keeps the app's first screen once it was ready, and after each reset
+  code compares the screen in front with it, coarsely: another screen, or a kind of item
+  it had many of (map markers, list rows) down to less than half. A map that opened full
+  and opens empty after a clear is a difference. The agent then gets a few moves to
+  bring it back (signed out, under the guard; usually a "my location" or refresh
+  control), and those moves are a recipe followed after the next resets. Where it cannot
+  be done, the agent is not asked again, and `run.json` says how the app differed and
+  which journeys started that way (`start_state`).
+- The first-launch recipe is now followed alone after a clear (in one walk it never was,
+  `by_recipe` 0 of 10). Two causes: a dialog drawn with no id at all (a Compose "What's
+  New" box) had controls the replay could not name, so every move went back to the
+  model; such a control is now named by its screen and its place, and found again only
+  when it also says the same words. And a dialog that shows only some of the times is an
+  optional step: when it does not show, its move is skipped and the recipe still counts
+  as followed; when the model meets a new one, the old recipe's other moves are kept.
+- A walk by ear reaches every item of a long screen. A screen is read in parts of 120
+  items, as before, but the agent can now ask for the next part ("wait" with the text
+  "more", or "from N") with nothing pressed on the phone; before, it was told to
+  scroll, which moved the map and not the reading, so a stop's panel behind 290 map
+  markers could not be reached.
+- A journey that needs something there first (a starred item, a recent search) is told
+  that the app was reset: it makes it true first with the fewest safe moves, or stops as
+  `precondition` saying what was missing. A walk by ear that stops that way says so in
+  its "not checked" line (explore prompts `explore-15`).
