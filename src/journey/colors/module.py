@@ -8,7 +8,7 @@ It also judges one screenshot from anywhere.
 """
 
 from journey.colors.contrast import can_measure
-from journey.colors.review import ColourReview, review
+from journey.colors.review import VERSION, ColourReview, review
 from journey.llm import LLMError
 from journey.module import (
     MINOR,
@@ -130,4 +130,5 @@ COLOURS = Module(
            "low_contrast_text": ("1.4.3",), "icon_contrast": ("1.4.11",),
            "field_contrast": ("1.4.11",), "low_contrast_part": ("1.4.11",),
            "colour_only": ("1.4.1",), "states_look_alike": ("1.4.1",),
-           "vanishes": ("1.4.1",), "low_contrast": ("1.4.11",)})
+           "vanishes": ("1.4.1",), "low_contrast": ("1.4.11",)},
+    version=VERSION)

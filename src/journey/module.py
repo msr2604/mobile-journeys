@@ -275,11 +275,16 @@ class Module:
     rules: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     #                                              the WCAG 2.2 rules each kind of finding
     #                                              bears on: {"contrast": ("1.4.3",)}
+    version: str = "1"                           # bumped whenever how it judges changes
+    #                                              (its prompt's VERSION, when it has one):
+    #                                              a build judges again what an older
+    #                                              version judged, and keeps the rest
 
     def info(self) -> dict[str, Any]:
         """What a person choosing modules needs to know."""
         return {"key": self.key, "label": self.label, "about": self.about, "who": self.who,
                 "walk": self.walk, "walks": list(self.walks), "uses_model": self.uses_model,
+                "version": self.version,
                 "opt_in": self.opt_in,
                 "journeys": self.judge is not None, "screenshots": self.judge_shot is not None,
                 "rules": sorted({rule for rules in self.rules.values() for rule in rules})}

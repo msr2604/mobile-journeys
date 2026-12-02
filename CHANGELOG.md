@@ -385,3 +385,10 @@ First public version, created by Mayuresh Raut.
   that the app was reset: it makes it true first with the fewest safe moves, or stops as
   `precondition` saying what was missing. A walk by ear that stops that way says so in
   its "not checked" line (explore prompts `explore-15`).
+- `journey build` judges only what changed: a result is kept when its walk run, the light
+  walk it was compared with and the module's `version` (new) are all as when it was
+  judged. "Not checked" is always tried again, `--rewalk` judges again what it walks, and
+  `--rejudge` judges everything again. The build says how many results it judged and
+  how many it kept, and so does the dashboard while it judges. Results saved before
+  modules had a version count as current on that point: they were judged the way modules
+  judge today.

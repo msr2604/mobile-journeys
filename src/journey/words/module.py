@@ -19,7 +19,7 @@ from journey.module import (
     verdict_of,
 )
 from journey.screen import texts_of
-from journey.words.review import WordsReview, review
+from journey.words.review import VERSION, WordsReview, review
 
 NO_SCREENS = ("the walk did not save its screens, so there are no words to read: walk the "
               "journey again")
@@ -70,4 +70,4 @@ WORDS = Module(
     # person without a way to put it right (3.3.3); only some also fail to say what went
     # wrong (3.3.1), and which it was is not saved, so it is not counted there
     rules={"two_names": ("3.2.4",), "unclear_error": ("3.3.3",),
-           "unclear_action": ("2.4.6",)})
+           "unclear_action": ("2.4.6",)}, version=VERSION)

@@ -4,7 +4,7 @@ It judges the screens of a walk made with the phone's text at its largest: is an
 cut off, overlapping or out of reach? It also judges one screenshot taken that way.
 """
 
-from journey.layout.review import LayoutReview, review
+from journey.layout.review import VERSION, LayoutReview, review
 from journey.llm import LLMError
 from journey.module import (
     MINOR,
@@ -109,4 +109,4 @@ LAYOUT = Module(
     about="Each screen with text at 200%: is anything cut off, overlapping or out of reach?",
     who="people with low vision", judge=_judge, judge_shot=_judge_shot,
     walk="large-text", walks=("large-text",),
-    rules=dict.fromkeys(KINDS, ("1.4.4",)))
+    rules=dict.fromkeys(KINDS, ("1.4.4",)), version=VERSION)

@@ -7,7 +7,7 @@ it can tell which texts did not change. It also judges one screenshot, told its 
 """
 
 from journey.llm import LLMError
-from journey.localization.review import LocalizationReview, review
+from journey.localization.review import VERSION, LocalizationReview, review
 from journey.module import (
     MINOR,
     SERIOUS,
@@ -97,4 +97,4 @@ LOCALIZATION = Module(
     about="Each screen with the app in another language: is it translated, and does it fit?",
     who="people who use the app in another language",
     judge=_judge, judge_shot=_judge_shot, walk="language=", walks=("language=",),
-    reference=True, opt_in=True)
+    reference=True, opt_in=True, version=VERSION)

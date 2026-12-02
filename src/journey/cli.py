@@ -146,6 +146,9 @@ def _module_commands(sub: Any, app_command: Callable[[str, str],
     build.add_argument("--serial", default="", help="emulator serial (default: the only one)")
     build.add_argument("--rewalk", action="store_true",
                        help="make every walk the modules need again, even when one is saved")
+    build.add_argument("--rejudge", action="store_true",
+                       help="judge every result again, even one whose walk and module are "
+                            "unchanged since it was judged")
     build.add_argument("--no-walk", action="store_true",
                        help="never touch the phone: judge saved walks only")
     build.add_argument("--snapshot", default="",
@@ -426,7 +429,7 @@ def _build(ctx: pipeline.Context, args: argparse.Namespace) -> int:
         results = pipeline.build(ctx, picked, tuple(args.journey), args.serial, args.rewalk,
                                  walk=not args.no_walk, snapshot=args.snapshot,
                                  say=print, warn=lambda line: print(line, file=sys.stderr),
-                                 reset=args.reset)
+                                 reset=args.reset, rejudge=args.rejudge)
     counts = results["scorecard"]["counts"]
     print(f"build: {len(results['journeys'])} journeys have results; accessibility "
           f"scorecard: {counts['fails']} rules with evidence against them, "

@@ -25,7 +25,10 @@ print(builder.out_of_date_line(stale, "wikipedia"))
 ```
 
 The builder knows no module: it is handed picks, calls each one's `judge`, and stores what
-comes back. A walk is made once and judged as often as wanted. Without a `Walker`, a
+comes back. A walk is made once and judged as often as wanted. A result is judged again
+only when something it was judged on changed (the walk's run, the light walk it was
+compared with, the module's `version`) or it said "not checked"; `rejudge=True` judges
+every one again. Without a `Walker`, a
 module whose walk is missing says "not checked". Walks made for modules live under
 `walks/<walk>/`, on a scratch copy of the journey list, so the real list is never touched.
 

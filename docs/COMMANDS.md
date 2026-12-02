@@ -25,7 +25,7 @@ counted from source, and every command that walks an app is Android only.
 | `journey report APP` | rebuild coverage and the report of the latest run |
 | `journey score APP [--fill] [--init] [--json]` | how right the run was, against an answer key you fill in; `--fill` asks you the open questions one at a time |
 | `journey modules [--json]` | list the modules: what each finds out and how to pick it |
-| `journey build APP [--with LIST] [--journey ID] [--rewalk] [--no-walk] [--snapshot NAME] [--reset clear\|snapshot] [--serial ID]` | run modules on the walked journeys. `LIST` is module names separated by commas (`reader,colours:dark,localization:fr`, or `all`); with no list, the modules that judge the light walk, so the phone is not needed again |
+| `journey build APP [--with LIST] [--journey ID] [--rewalk] [--rejudge] [--no-walk] [--snapshot NAME] [--reset clear\|snapshot] [--serial ID]` | run modules on the walked journeys. `LIST` is module names separated by commas (`reader,colours:dark,localization:fr`, or `all`); with no list, the modules that judge the light walk, so the phone is not needed again. A result whose walk and module have not changed since it was judged is kept, not judged again ("not checked" is always tried again); the build says how many it judged and kept. `--rejudge` judges every one again |
 | `journey use MODULE --png FILE [--tree JSON] [--want TEXT] [--language CODE] [--json]` | one module on one screenshot from anywhere: no app, no walk, no phone |
 | `journey scorecard APP [--json] [--save FILE]` | the accessibility findings against the WCAG 2.2 rules |
 | `journey reflect APP` | suggest changes to journey itself from the latest run |

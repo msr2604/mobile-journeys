@@ -14,7 +14,7 @@ from journey.builder.results import now, one_at_a_time, read_results, save
 from journey.builder.saved import material
 from journey.builder.steps import Material
 from journey.errors import ConfigError
-from journey.module import LIGHT, Module, Result, Shot, Tools, Walked, not_checked
+from journey.module import LIGHT, UNKNOWN, Module, Result, Shot, Tools, Walked, not_checked
 from journey.platform import PlatformProfile
 from journey.screen import Observation, screen_from_dict
 from journey.workspace import AppSpace
@@ -38,8 +38,9 @@ class Watch(Protocol):
         """The walks that will be made, in order, and how many journeys are judged."""
         ...
 
-    def judging(self, done: int, total: int, journey: str) -> None:
-        """The walks are over: `done` of `total` journeys are judged; `journey` is next."""
+    def judging(self, done: int, total: int, journey: str, tally: str = "") -> None:
+        """The walks are over: `done` of `total` journeys are judged; `journey` is next.
+        `tally`: how many results so far were judged and how many kept ("" before any)."""
         ...
 
 
@@ -47,7 +48,7 @@ class Unwatched:
     def plan(self, walks: Sequence[str], journeys: int) -> None:
         pass
 
-    def judging(self, done: int, total: int, journey: str) -> None:
+    def judging(self, done: int, total: int, journey: str, tally: str = "") -> None:
         pass
 
 
@@ -67,26 +68,28 @@ def journeys_of(book: dict[str, Any], journey_ids: Sequence[str] = ()) -> list[d
 def build(space: AppSpace, book: dict[str, Any], picked: Sequence[Picked], rules: Rules,
           tools: Tools, journey_ids: Sequence[str] = (), walker: Walker | None = None,
           rewalk: bool = False, say: Say = lambda line: None,
-          watch: Watch | None = None) -> dict[str, Any]:
+          watch: Watch | None = None, rejudge: bool = False) -> dict[str, Any]:
     """Run the picked modules on the named journeys (default: every completed journey).
 
     `rules`: every module's rules, for the scorecard. `walker`: makes a walk that is
     missing, or a second pass whose pictures are older than the journey's light walk (None:
     nothing is walked; modules whose walk is missing say "not checked").
-    `rewalk`: make every needed walk again, even when one is saved. `watch` is told the
-    plan and how far the judging is. Returns all results."""
+    `rewalk`: make every needed walk again, even when one is saved (and so judge it again).
+    A result that is still current is kept, not judged again (`still_current`);
+    `rejudge`: judge every one again all the same. `watch` is told the plan and how far
+    the judging is. Returns all results."""
     for p in picked:
         if p.module.judge is None:
             raise ConfigError(f"{p.module.key} judges single screenshots only: use "
                               f"`journey use {p.module.key} --png FILE`")
     with one_at_a_time(space):
         return _build(space, journeys_of(book, journey_ids), picked, rules, tools, walker,
-                      rewalk, say, watch or Unwatched())
+                      rewalk, say, watch or Unwatched(), rejudge)
 
 
 def _build(space: AppSpace, journeys: list[dict[str, Any]], picked: Sequence[Picked],
            rules: Rules, tools: Tools, walker: Walker | None, rewalk: bool,
-           say: Say, watch: Watch) -> dict[str, Any]:
+           say: Say, watch: Watch, rejudge: bool) -> dict[str, Any]:
     walks = walks_needed(picked)
     platform = tools.platform
     watch.plan(walks_to_make(space, walks, journeys, rewalk, platform)
@@ -95,7 +98,7 @@ def _build(space: AppSpace, journeys: list[dict[str, Any]], picked: Sequence[Pic
     asked = _make_walks(space, walks, journeys, walker, rewalk, platform, say, why_not)
     have = _gather(space, walks, journeys, asked, platform, why_not)
     return _judge_all(space, journeys, picked, rules, tools, have, why_not,
-                      walker is not None, say, watch)
+                      walker is not None, say, watch, rejudge)
 
 
 def _make_walks(space: AppSpace, walks: Sequence[str], journeys: list[dict[str, Any]],
@@ -161,29 +164,64 @@ def _gather(space: AppSpace, walks: Sequence[str], journeys: list[dict[str, Any]
 def _judge_all(space: AppSpace, journeys: list[dict[str, Any]], picked: Sequence[Picked],
                rules: Rules, tools: Tools, have: dict[Key, Material | None],
                why_not: dict[Key, str], could_walk: bool, say: Say,
-               watch: Watch) -> dict[str, Any]:
-    """Hand each picked module its walk of each journey, and file what it says."""
+               watch: Watch, rejudge: bool) -> dict[str, Any]:
+    """Hand each picked module its walk of each journey, and file what it says. A result
+    that is still current is kept as it is (unless `rejudge`)."""
     results = read_results(space)
     results.setdefault("journeys", {})
+    judged = kept = 0
     for number, j in enumerate(journeys):
-        watch.judging(number, len(journeys), j.get("name", j["id"]))
+        watch.judging(number, len(journeys), j.get("name", j["id"]), tally(judged, kept))
         entry = results["journeys"].setdefault(j["id"], {})
         entry["name"] = j.get("name", j["id"])
         filed = entry.setdefault("results", {})
         try:
             for p in picked:
-                found = have.get((p.walk, j["id"]))
-                result = _judge(p, found, have.get((LIGHT, j["id"])), tools,
-                                why_not.get((p.walk, j["id"]), ""), could_walk)
+                found, plain = have.get((p.walk, j["id"])), have.get((LIGHT, j["id"]))
+                light_run = plain.run if plain is not None and p.walk != LIGHT else ""
+                if not rejudge and still_current(filed.get(p.key), p, found, light_run):
+                    filed[p.key]["label"] = p.label
+                    kept += 1
+                    continue
+                result = _judge(p, found, plain, tools, why_not.get((p.walk, j["id"]), ""),
+                                could_walk)
                 filed[p.key] = {"module": p.module.key, "label": p.label, "walk": p.walk,
-                                "run": found.run if found else "", "at": now(),
+                                "run": found.run if found else "", "light_run": light_run,
+                                "version": p.module.version, "at": now(),
                                 **result.to_dict()}
+                judged += 1
                 say(f"{entry['name']}: {p.label}: {result.verdict}")
         finally:
             save(space, results, rules)          # what is done is kept if a call fails
     save(space, results, rules)
-    watch.judging(len(journeys), len(journeys), "")
+    watch.judging(len(journeys), len(journeys), "", tally(judged, kept))
+    if judged or kept:
+        say(f"modules: {tally(judged, kept)}"
+            + (" (nothing they were judged on changed; --rejudge judges them again)"
+               if kept else ""))
     return results
+
+
+def tally(judged: int, kept: int) -> str:
+    """How many results a build judged and how many it kept ("3 judged, 5 kept as
+    current"; "" before any)."""
+    return f"{judged} judged, {kept} kept as current" if judged or kept else ""
+
+
+def still_current(filed: Any, p: Picked, found: Material | None, light_run: str) -> bool:
+    """A result filed earlier is still the answer, so it is not judged again: it is for
+    the same module and walk, it was judged on the walk that would be judged now, against
+    the same light walk (for a module handed it), by the same version of the module.
+
+    A result that says "not checked" never is: it is always tried again. One filed before
+    results recorded a version (or the light walk) counts as current on that point: as far
+    as is known, it was judged the way the module judges today."""
+    return (isinstance(filed, dict) and found is not None
+            and filed.get("verdict") != UNKNOWN
+            and filed.get("module") == p.module.key and filed.get("walk") == p.walk
+            and filed.get("run") == found.run
+            and filed.get("light_run", light_run) == light_run
+            and filed.get("version", p.module.version) == p.module.version)
 
 
 def _judge(p: Picked, found: Material | None, plain: Material | None, tools: Tools,

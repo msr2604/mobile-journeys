@@ -288,9 +288,9 @@ class _BuildWatch:
         made = dict.fromkeys(CAPTURE if captured_in_walk(w) else w for w in walks)
         self._activity.plan([*(walk_step(w) for w in made), JUDGE])
 
-    def judging(self, done: int, total: int, journey: str) -> None:
+    def judging(self, done: int, total: int, journey: str, tally: str = "") -> None:
         self._activity.step(JUDGE[0])
-        self._activity.progress(done, total, journey)
+        self._activity.progress(done, total, " · ".join(filter(None, (journey, tally))))
 
 
 def _phone(serial: str, device: AndroidDevice | None) -> AndroidDevice:
@@ -398,7 +398,8 @@ def build(ctx: Context, picked: Sequence[modules.Pick], journey_ids: Sequence[st
           serial: str = "", rewalk: bool = False, walk: bool = True, llm: LLM | None = None,
           device: AndroidDevice | None = None, snapshot: str = "",
           say: Callable[[str], None] = lambda line: None,
-          warn: Callable[[str], None] = lambda line: None, reset: str = "") -> dict[str, Any]:
+          warn: Callable[[str], None] = lambda line: None, reset: str = "",
+          rejudge: bool = False) -> dict[str, Any]:
     """Run the picked modules on the named journeys (default: every completed journey).
 
     A module judges what a walk saved. Walks that are missing are made first, on the
@@ -408,7 +409,8 @@ def build(ctx: Context, picked: Sequence[modules.Pick], journey_ids: Sequence[st
     the light walk's moves where it can. Only `results.json` and the scratch walks are
     written; the journey list and its runs are not touched. `warn`: told once, before the
     first walk, when there is no snapshot to start each journey from. `reset`: how the
-    app is put back between journeys ("clear" or "snapshot"; default: the setting)."""
+    app is put back between journeys ("clear" or "snapshot"; default: the setting).
+    A result whose walk and module are unchanged is kept; `rejudge`: judge it again."""
     book = read_book(ctx.space)
     if book is None:
         raise ConfigError(f"no journeys yet: run `journey research {ctx.app.id}` first")
@@ -444,7 +446,8 @@ def build(ctx: Context, picked: Sequence[modules.Pick], journey_ids: Sequence[st
             return left
 
         return builder.build(ctx.space, book, picked, modules.rules(), tools, journey_ids,
-                             walker if walk else None, rewalk, say, _BuildWatch(activity))
+                             walker if walk else None, rewalk, say, _BuildWatch(activity),
+                             rejudge)
 
 
 def walk_for_modules(ctx: Context, kind: str, journey_ids: Sequence[str],

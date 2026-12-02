@@ -56,7 +56,9 @@ example. In short: a
 package with a `Module` (a `judge` for a walked journey, a `judge_shot` for one
 screenshot, or both), one line in `modules.py`, its entry in `ALLOWED`, and tests with
 fakes. Nothing in the builder, the commands or the dashboard changes. A module's prompt
-carries a `VERSION` like the others.
+carries a `VERSION` like the others, and the module passes it as its `version`. A change
+to how a module judges bumps its `version`: `journey build` judges again only what an
+older version judged, or what was walked again since.
 
 ## Documentation
 

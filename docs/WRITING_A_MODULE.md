@@ -32,10 +32,16 @@ Module(
     opt_in=False,                  # True: runs only when named, never by default or in "all"
     view=None, probe=None,         # a way of perceiving, or of watching (see Walks)
     rules={"contrast": ("1.4.3",)},  # WCAG 2.2 rules each kind of finding bears on
+    version="colours-3",           # bump it whenever how it judges changes
 )
 ```
 
 A module must give `judge`, `judge_shot`, or both. Nothing else is required.
+
+`journey build` keeps a result that is still current instead of judging it again: same
+walk run, same light walk to compare with, same `version`. So a change to how a module
+judges (its prompt, its rules, its code) must bump `version`, or saved results stay as
+the old version made them. A module with a prompt uses the prompt's `VERSION`.
 
 Three rules keep modules independent, and tests hold them
 (`tests/test_architecture.py`):

@@ -156,6 +156,131 @@ def test_running_one_module_on_one_journey_keeps_everything_else(tmp_path: Path)
         run_modules(space, "keys", model(), ("nope",))
 
 
+# ---- what is judged again --------------------------------------------------------------------
+def test_an_unchanged_result_is_kept_and_not_judged_again(tmp_path: Path) -> None:
+    space, _ = app_with_run(tmp_path)
+    first = run_modules(space, "words", journey_ids=("search",))
+    filed = of(first, "search", "words")
+    assert (filed["run"], filed["light_run"], filed["version"]) == ("run-1", "", "words-1")
+    llm, said = model(), []
+    again = run_modules(space, "words", llm, ("search",), say=said.append)
+    assert llm.requests == []                                # the model is not called
+    assert of(again, "search", "words") == filed             # the result is kept as it was
+    assert said == ["modules: 0 judged, 1 kept as current (nothing they were judged on "
+                    "changed; --rejudge judges them again)"]
+
+
+def test_a_result_from_before_versions_were_recorded_is_kept(tmp_path: Path) -> None:
+    space, _ = app_with_run(tmp_path)
+    run_modules(space, "words", journey_ids=("search",))
+    results = builder.read_results(space)
+    for key in ("version", "light_run"):
+        del results["journeys"]["search"]["results"]["words"][key]
+    write_json(space.results, results)
+    llm = model()
+    run_modules(space, "words", llm, ("search",))
+    assert llm.requests == []
+
+
+def test_a_new_walk_of_the_journey_is_judged_again(tmp_path: Path) -> None:
+    space, _ = app_with_run(tmp_path)
+    run_modules(space, "words", journey_ids=("search",))
+    scratch_walk(space, "light", "run-2", {"search": {"status": "completed"}}, ("search",))
+    llm = model()
+    again = run_modules(space, "words", llm, ("search",))
+    assert llm.requests                                      # judged on the new walk
+    assert of(again, "search", "words")["run"] == "run-2"
+
+
+def test_a_new_light_walk_judges_again_what_was_compared_with_it(tmp_path: Path) -> None:
+    space, _ = app_with_run(tmp_path)
+    second_pass(space, "run-2", {"search": {"status": "completed"}}, ("search",))
+    first = of(run_modules(space, "colours:dark", journey_ids=("search",)),
+               "search", "colours:dark")
+    assert (first["run"], first["light_run"]) == ("run-2", "run-1")
+    results = builder.read_results(space)                    # as if judged against another
+    results["journeys"]["search"]["results"]["colours:dark"]["light_run"] = "run-0"
+    write_json(space.results, results)
+    llm = model()
+    run_modules(space, "colours:dark", llm, ("search",))
+    assert llm.requests
+
+
+def test_a_module_whose_version_was_bumped_judges_again(tmp_path: Path) -> None:
+    space, _ = app_with_run(tmp_path)
+    calls: list[str] = []
+
+    def judge(tools: Tools, walked: Walked) -> Result:
+        calls.append(walked.id)
+        return Result("passes", "fine")
+
+    def mine(version: str) -> list[modules.Pick]:
+        return [modules.Pick(Module("mine", "Mine", "a test", "nobody", judge=judge,
+                                    version=version), LIGHT)]
+
+    builder.build(space, BOOK, mine("1"), RULES, Tools(None), ("search",))
+    builder.build(space, BOOK, mine("1"), RULES, Tools(None), ("search",))
+    assert calls == ["search"]                               # the second build kept it
+    again = builder.build(space, BOOK, mine("2"), RULES, Tools(None), ("search",))
+    assert calls == ["search", "search"]
+    assert of(again, "search", "mine")["version"] == "2"
+
+
+def test_a_result_that_was_not_checked_is_tried_again(tmp_path: Path) -> None:
+    space, _ = app_with_run(tmp_path)
+    calls: list[str] = []
+
+    def judge(tools: Tools, walked: Walked) -> Result:
+        calls.append(walked.id)
+        return Result("not checked", "the model could not be reached")
+
+    picked = [modules.Pick(Module("mine", "Mine", "a test", "nobody", judge=judge), LIGHT)]
+    builder.build(space, BOOK, picked, RULES, Tools(None), ("search",))
+    builder.build(space, BOOK, picked, RULES, Tools(None), ("search",))
+    assert calls == ["search", "search"]
+
+
+def test_rejudge_judges_every_result_again(tmp_path: Path) -> None:
+    space, _ = app_with_run(tmp_path)
+    run_modules(space, "words,keys")
+    llm, said = model(), []
+    run_modules(space, "words,keys", llm, rejudge=True, say=said.append)
+    assert llm.requests                                      # words asks the model again
+    assert said[-1] == "modules: 4 judged, 0 kept as current"
+
+
+def test_rewalking_judges_again_what_it_walked(tmp_path: Path) -> None:
+    space, _ = app_with_run(tmp_path)
+    second_pass(space, "run-2", {"search": {"status": "completed"}}, ("search",))
+    run_modules(space, "colours:dark", journey_ids=("search",))
+
+    def walker(walk: str, ids: Any, plain: Any) -> dict[str, str]:
+        if walk == "dark":
+            second_pass(space, "run-3", {"search": {"status": "completed"}}, ("search",))
+        return {}
+
+    llm = model()
+    again = run_modules(space, "colours:dark", llm, ("search",), walker=walker, rewalk=True)
+    assert llm.requests
+    assert of(again, "search", "colours:dark")["run"] == "run-3"
+
+
+def test_a_build_says_on_the_dashboard_how_many_it_judged_and_kept(tmp_path: Path) -> None:
+    space, _ = app_with_run(tmp_path)
+    run_modules(space, "keys", journey_ids=("search",))
+    told: list[tuple[int, int, str, str]] = []
+
+    class Told:
+        def plan(self, walks: Any, journeys: int) -> None:
+            pass
+
+        def judging(self, done: int, total: int, journey: str, tally: str = "") -> None:
+            told.append((done, total, journey, tally))
+
+    run_modules(space, "keys,words", journey_ids=("search",), watch=Told())
+    assert told == [(0, 1, "Search and read", ""), (1, 1, "", "1 judged, 1 kept as current")]
+
+
 def test_a_run_from_before_screens_were_saved_says_what_to_do(tmp_path: Path) -> None:
     space, _ = app_with_run(tmp_path, trees=False)
     results = run_modules(space, "reader,keys,words,colours", model())

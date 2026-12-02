@@ -31,7 +31,7 @@ from journey.module import (
 )
 from journey.screenreader.audit import audit
 from journey.screenreader.view import ByEar
-from journey.screenreader.walk import BLOCKED, CAN, HARD, StepView, find, walk
+from journey.screenreader.walk import BLOCKED, CAN, HARD, VERSION, StepView, find, walk
 
 NO_SCREENS = ("the walk did not save its screens, so nothing can be read out: walk the "
               "journey again")
@@ -136,7 +136,7 @@ READER = Module(
     who="blind people", judge=_judge, judge_shot=_judge_shot,
     rules={"unlabeled": ("1.1.1", "4.1.2"), "lost": ("4.1.2",), "misled": ("2.4.6",),
            "vague_label": ("2.4.6",), "same_label": ("2.4.6",), "small_target": ("2.5.8",),
-           "order_jump": ("1.3.2", "2.4.3")})
+           "order_jump": ("1.3.2", "2.4.3")}, version=VERSION)
 
 BY_EAR = Module(
     key="by-ear", label="Walked by ear",
