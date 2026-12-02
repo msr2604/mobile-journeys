@@ -392,3 +392,7 @@ First public version, created by Mayuresh Raut.
   how many it kept, and so does the dashboard while it judges. Results saved before
   modules had a version count as current on that point: they were judged the way modules
   judge today.
+- A walk of any kind older than the journey's light walk (a walk under `walks/dark/` left
+  over from before second passes, a walk by ear) is out of date for `journey build` too,
+  not only old pictures: it is made again for those journeys only, so building again
+  clears the "judged on an older walk" warning. Both go by one rule.

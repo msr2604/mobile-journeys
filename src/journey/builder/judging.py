@@ -72,8 +72,9 @@ def build(space: AppSpace, book: dict[str, Any], picked: Sequence[Picked], rules
     """Run the picked modules on the named journeys (default: every completed journey).
 
     `rules`: every module's rules, for the scorecard. `walker`: makes a walk that is
-    missing, or a second pass whose pictures are older than the journey's light walk (None:
-    nothing is walked; modules whose walk is missing say "not checked").
+    missing, or one older than the journey's light walk, of any kind (None: nothing is
+    walked; modules whose walk is missing say "not checked", and a walk that is out of
+    date is judged and its results said to be out of date).
     `rewalk`: make every needed walk again, even when one is saved (and so judge it again).
     A result that is still current is kept, not judged again (`still_current`);
     `rejudge`: judge every one again all the same. `watch` is told the plan and how far

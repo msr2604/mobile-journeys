@@ -14,6 +14,7 @@ import pytest
 from fakes import PNG, FakeClock, FakeLLM, FakePhone, FakeScreen, el
 from journey import builder, modules, pipeline
 from journey.book import write_json
+from journey.builder.plan import current
 from journey.catalog import Platform, find_app
 from journey.cli import main
 from journey.config import Settings
@@ -1252,6 +1253,76 @@ def test_pictures_older_than_the_light_walk_are_taken_again(tmp_path: Path) -> N
     assert builder.mark_judged_on(ctx.space, results, book) == 1
     build(walker=walk)
     assert asked == [("dark", ["search"])]                   # a new second pass is asked for
+
+
+def test_a_separate_walk_older_than_the_light_walk_is_walked_again_and_then_current(
+        tmp_path: Path) -> None:
+    """A walk under walks/dark made before the journey's light walk was made again is out
+    of date like old pictures are: the build makes it again (a second pass) for that journey
+    only, judges the new one, and then nothing is out of date. Without a walker it is judged
+    as it is, and said to be out of date."""
+    space, _ = app_with_run(tmp_path)                        # the light walk: run-1
+    scratch_walk(space, "dark", "run-0", {"search": {"status": "completed"}}, ("search",))
+    scratch_walk(space, "dark", "run-2", {"menu": {"status": "completed"}}, ("menu",))
+    asked: list[tuple[str, list[str]]] = []
+
+    def walk(kind: str, ids: Any, plain: Any) -> dict[str, str]:
+        asked.append((kind, list(ids)))
+        second_pass(space, "run-3", {j: {"status": "completed"} for j in ids}, tuple(ids))
+        return {}
+
+    results = run_modules(space, "colours:dark")             # --no-walk: judged, out of date
+    assert (of(results, "search", "colours:dark")["run"],
+            of(results, "menu", "colours:dark")["run"]) == ("run-0", "run-2")
+    assert builder.mark_judged_on(space, results, BOOK) == 1
+    assert of(results, "search", "colours:dark")["out_of_date_why"] == \
+        "the journey was walked again since"
+    said: list[str] = []
+    results = run_modules(space, "colours:dark", walker=walk, say=said.append)
+    assert asked == [("dark", ["search"])]                   # the current one is not walked
+    assert said[-1].startswith("modules: 1 judged, 1 kept as current")
+    assert (of(results, "search", "colours:dark")["run"],
+            of(results, "menu", "colours:dark")["run"]) == ("run-3", "run-2")
+    assert builder.mark_judged_on(space, results, BOOK) == 0
+    llm = model()
+    run_modules(space, "colours:dark", llm, walker=walk)
+    assert asked == [("dark", ["search"])]                   # nothing more to walk or judge
+    assert llm.requests == []
+
+
+def test_a_build_and_the_out_of_date_mark_agree_on_every_kind_of_walk(tmp_path: Path) -> None:
+    """A walk the build would keep is never called out of date, and one it would make
+    again always is: for the light walk, pictures, a walk of its own, and none at all."""
+    space, _ = app_with_run(tmp_path)                        # the light walk: run-1
+    book = {"journeys": [*BOOK["journeys"], {"id": "unwalked", "status": "completed"}]}
+
+    def agree(walk: str, journey: dict[str, Any]) -> bool:
+        found = builder.material(space, walk, journey)
+        results = {"journeys": {journey["id"]: {"results": {"pick": {
+            "walk": walk, "run": found.run if found is not None else ""}}}}}
+        stale = builder.mark_judged_on(space, results, book)
+        keep = current(space, walk, journey)
+        assert keep == (found is not None and found.usable and not stale), (walk, journey)
+        return keep
+
+    def kept() -> set[tuple[str, str]]:
+        """Every walk the build would keep, checking on each that the two agree."""
+        return {(walk, j["id"]) for walk in (LIGHT, "dark", "large-text", "by-ear")
+                for j in book["journeys"] if agree(walk, j)}
+
+    light = {(LIGHT, "search"), (LIGHT, "menu")}
+    assert kept() == light                                   # nothing else saved
+    second_pass(space, "run-0", {"search": {"status": "completed"}}, ("search",))
+    scratch_walk(space, "dark", "run-0", {"menu": {"status": "completed"}}, ("menu",))
+    scratch_walk(space, "by-ear", "run-0", {"search": {"status": "completed"}}, ("search",))
+    assert kept() == light                                   # all older than the light walk
+    second_pass(space, "run-2", {"search": {"status": "completed"}}, ("search",),
+                ways=("large-text",))
+    scratch_walk(space, "dark", "run-2", {"menu": {"status": "completed"}}, ("menu",))
+    scratch_walk(space, "by-ear", "run-2", {"menu": {"status": "completed"}}, ("menu",))
+    assert kept() == light | {("large-text", "search"), ("dark", "menu"), ("by-ear", "menu")}
+    scratch_walk(space, "light", "run-3", {"menu": {"status": "completed"}}, ("menu",))
+    assert kept() == light | {("large-text", "search")}     # menu was walked again since
 
 
 # ---- which walk each result was judged on -----------------------------------------------------

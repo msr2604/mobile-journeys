@@ -1,8 +1,10 @@
 """Which walks a build needs, and which of them it has to make.
 
 The light walk comes first: every other way of seeing a journey follows its route. A
-walk is made again when none is saved, or when the pictures kept along the route are
-older than the journey's light walk.
+walk is made again when none is saved, or when the one saved is out of date
+(`out_of_date`): older than the journey's light walk, whatever its kind. The same rule
+says which results are out of date (`journey.builder.results.mark_judged_on`), so a build
+that may walk always clears what it warns about.
 """
 
 from collections.abc import Sequence
@@ -61,19 +63,33 @@ def usable(found: Material | None) -> bool:
 
 def current(space: AppSpace, walk: str, journey: dict[str, Any],
             platform: PlatformProfile = ANDROID) -> bool:
-    """A usable walk of this kind is saved for the journey, and when it is pictures a
-    second pass kept, they are not older than the journey's light walk: pictures taken
-    along an older route are taken again (as `mark_judged_on` calls them out of date)."""
+    """A usable walk of this kind is saved for the journey, and it is not out of date
+    (`out_of_date`): a walk of any kind made before the journey's light walk was made again
+    (pictures kept along an older route, a walk by ear, a walk under a setting left over
+    from before second passes) is made again."""
     found = material(space, walk, journey, platform=platform)
     if not usable(found) or found is None:
         return False
-    if walk == LIGHT or not found.walked.captured:
-        return True
-    light = material(space, LIGHT, journey, lean=True, platform=platform)
-    return not older_than_light(found.run, light.run if light is not None else "")
+    light = found if walk == LIGHT else material(space, LIGHT, journey, lean=True,
+                                                 platform=platform)
+    return not out_of_date(found.run, found.run, light.run if light is not None else "")
 
 
-def older_than_light(run: str, light: str) -> bool:
-    """The run `run` was made before the journey's light walk `light` (run ids sort by
-    time; "" when there is none)."""
-    return bool(run) and bool(light) and run < light
+WALKED_AGAIN = "the journey was walked again since"
+NEWER_OF_ITS_KIND = "a newer walk of this kind is saved"
+
+
+def out_of_date(run: str, newest: str, light: str) -> str:
+    """Why the walk run `run` of a journey is no longer the one to judge ("" when it still
+    is). `newest`: the run that would be picked for its kind now (`material`); `light`: the
+    journey's light walk ("" when there is none). Run ids sort by time.
+
+    The one rule both a build (`current`: which walks to make again) and the results
+    (`mark_judged_on`: which results to call out of date) go by, so the two cannot
+    disagree: a walk of any kind made before the journey's light walk is out of date, and so
+    is one with a newer walk of its kind saved."""
+    if run and light and run < light:
+        return WALKED_AGAIN
+    if newest and newest != run:
+        return NEWER_OF_ITS_KIND
+    return ""

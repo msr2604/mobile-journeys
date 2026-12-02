@@ -15,7 +15,7 @@ from typing import Any
 
 from journey.book import read_book, write_json
 from journey.builder.findings import Rules, scorecard
-from journey.builder.plan import older_than_light
+from journey.builder.plan import out_of_date
 from journey.builder.saved import material
 from journey.errors import ConfigError
 from journey.module import LIGHT
@@ -71,7 +71,8 @@ def mark_judged_on(space: AppSpace, results: dict[str, Any],
 
     A result is out of date when its walk is older than the journey's light walk (the route
     every other way of seeing is compared with), or when a newer saved walk of its own kind
-    would now be picked (`material`). Each result gets
+    would now be picked (`material`): the same rule (`plan.out_of_date`) by which `journey
+    build` makes a walk again, so building again clears it. Each result gets
     `out_of_date` (True or False) and `out_of_date_why` (a few words, "" when current). Not
     written to the file: a walk made later makes a result out of date without touching it.
 
@@ -96,11 +97,7 @@ def mark_judged_on(space: AppSpace, results: dict[str, Any],
             walk, run, why = str(found.get("walk") or ""), str(found.get("run") or ""), ""
             found["judged_on"] = _kind_of_run(space, walk, run)
             if journey is not None and walk:
-                light, own = newest(LIGHT, journey), newest(walk, journey)
-                if older_than_light(run, light):
-                    why = "the journey was walked again since"
-                elif own and own != run:
-                    why = "a newer walk of this kind is saved"
+                why = out_of_date(run, newest(walk, journey), newest(LIGHT, journey))
             found["out_of_date"], found["out_of_date_why"] = bool(why), why
             stale += bool(why)
     return stale
