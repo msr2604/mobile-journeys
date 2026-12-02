@@ -16,7 +16,7 @@ keep the list trustworthy live here, not in prompts:
 """
 
 import re
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import replace
 from datetime import UTC, datetime
 from threading import RLock
@@ -34,6 +34,7 @@ from journey.book.model import (
     slugify,
 )
 from journey.book.ops import MAX_EVIDENCE, JourneyOp
+from journey.errors import ConfigError
 
 # the fields that say what a journey is and whether it is in scope
 NOTE_MAX = 300               # characters of a stop note that are kept
@@ -49,6 +50,15 @@ Sink = Callable[["Book", Event], None]
 
 def utc_now() -> datetime:
     return datetime.now(UTC)
+
+
+def check_ids(listed: Iterable[str], wanted: Iterable[str], app_id: str) -> None:
+    """Every id in `wanted` is one of `listed`; otherwise say which are not, and where the
+    ids are shown. Every command that takes `--journey` checks the same way."""
+    unknown = sorted(set(wanted) - set(listed))
+    if unknown:
+        raise ConfigError(f"unknown journeys: {', '.join(unknown)}. `journey status {app_id}` "
+                          "shows each journey's id")
 
 
 class Book:
@@ -85,9 +95,10 @@ class Book:
     def get(self, journey_id: str) -> Journey | None:
         return self._journeys.get(journey_id)
 
-    def next_to_walk(self) -> Journey | None:
-        return next((j for j in self.journeys
-                     if j.status.walkable and not j.needs_account), None)
+    def next_to_walk(self, only: Collection[str] = ()) -> Journey | None:
+        """The most important journey not yet walked; `only`: among these ids alone."""
+        return next((j for j in self.journeys if j.status.walkable and not j.needs_account
+                     and (not only or j.id in only)), None)
 
     def counts(self) -> dict[str, int]:
         out: dict[str, int] = {}
@@ -228,13 +239,16 @@ class Book:
             self._put(j.with_(shots=(*j.shots, shot)))
             return self._emit(actor, "shot", journey_id, f"{j.name}: {screen}", {"file": file})
 
-    def reset_walks(self, actor: str, everything: bool = False) -> int:
+    def reset_walks(self, actor: str, everything: bool = False,
+                    only: Collection[str] = ()) -> int:
         """Put journeys back in the queue: those left mid-walk by a run that died, or
-        (`everything`) every journey that was walked before. Returns how many."""
+        (`everything`) every journey that was walked before; `only`: of these ids alone.
+        Returns how many."""
         again = {Status.WALKING} | ({Status.COMPLETED, Status.UNVERIFIED, Status.PARTIAL,
                                      Status.BLOCKED, Status.NOT_FOUND} if everything else set())
         with self._lock:
-            stale = [j for j in self._journeys.values() if j.status in again]
+            stale = [j for j in self._journeys.values()
+                     if j.status in again and (not only or j.id in only)]
             for j in stale:
                 back = Status.OUT_OF_SCOPE if j.needs_account else Status.PROPOSED
                 # a journey to walk again keeps what it learned (steps, app notes) but not

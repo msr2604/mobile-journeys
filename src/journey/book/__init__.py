@@ -3,7 +3,7 @@
 Depends on: journey.workspace (where the list is saved) and journey.errors.
 """
 
-from journey.book.book import Book
+from journey.book.book import Book, check_ids
 from journey.book.model import (
     CONDITION_KINDS,
     Checked,
@@ -34,6 +34,7 @@ __all__ = [
     "Shot",
     "Status",
     "Stopped",
+    "check_ids",
     "parse_ops",
     "read_book",
     "read_events",

@@ -68,6 +68,17 @@ def build_parser() -> argparse.ArgumentParser:
                             "second pass for what its modules need)")
         if p is not explore:
             p.add_argument("--source", type=Path, default=None)
+    explore.add_argument("--journey", action="append", default=[],
+                         help="walk only this journey (its id; may be given more than once), "
+                              "again even when it was walked")
+    touched = app_command("affected", "which walked journeys a change to the code can touch")
+    given = touched.add_mutually_exclusive_group(required=True)
+    given.add_argument("--files", nargs="+", default=[], metavar="PATH",
+                       help="changed files, relative to the top of the app's repository")
+    given.add_argument("--diff", default="", metavar="A..B",
+                       help="the files that differ between two versions of the app's source "
+                            "(git diff --name-only, read only)")
+    touched.add_argument("--json", action="store_true", help="print the answer as JSON")
     app_command("status", "print the journey list once")
     app_command("watch", "show the journey list live in the terminal")
     app_command("report", "rebuild coverage and the report of the latest run")
@@ -292,9 +303,43 @@ def _explore(ctx: pipeline.Context, args: argparse.Namespace) -> int:
     _warn_without_snapshot(ctx, args)
     args.walked = True
     result = pipeline.explore(ctx, args.serial, args.snapshot, args.rewalk,
-                              capture=_capture(args), reset=args.reset)
+                              capture=_capture(args), reset=args.reset,
+                              journey_ids=tuple(getattr(args, "journey", ())))
     print(f"explore: {result.moves} moves; {result.stopped}")
     return exit_code(result.stopped)
+
+
+AFFECTED_NOTE = ("Only screens are followed: a change outside them (shared code, networking, "
+                 "layouts, strings) can touch journeys this cannot see.")
+
+
+def _affected(ctx: pipeline.Context, args: argparse.Namespace) -> int:
+    found = pipeline.affected(ctx, args.files, args.diff)
+    book = read_book(ctx.space) or {}
+    listed = [j for j in book.get("journeys", [])
+              if j["id"] in found.journeys and j.get("status") != "removed"]
+    command = " ".join([f"journey explore {ctx.app.id}",
+                        *(f"--journey {j['id']}" for j in listed)])
+    if args.json:
+        print(json.dumps({**found.to_dict(), "command": command if listed else "",
+                          "note": AFFECTED_NOTE}, indent=2))
+        return 0
+    where = {screen: file for file, screens in found.files.items() for screen in screens}
+    changed = len(found.files) + len(found.unmatched)
+    print(f"{len(listed)} walked journeys can be touched by {changed} changed files")
+    for j in listed:
+        print(f"  {j['name']}  id: {j['id']}")
+        for screen in found.journeys[j["id"]]:
+            print(f"    {screen}  ({where[screen]})")
+    if found.not_walked:
+        print(f"changed screens no walk showed: {', '.join(found.not_walked)}")
+    if found.unmatched:
+        print(f"files that define no known screen ({len(found.unmatched)}):")
+        print("\n".join(f"  {file}" for file in found.unmatched))
+    print(AFFECTED_NOTE)
+    if listed:
+        print(f"\nWalk them again:\n  {command}")
+    return 0
 
 
 def _warn_without_snapshot(ctx: pipeline.Context, args: argparse.Namespace) -> None:
@@ -748,7 +793,7 @@ APP_COMMANDS: dict[str, Callable[[pipeline.Context, argparse.Namespace], int | N
     "research": _research, "analyze": _analyze, "explore": _explore, "run": _run,
     "status": _status, "watch": _watch, "report": _report, "reflect": _reflect,
     "score": _score, "build": _build, "scorecard": _scorecard,
-    "stop": _stop}
+    "stop": _stop, "affected": _affected}
 
 
 def _source_line(s: dict[str, int]) -> str:

@@ -385,3 +385,8 @@ First public version, created by Mayuresh Raut.
   that the app was reset: it makes it true first with the fewest safe moves, or stops as
   `precondition` saying what was missing. A walk by ear that stops that way says so in
   its "not checked" line (explore prompts `explore-15`).
+- After a fix, only the journeys it can touch are walked again: `journey affected APP` matches
+  changed files (`--files`, or `--diff A..B` read with git) to the screens they define and
+  to the walks that showed them, lists the files that define no known screen, and prints
+  the `journey explore APP --journey ID ...` command; `--journey` walks only those journeys.
+  `journey status` ends each line with the journey's id.

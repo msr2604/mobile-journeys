@@ -86,6 +86,22 @@ def commit_of(root: Path) -> str:
         return ""
 
 
+def changed_files(folder: Path, between: str) -> tuple[list[str], str]:
+    """The files that differ between two versions (`A..B`, as `git diff` takes it) in the
+    repository that holds `folder`, relative to the repository's top; and where `folder`
+    sits in it ("" at the top). Read only: nothing is fetched, checked out or changed."""
+    if not between.strip() or between.startswith("-"):
+        raise ConfigError(f"{between!r} is not two versions: give them as A..B")
+    try:
+        where = git("rev-parse", "--show-prefix", cwd=folder).strip().rstrip("/")
+        listed = git("diff", "--name-only", "--no-relative", between, "--", cwd=folder)
+    except (ConfigError, OSError) as err:
+        raise ConfigError(f"could not compare {between} in {folder}: {err}. A clone journey "
+                          "made holds one version only: fetch the ones you name there "
+                          "yourself, or give the files with --files") from err
+    return [line for line in listed.splitlines() if line.strip()], where
+
+
 def ensure_checkout(repo: str, dest: Path, version: str = "", explicit: Path | None = None) -> Path:
     """The folder holding `repo`'s source: `explicit` if given, an existing checkout at
     `dest`, else a new shallow clone (at the tag matching `version` when there is one)."""

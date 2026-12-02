@@ -120,6 +120,24 @@ again. Its coverage is all of those walks together:
 The evidence is the same as for one walk: what the phone said was showing at each step,
 never what the agent said.
 
+## Which journeys a change can touch
+
+`journey affected APP` reads the same two records backwards. A changed file is matched to
+the screens the source map says are defined in it (`file` of each screen), and a screen to
+the journeys whose steps showed it, in the walks that count above. Only the file that
+defines a screen is matched, so how much it sees depends on the toolkit:
+
+| Toolkit | A screen's file is | Missed |
+|---|---|---|
+| Android views | the activity, fragment or dialog class | its layout XML, its view model, adapters and custom views it uses |
+| Compose | where the destination is declared (the `NavHost` or route list) | the composable that draws it, when it lives in another file |
+| Flutter | the screen's widget class | widgets it builds from other files; screens told apart by words only, so a walk that did not see a screen's words does not tie it to the journey |
+| React Native | the component the route names | components it renders from other files; seen by words only, as for Flutter |
+
+A file that defines no known screen (shared code, networking, a view model, a layout, a
+string) is always listed, never dropped: it can touch any journey, and this cannot tell
+which.
+
 ## What the numbers cannot tell you
 
 - **The source reader is regex-level.** It over-counts (a reference that is not
