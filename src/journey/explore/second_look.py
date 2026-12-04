@@ -15,7 +15,7 @@ from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from threading import Lock
 
-from journey.book import Book, Journey
+from journey.book import NO_SECOND_LOOK, Book, Journey
 from journey.errors import LLMError, PlanLimitError
 from journey.explore.verifier import Verifier
 
@@ -47,10 +47,10 @@ class SecondLooks:
         except PlanLimitError as err:
             with self._lock:
                 self._error = err
-            return None, "not checked: plan limit"
+            return None, f"{NO_SECOND_LOOK}plan limit"
         except (LLMError, OSError) as err:
             log.warning("second look at %s failed: %s", journey.id, err)
-            return None, f"not checked: {str(err)[:120]}"
+            return None, f"{NO_SECOND_LOOK}{str(err)[:120]}"
         with self._lock:
             self._cost += verdict.cost_usd
         return verdict.confirmed, verdict.reason
@@ -91,9 +91,10 @@ class SecondLooks:
             with self._lock:
                 self._cost += verdict.cost_usd
         except PlanLimitError as err:
-            self._book.set_verdict(journey.id, False, "not checked: plan limit", ACTOR)
+            self._book.set_verdict(journey.id, False, f"{NO_SECOND_LOOK}plan limit", ACTOR)
             with self._lock:
                 self._error = err
         except (LLMError, OSError) as err:
             log.warning("second look at %s failed: %s", journey.id, err)
-            self._book.set_verdict(journey.id, False, f"not checked: {str(err)[:120]}", ACTOR)
+            self._book.set_verdict(journey.id, False, f"{NO_SECOND_LOOK}{str(err)[:120]}",
+                                    ACTOR)

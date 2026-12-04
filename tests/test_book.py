@@ -6,7 +6,17 @@ from pathlib import Path
 import pytest
 
 from fakes import FakeClock
-from journey.book import Book, BookStore, JourneyOp, Origin, Status, parse_ops, read_events
+from journey.book import (
+    NO_SECOND_LOOK,
+    Book,
+    BookStore,
+    JourneyOp,
+    Origin,
+    Status,
+    Stopped,
+    parse_ops,
+    read_events,
+)
 from journey.errors import ConfigError
 from journey.workspace import AppSpace
 
@@ -122,6 +132,26 @@ def test_journeys_left_mid_walk_go_back_in_the_queue(book: Book) -> None:
     assert book.next_to_walk() is None
     assert book.reset_walks("explorer") == 1
     assert book.next_to_walk() is not None
+
+
+def test_a_walk_the_run_did_not_get_to_the_end_of_is_walked_again(book: Book) -> None:
+    """`journey stop`, failures in a row, or a second look the plan's limit cut off: run
+    it again and it carries on with them."""
+    for name in ("Stopped", "No second look", "Not shown", "Out of moves"):
+        book.apply(add(name), "research", Origin.RESEARCH)
+        book.start_walk(name.lower().replace(" ", "-"), "run-1", "explorer")
+    book.set_status("stopped", Status.PARTIAL, "interrupted: stopped by a person", "explorer",
+                    stopped_by=Stopped.INTERRUPTED)
+    book.set_status("no-second-look", Status.COMPLETED, "shown", "explorer")
+    book.set_verdict("no-second-look", False, f"{NO_SECOND_LOOK}plan limit", "verifier")
+    book.set_status("not-shown", Status.COMPLETED, "shown", "explorer")
+    book.set_verdict("not-shown", False, "the article is not open", "verifier")
+    book.set_status("out-of-moves", Status.PARTIAL, "not finished", "explorer",
+                    stopped_by=Stopped.OUT_OF_MOVES)
+    assert book.reset_walks("explorer") == 2
+    status = {j.id: j.status for j in book.journeys}
+    assert status == {"stopped": Status.PROPOSED, "no-second-look": Status.PROPOSED,
+                      "not-shown": Status.UNVERIFIED, "out-of-moves": Status.PARTIAL}
 
 
 def test_malformed_changes_from_a_model_are_dropped_not_guessed() -> None:

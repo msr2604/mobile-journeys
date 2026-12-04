@@ -87,7 +87,7 @@ def app_state(ws: Workspace, app: App, platform: Platform, run_id: str = "",
     following = _followed(space, walk, run_id)
     shown = following or space          # whose list, runs and changes are shown
     run_space = _walk_run(following, run_id) if following else _pick_run(space, run_id)
-    latest = shown.latest_run()
+    latest = shown.latest_run() if following else latest_full_run(space)
     steps = read_steps(run_space) if run_space else []
     book = read_book(shown)
     is_latest = run_space is None or latest is None or run_space.root == latest.root
@@ -364,17 +364,32 @@ def _lessons(ws: Workspace) -> dict[str, Any]:
 
 
 def _estimate(book: dict[str, Any] | None) -> dict[str, Any] | None:
-    """How many journeys research may have missed, from how often each was found."""
+    """How many journeys research may have missed, from how often each was found. None
+    when the list already holds more journeys than that (the walk found more in the app):
+    the estimate is then plainly too low, and says nothing."""
     if book is None:
         return None
-    estimate = chao1(len(j.get("seen_by", ())) for j in book.get("journeys", [])
-                     if j.get("origin") == "research" and j.get("status") != "removed")
-    return estimate.to_dict() if estimate else None
+    live = [j for j in book.get("journeys", []) if j.get("status") != "removed"]
+    estimate = chao1(len(j.get("seen_by", ())) for j in live if j.get("origin") == "research")
+    if estimate is None or len(live) > estimate.estimated:
+        return None
+    return estimate.to_dict()
 
 
 def _pick_run(space: AppSpace, run_id: str) -> RunSpace | None:
     if _opened(space, run_id):
         return space.run(run_id)
+    return latest_full_run(space)
+
+
+def latest_full_run(space: AppSpace) -> RunSpace | None:
+    """The latest run of the whole list. A run that walked only some journeys named to it
+    (`journey explore --journey`, which records them as `only`) is no full run: its moves
+    and cost are not the app's. The latest run of all when every run is such a one."""
+    for folder in _run_folders(space):                   # newest first
+        run = RunSpace(folder)
+        if not (_read_json(run.meta).get("extra") or {}).get("only"):
+            return run
     return space.latest_run()
 
 
@@ -478,11 +493,12 @@ def _results(space: AppSpace, judged_on: JudgedOn | None = None) -> dict[str, An
     it (None when no module has been run). With `judged_on`, each result also says which
     walk it was judged on and whether it is out of date, and `out_of_date` counts those
     (None without it). It reads the app's own list as saved: not the one shown, which may
-    have been made to show an earlier run."""
+    have been made to show an earlier run. `judged_on` also leaves out the results of
+    journeys that do not count (no longer completed), and works the scorecard out again."""
     found = _read_json(space.results)
+    stale = judged_on(space, found) if judged_on is not None and found else None
     if not found.get("journeys"):
         return None
-    stale = judged_on(space, found) if judged_on is not None else None
     return {"at": found.get("at", ""), "journeys": found["journeys"],
             "scorecard": found.get("scorecard"), "out_of_date": stale}
 

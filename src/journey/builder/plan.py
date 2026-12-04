@@ -61,14 +61,21 @@ def usable(found: Material | None) -> bool:
     return found is not None and found.usable
 
 
+def cut_off(found: Material) -> bool:
+    """The walk was cut off before it got to an end: stopped by a person, or never got to
+    the journey (the plan's limit). Such a walk is made again. One that ran out of moves
+    did get to an end of its own: making it again would most likely end the same way."""
+    return not found.walked.finished and found.walked.stopped_by != "out_of_moves"
+
+
 def current(space: AppSpace, walk: str, journey: dict[str, Any],
             platform: PlatformProfile = ANDROID) -> bool:
-    """A usable walk of this kind is saved for the journey, and it is not out of date
-    (`out_of_date`): a walk of any kind made before the journey's light walk was made again
-    (pictures kept along an older route, a walk by ear, a walk under a setting left over
-    from before second passes) is made again."""
+    """A usable walk of this kind is saved for the journey, it was not cut off (`cut_off`),
+    and it is not out of date (`out_of_date`): a walk of any kind made before the journey's
+    light walk was made again (pictures kept along an older route, a walk by ear, a walk
+    under a setting left over from before second passes) is made again."""
     found = material(space, walk, journey, platform=platform)
-    if not usable(found) or found is None:
+    if not usable(found) or found is None or cut_off(found):
         return False
     light = found if walk == LIGHT else material(space, LIGHT, journey, lean=True,
                                                  platform=platform)
@@ -77,6 +84,7 @@ def current(space: AppSpace, walk: str, journey: dict[str, Any],
 
 WALKED_AGAIN = "the journey was walked again since"
 NEWER_OF_ITS_KIND = "a newer walk of this kind is saved"
+OTHER_OF_ITS_KIND = "another walk of this kind is now the one to judge"
 
 
 def out_of_date(run: str, newest: str, light: str) -> str:
@@ -90,6 +98,6 @@ def out_of_date(run: str, newest: str, light: str) -> str:
     is one with a newer walk of its kind saved."""
     if run and light and run < light:
         return WALKED_AGAIN
-    if newest and newest != run:
-        return NEWER_OF_ITS_KIND
+    if newest and newest != run:             # an older whole walk, where this one was cut off
+        return NEWER_OF_ITS_KIND if newest > run else OTHER_OF_ITS_KIND
     return ""

@@ -481,6 +481,22 @@ def test_the_state_carries_the_estimate_and_the_makers_sites(ws: Workspace) -> N
     assert "play.google.com" in state["app"]["first_party"]
 
 
+def test_an_estimate_the_list_already_outgrew_is_not_shown(ws: Workspace) -> None:
+    """"2 of about 2" while the walk found a third in the app is plainly wrong."""
+    space = ws.app(APP, Platform.ANDROID)
+    with BookStore(space) as store:
+        book = store.open(APP.id, "android")
+        book.mark_seen("search-and-read", "r1:purpose")
+        book.mark_seen("search-and-read", "r1:everyday")
+        book.mark_seen("change-b-theme-b", "r1:purpose")
+        book.mark_seen("change-b-theme-b", "r1:everyday")
+        assert app_state(ws, APP, Platform.ANDROID)["estimate"] is not None
+        op = JourneyOp.parse({"op": "add", "name": "Share an article", "importance": 0.3})
+        assert op is not None
+        book.apply(op, "explorer", Origin.EXPLORER)
+    assert app_state(ws, APP, Platform.ANDROID)["estimate"] is None
+
+
 def test_a_runs_cost_is_added_up_only_from_steps_that_recorded_it(ws: Workspace) -> None:
     run = ws.app(APP, Platform.ANDROID).run("run-1")
     info = app_state(ws, APP, Platform.ANDROID)["run"]

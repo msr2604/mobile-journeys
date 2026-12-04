@@ -132,6 +132,7 @@ class Question:
     name: str
     field: str                       # "real" or "shown"
     ask: str                         # the question, for a person
+    run_id: str = ""                 # the walk whose screenshots "shown" is about
 
 
 ASK = {"real": "Is this something people really do in the app, signed out?",
@@ -143,18 +144,33 @@ def questions(key: dict[str, Any], book: dict[str, Any]) -> list[Question]:
     counts, first whether it is real, then (when it was called done) whether its result is
     shown. Nothing is asked about a journey that is out of scope or removed."""
     statuses = {j["id"]: j.get("status", "") for j in book.get("journeys", [])}
+    runs = runs_of(book)
     out = []
     for journey_id, entry in key.get("journeys", {}).items():
         if statuses.get(journey_id, entry.get("status", "")) in NOT_COUNTED:
             continue
         status = statuses.get(journey_id, entry.get("status", ""))
+        run = runs.get(journey_id, "")
         for name in ("real", "shown"):
             if name == "shown" and status not in CLAIMED:
                 continue             # it no longer claims a result: nothing to look at
-            if name in entry and answer_of(entry, name) is None:
+            given = answer_of(entry, name) if name == "real" else shown_of(entry, run)
+            if name in entry and given is None:
                 out.append(Question(journey_id, entry.get("name", journey_id), name,
-                                    ASK[name]))
+                                    ASK[name], run))
     return out
+
+
+def runs_of(book: dict[str, Any]) -> dict[str, str]:
+    """The run each journey was last walked in."""
+    return {j["id"]: str(j.get("run_id") or "") for j in book.get("journeys", [])}
+
+
+def shown_of(entry: Mapping[str, Any], run_id: str) -> bool | None:
+    """A person's "shown" answer, when it is about the walk `run_id`: an answer about an
+    earlier walk of the journey says nothing about this one's screenshots (None: asked
+    again). An answer given before answers named their walk is about no known walk."""
+    return answer_of(entry, "shown") if entry.get("shown_run", "") == run_id else None
 
 
 def answer(path: Path, question: Question, value: bool) -> None:
@@ -162,7 +178,10 @@ def answer(path: Path, question: Question, value: bool) -> None:
     key = read_key(path)
     if key is None or question.journey_id not in key.get("journeys", {}):
         raise ConfigError(f"{path} has no entry for {question.journey_id!r}")
-    key["journeys"][question.journey_id][question.field] = value
+    entry = key["journeys"][question.journey_id]
+    entry[question.field] = value
+    if question.field == "shown":
+        entry["shown_run"] = question.run_id     # the walk whose screenshots were judged
     write_json(path, key)
 
 
@@ -199,9 +218,10 @@ def score(key: dict[str, Any], book: dict[str, Any],
           checks: Mapping[str, bool | None] | None = None) -> Score:
     """Count `book` against `key`. `checks`: the second look's own decisions (see
     `second_looks`); without them the journey's status stands for the decision. A journey
-    the second look could not look at is not counted for or against it."""
+    the second look could not look at, or never looked at, is not counted for or against
+    it; nor is a "shown" answer about another walk of the journey than its last."""
     statuses = {j["id"]: j.get("status", "") for j in book.get("journeys", [])}
-    checks = checks or {}
+    runs = runs_of(book)
     result = Score()
     for journey_id, entry in key.get("journeys", {}).items():
         status = statuses.get(journey_id, entry.get("status", ""))
@@ -217,11 +237,12 @@ def score(key: dict[str, Any], book: dict[str, Any],
                 result.not_real.append(entry.get("name", journey_id))
         if status not in CLAIMED or "shown" not in entry:
             continue
-        shown = answer_of(entry, "shown")
+        shown = shown_of(entry, runs.get(journey_id, ""))
         if shown is None:
             result.to_judge += 1
             continue
-        confirmed = checks.get(journey_id, status == "completed")   # the check's decision
+        # the check's own decision: none when it could not look, or never looked
+        confirmed = checks.get(journey_id) if checks is not None else status == "completed"
         if confirmed is None:
             continue                 # the second look never looked: nothing to grade
         result.checks += 1

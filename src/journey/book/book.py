@@ -23,6 +23,7 @@ from threading import RLock
 from typing import Any
 
 from journey.book.model import (
+    NO_SECOND_LOOK,
     Checked,
     Event,
     Evidence,
@@ -30,6 +31,7 @@ from journey.book.model import (
     Origin,
     Shot,
     Status,
+    Stopped,
     name_key,
     slugify,
 )
@@ -241,14 +243,15 @@ class Book:
 
     def reset_walks(self, actor: str, everything: bool = False,
                     only: Collection[str] = ()) -> int:
-        """Put journeys back in the queue: those left mid-walk by a run that died, or
-        (`everything`) every journey that was walked before; `only`: of these ids alone.
-        Returns how many."""
+        """Put journeys back in the queue: those a run did not get to the end of (left
+        mid-walk by a run that died, interrupted by `journey stop` or by failures, or whose
+        second look could not be made), or (`everything`) every journey that was walked
+        before; `only`: of these ids alone. Returns how many."""
         again = {Status.WALKING} | ({Status.COMPLETED, Status.UNVERIFIED, Status.PARTIAL,
                                      Status.BLOCKED, Status.NOT_FOUND} if everything else set())
         with self._lock:
             stale = [j for j in self._journeys.values()
-                     if j.status in again and (not only or j.id in only)]
+                     if (j.status in again or not_finished(j)) and (not only or j.id in only)]
             for j in stale:
                 back = Status.OUT_OF_SCOPE if j.needs_account else Status.PROPOSED
                 # a journey to walk again keeps what it learned (steps, app notes) but not
@@ -386,6 +389,14 @@ class Book:
                    [Journey.from_dict(j) for j in raw.get("journeys", ())],
                    seq=int(raw.get("seq", 0)), phase=raw.get("phase", ""),
                    phase_detail=raw.get("phase_detail", ""), clock=clock, sink=sink)
+
+
+def not_finished(j: Journey) -> bool:
+    """A walk the run did not get to the end of: interrupted (`journey stop`, or the model
+    or the phone failing again and again), or said to be completed with no second look
+    made (the plan's limit, an error). Run again, it is walked again."""
+    return ((j.status is Status.PARTIAL and j.stopped_by == Stopped.INTERRUPTED)
+            or (j.status is Status.UNVERIFIED and j.check.startswith(NO_SECOND_LOOK)))
 
 
 def _merge_evidence(old: tuple[Evidence, ...], new: tuple[Evidence, ...]) -> tuple[Evidence, ...]:

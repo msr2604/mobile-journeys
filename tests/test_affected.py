@@ -7,12 +7,12 @@ from pathlib import Path
 
 import pytest
 
-from fakes import FakeClock
+from fakes import FakeClock, FakeLLM
 from journey import builder, cli, pipeline
 from journey.book import BookStore, JourneyOp, Origin, Status, read_book, write_json
 from journey.catalog import Platform, find_app
 from journey.coverage import Seen, affected, screens_by_journey
-from journey.errors import ConfigError
+from journey.errors import ConfigError, PlanLimitError
 from journey.explore.agent import ONLY_DONE
 from journey.live import app_state
 from journey.live.terminal import render
@@ -190,3 +190,58 @@ def test_the_journey_list_shows_each_id_whole_for_the_journey_option(tmp_path: P
     lines = [line for line in text.splitlines() if "Change theme" in line or "id: " in line]
     assert any(line.endswith("id: change-theme") and len(line) <= 40 for line in lines)
     assert space.book.exists()
+
+
+def test_a_named_journey_keeps_its_walk_and_verdict_until_its_own_walk_starts(
+        tmp_path: Path) -> None:
+    ctx, device = context(tmp_path, status="completed"), phone()
+    set_up(device)
+    device.save_snapshot("clean")
+    limited = FakeLLM(lambda request: PlanLimitError("usage limit reached"))
+    result = pipeline.explore(ctx, llm=limited, device=device, snapshot="clean",
+                              journey_ids=("search",))
+    assert result.stopped.startswith("paused")              # before any journey was walked
+    book = read_book(ctx.space)
+    assert book is not None
+    search = next(j for j in book["journeys"] if j["id"] == "search")
+    assert (search["status"], search["run_id"]) == ("completed", "run-1")
+    run = ctx.space.latest_run()
+    assert run is not None                                   # not a run of the whole list
+    assert json.loads(run.meta.read_text())["extra"]["only"] == ["search"]
+
+
+def test_a_run_of_named_journeys_is_not_shown_as_the_latest_full_run(tmp_path: Path) -> None:
+    space = walked_app(tmp_path)
+    named = space.run("r2")
+    named.root.mkdir(parents=True)
+    named.steps.write_text(json.dumps({"seq": 1, "journey_id": "search", "showing": ["Main"]})
+                           + "\n")
+    write_json(named.meta, {"run_id": "r2", "app_version": "1.0", "extra": {"only": ["search"]}})
+    state = app_state(Workspace(tmp_path), APP, Platform.ANDROID)
+    assert state["run"]["run_id"] == "r1"
+    assert state["run"]["is_latest"] is True
+    assert app_state(Workspace(tmp_path), APP, Platform.ANDROID, "r2")["run"]["run_id"] == "r2"
+
+
+def test_a_file_named_another_way_still_matches_its_screens() -> None:
+    found = affected(source_map(), ["./app/net/../search/SearchActivity.kt", "app//main/./X.kt"],
+                     {"search": {"Search"}})
+    assert found.journeys == {"search": ["Search"]}
+    assert found.unmatched == ["app//main/./X.kt"]
+
+
+def test_a_full_path_inside_the_code_matches_its_screens(
+        home: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    code = Workspace(home).checkout(APP.repo(Platform.ANDROID))
+    code.mkdir(parents=True)
+    assert cli.main(["affected", "wikipedia", "--files",
+                     str(code / "app/search/SearchActivity.kt"), "--json"]) == 0
+    answer = json.loads(capsys.readouterr().out)
+    assert answer["journeys"] == {"search": ["Results", "Search"]}
+    assert answer["unmatched"] == []
+
+
+def test_a_diff_of_one_version_alone_is_refused(home: Path,
+                                                 capsys: pytest.CaptureFixture[str]) -> None:
+    assert cli.main(["affected", "wikipedia", "--diff", "HEAD"]) == 2
+    assert "A..B" in capsys.readouterr().err
