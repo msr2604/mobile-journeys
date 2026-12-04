@@ -13,6 +13,7 @@ from pathlib import Path
 
 from journey.source.code import ClassDef, read_code
 from journey.source.lang import parse_classes
+from journey.source.scope import name_words
 
 SKIP_DIRS = re.compile(
     r"(^|/)(build|\.git|\.gradle|Pods|Carthage|node_modules|DerivedData|test|tests|Tests|"
@@ -22,50 +23,80 @@ SKIP_DIRS = re.compile(
 # where a Java or Kotlin package starts: below it, a folder is part of the app's own
 # package names, so "docs" or "test" there is the app's code, not a folder to skip
 _PACKAGE_ROOT = re.compile(r"(^|/)(java|kotlin)/")
+# A top folder whose name ends in one of these words holds another target of the same
+# repository, not the phone app: a watch, TV or car app, a widget, an App Clip, an app
+# extension ("wear", "Acme TV App", "AcmeWatch", "WidgetExtension", "App Clip"). The name
+# is read as words (`name_words`). Only the top folder counts: `lib/widgets` is the app.
+OTHER_TARGET = re.compile(
+    r"\b(?:watch|wear|tv|automotive|car|car play|widgets?|extensions?|clip)"
+    r"(?: kit)?(?: os)?(?: app| extension)?$")
+MAX_FILE_BYTES = 2_000_000       # a code file larger than this is made by a tool: not read
+
+
+def other_target(relative: str) -> str:
+    """The top folder of `relative` (a path from the source root) when its name says it
+    holds another target (`OTHER_TARGET`), else ""."""
+    top, below, _ = relative.partition("/")
+    return top if below and OTHER_TARGET.search(name_words(top)) else ""
 
 
 def skipped(relative: str) -> bool:
-    """A file (by its path from the source root) that is not the app's own code: build
-    output, tests, tooling. Only the folders above the package count: the package
-    `com.acme.docs` is code."""
+    """A file (by its path from the source root) that is not the phone app's own code:
+    build output, tests, tooling, another target. Only the folders above the package count:
+    the package `com.acme.docs` is code."""
     found = _PACKAGE_ROOT.search(relative)
-    return SKIP_DIRS.search(relative[:found.end()] if found else relative) is not None
+    return (SKIP_DIRS.search(relative[:found.end()] if found else relative) is not None
+            or other_target(relative) != "")
 
 
 _DECLARATION = re.compile(r"(.*\s)?(class|struct|interface|protocol|extension|object)\s")
 
 
 def source_files(root: Path, exts: Iterable[str]) -> list[Path]:
-    """The app's own code files under `root` with one of `exts`, in a fixed order."""
+    """The app's own code files under `root` with one of `exts`, in a fixed order. A link
+    is not followed (it may point outside the repository), and a file too large to be
+    written by hand is left out."""
     wanted = tuple(exts)
     return sorted(p for p in root.rglob("*")
-                  if p.suffix in wanted and p.is_file()
-                  and not skipped(p.relative_to(root).as_posix()))
+                  if p.suffix in wanted and p.is_file() and not p.is_symlink()
+                  and not skipped(p.relative_to(root).as_posix())
+                  and p.stat().st_size <= MAX_FILE_BYTES)
 
 
-def index_classes(root: Path, exts: Iterable[str]) -> dict[str, ClassDef]:
-    """Every class declared in the app's code, by name (the first declaration wins)."""
+def index_classes(root: Path, exts: Iterable[str],
+                  twice: set[str] | None = None) -> dict[str, ClassDef]:
+    """Every class declared in the app's code, by name (the first declaration wins).
+    `twice` collects the names declared in more than one file."""
     classes: dict[str, ClassDef] = {}
     for f in source_files(root, exts):
         for c in parse_classes(f, root):
-            classes.setdefault(c.name, c)
+            first = classes.setdefault(c.name, c)
+            if twice is not None and first.file != c.file:
+                twice.add(c.name)
     return classes
+
+
+def twice_note(twice: set[str], screens: Iterable[str]) -> str:
+    """What to say about screens whose class name is declared in more than one file: they
+    are one screen in the count ("" when there is none)."""
+    shared = sorted(twice & set(screens))
+    if not shared:
+        return ""
+    return (f"{len(shared)} screen names are declared in more than one file and counted "
+            f"once each (the first file's class): {', '.join(shared[:8])}")
 
 
 def descendants(classes: dict[str, ClassDef], roots: set[str]) -> set[str]:
     """Classes whose superclass chain (inside the repository) reaches one of `roots`."""
-    memo: dict[str, bool] = {}
-
-    def reaches(name: str, seen: frozenset[str]) -> bool:
-        if name in memo:
-            return memo[name]
-        c = classes.get(name)
-        ok = bool(c) and name not in seen and any(
-            s in roots or reaches(s, seen | {name}) for s in (c.supers if c else ()))
-        memo[name] = ok
-        return ok
-
-    return {n for n in classes if reaches(n, frozenset())}
+    subs = subclasses(classes)
+    found: set[str] = set()
+    todo = [s for root in roots for s in subs.get(root, ())]
+    while todo:
+        name = todo.pop()
+        if name not in found:
+            found.add(name)
+            todo += subs.get(name, ())
+    return found
 
 
 def subclasses(classes: dict[str, ClassDef]) -> dict[str, set[str]]:

@@ -33,6 +33,31 @@ nothing ("Route" is a bus route in a transit app). Reading or comparing a route
 Base classes, test code, build output and third-party folders are skipped. Every path keeps
 the `file:line` of each place it was seen.
 
+**Only the phone app is counted.** A repository often holds other targets next to the
+phone app: a watch, TV or car app, a widget, an App Clip, an app extension. Their screens
+are not the phone app's, so they are left out. The rule is by name, and only the top
+folder counts: a top folder whose name ends in `watch`, `wear`, `tv`, `automotive`, `car`,
+`carplay`, `widget(s)`, `extension(s)` or `clip` (with `kit`, `os`, `app` or `extension`
+after it: `wear`, `Acme TV App`, `AcmeWatch`, `WidgetExtension`, `App Clip`) is another
+target. A folder further down (`lib/widgets`) is the app's own. The source map's notes name
+each folder left out, with the screens found in it when it is read alone (a screen whose
+base class is outside that folder is not counted there). If the phone app itself lives in a
+folder named like that, point the app's `source_subdir` at it. A target in a folder with
+another name (`NotificationContent`) is still counted as the phone app's.
+
+A few more things the count does on purpose:
+
+- A hosting controller and the one SwiftUI view it is declared to show (`class
+  SettingsViewController: UIHostingController<SettingsView>`) are one screen, kept under
+  the controller's name. A hosting controller that shows whatever view it is handed
+  (`class Sheet<Content: View>: UIHostingController<Content>`) is no screen: the view is.
+- A Compose destination named by a constant called `ROUTE` or `route` takes the name
+  before it (`DetailScreen.ROUTE` is `DetailScreen`). Two destinations declared under one
+  name, and two screen classes of one name in two files, are counted once; the notes name
+  them.
+- A file linked from outside the repository, or larger than 2 MB (made by a tool), is not
+  read.
+
 ## What is in scope
 
 journey never signs in, so anything behind an account is out of scope, and so is anything a
@@ -47,8 +72,15 @@ user cannot reach, or can reach only by a step the guard never takes. Four rules
    Names are read word by word on any platform, so `DisplayActivity` is not "pay", and a
    paywall or plans screen, which one can look at without paying, stays in scope.
 2. **Signed-in checks in the code.** A path whose call site sits under a "signed in?"
-   condition (or in the `else` of a "not signed in" check) is a sign-in path. A screen
-   whose every way in is a sign-in path is a sign-in screen, and one whose every way in is
+   condition (or in the `else` of a "not signed in" check) is a sign-in path. The rule
+   reads lines, not meaning, so it only rules when the code says it plainly: the check is
+   after `if`, `guard` or `while` (or is a branch's condition), it is not mixed with a
+   signed-out word, and the branch is clear. It does not decide a line that holds both
+   branches (`if (a) x else y`, `a ? x : y`), the `else` of a check joined to other
+   conditions with `&&` or `||`, a permission that is "authorized", or a word in a string
+   or a comment; such a path stays in scope. It also misses checks it cannot see (an early
+   `return`, a name like `isUserLoggedIn`), so some sign-in paths are counted as in scope.
+   A screen whose every way in is a sign-in path is a sign-in screen, and one whose every way in is
    past a safety limit (or needs sign-in) is behind a safety limit. Out-of-scope spreads: a path
    from or to an out-of-scope screen is out too. The app's start screen is never ruled out
    this way: launching the app gets there.

@@ -155,3 +155,100 @@ def test_an_app_can_name_the_snapshot_its_walks_start_from(tmp_path: Path) -> No
                             'snapshot = "acme-clean"\n')
     assert find_app("acme", own).snapshot == "acme-clean"
     assert find_app("wikipedia").snapshot == ""              # built-in apps name none
+
+
+BASE = '[[app]]\nid = "acme"\nname = "Acme"\nandroid_package = "com.acme.app"\n'
+
+
+@pytest.mark.parametrize(("extra", "says"), [
+    ('android_repo = 5', "android_repo is text"),
+    ('kind = ["a"]', "kind is text"),
+    ('account = "whatever"', "account"),
+    ('source_subdir = "../../etc"', "inside the app's repository"),
+    ('source_subdir = "/etc"', "inside the app's repository"),
+    ('scope_rule = [{ pattern = "(", scope = "sign_in", why = "x" }]', "not a valid pattern"),
+    ('scope_rule = [{ pattern = "A", scope = "bogus", why = "x" }]', "allowed: sign_in"),
+    ('scope_rule = [{ pattern = "A", scope = "in", why = "x" }]', "allowed: sign_in"),
+    ('scope_rule = [{ pattern = "A", scope = "sign_in" }]', "pattern, a scope and a why"),
+    ('scope_rule = "A"', "scope_rule is a list"),
+])
+def test_a_wrong_value_in_apps_toml_is_a_config_error(
+        tmp_path: Path, extra: str, says: str) -> None:
+    with pytest.raises(ConfigError, match=says):
+        all_apps(catalog(tmp_path, BASE + extra + "\n"))
+
+
+def test_a_name_that_is_not_text_is_a_config_error(tmp_path: Path) -> None:
+    with pytest.raises(ConfigError, match="name is text"):
+        all_apps(catalog(tmp_path, BASE.replace('name = "Acme"', "name = 5")))
+
+
+def test_two_apps_with_one_id_in_apps_toml_are_refused(tmp_path: Path) -> None:
+    with pytest.raises(ConfigError, match="two apps have the id 'acme'"):
+        all_apps(catalog(tmp_path, BASE + BASE))
+
+
+def test_a_good_scope_rule_and_subfolder_are_kept(tmp_path: Path) -> None:
+    text = BASE + ('source_subdir = "app/phone"\n'
+                   'scope_rule = [{ pattern = "Vault", scope = "sign_in", why = "an account" }]\n')
+    acme = find_app("acme", catalog(tmp_path, text))
+    assert acme.source_subdir == "app/phone"
+    assert acme.scope_rule[0].scope == "sign_in"
+
+
+@pytest.mark.parametrize("repo", ["https://..", "https://.", "https://"])
+def test_a_repository_address_never_names_the_workspace_as_its_clone(
+        tmp_path: Path, repo: str) -> None:
+    folder = Workspace(tmp_path).checkout(repo)
+    assert folder.parent == tmp_path / "sources"
+    assert folder.resolve().parent == (tmp_path / "sources").resolve()
+
+
+def git_repo(folder: Path, origin: str) -> Path:
+    folder.mkdir(parents=True)
+    for args in (["init", "-q"], ["remote", "add", "origin", origin],
+                 ["-c", "user.name=t", "-c", "user.email=t@example.org",
+                  "commit", "-q", "--allow-empty", "-m", "one"]):
+        subprocess.run(["git", *args], cwd=folder, check=True, capture_output=True)
+    return folder
+
+
+def test_a_folder_that_is_a_clone_of_the_same_address_is_reused(tmp_path: Path) -> None:
+    clone = git_repo(tmp_path / "a_b_c", "https://github.com/a/b_c.git")
+    assert ensure_checkout("a/b_c", clone) == clone
+
+
+def test_another_repositorys_clone_in_the_same_folder_is_refused(tmp_path: Path) -> None:
+    """`a/b_c` and `a_b/c` are one folder name: the second must not read the first."""
+    clone = git_repo(tmp_path / "a_b_c", "https://github.com/a/b_c.git")
+    with pytest.raises(ConfigError, match=r"not a whole clone of https://github\.com/a_b/c"):
+        ensure_checkout("a_b/c", clone)
+
+
+def test_a_clone_stopped_half_way_is_not_read_as_the_app(tmp_path: Path) -> None:
+    half = tmp_path / "half"
+    half.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=half, check=True)
+    subprocess.run(["git", "remote", "add", "origin", "https://github.com/x/y.git"],
+                   cwd=half, check=True)
+    with pytest.raises(ConfigError, match="stopped half-way"):
+        ensure_checkout("x/y", half)
+
+
+def test_a_folder_inside_another_repository_is_not_taken_for_a_clone(tmp_path: Path) -> None:
+    outer = git_repo(tmp_path / "outer", "https://github.com/x/y.git")
+    (outer / "sources" / "x_y").mkdir(parents=True)
+    (outer / "sources" / "x_y" / "README").write_text("not a clone")
+    with pytest.raises(ConfigError, match="not a whole clone"):
+        ensure_checkout("x/y", outer / "sources" / "x_y")
+
+
+def test_git_that_never_answers_is_stopped(monkeypatch: Any) -> None:
+    def run(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        assert kwargs["timeout"] == checkout.GIT_SECONDS
+        assert kwargs["env"]["GIT_LFS_SKIP_SMUDGE"] == "1"
+        raise subprocess.TimeoutExpired(cmd, kwargs["timeout"])
+
+    monkeypatch.setattr(checkout.subprocess, "run", run)
+    with pytest.raises(ConfigError, match="no answer after"):
+        checkout.git("ls-remote", "--tags", "--", "https://bot:tok@h/x.git")

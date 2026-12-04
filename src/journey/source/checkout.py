@@ -17,7 +17,9 @@ reads it, and the explorer never sees the screen map counted from it.
 
 When the installed app's version is known, the clone is taken at the tag that matches it,
 so the code that is counted is the code that is running. An existing clone is moved to
-that tag too; when no tag matches, that is said, never passed over in silence.
+that tag too; when no tag matches, that is said, never passed over in silence. An existing
+folder is read only when it is a whole clone of the address asked for. No git command may
+run longer than GIT_SECONDS.
 """
 
 import logging
@@ -33,13 +35,18 @@ log = logging.getLogger(__name__)
 SCHEME_RX = re.compile(r"^[a-z][a-z0-9+.-]*://")        # https://, ssh://, git+ssh://
 SHORT_RX = re.compile(r"^[\w.-]+/[\w.-]+$")             # owner/name
 SCP_RX = re.compile(r"^[\w.-]+@[\w.-]+:")               # git@host:team/app.git
+GIT_SECONDS = 900          # the longest one git command may take (a large clone included)
 
 
 def git(*args: str, cwd: Path | None = None) -> str:
-    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}     # never stop to ask for a password
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0",     # never stop to ask for a password
+           "GIT_LFS_SKIP_SMUDGE": "1"}                    # large stored files are not code
     env.setdefault("GIT_SSH_COMMAND", "ssh -o BatchMode=yes")
-    done = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True,
-                          check=False, env=env)
+    try:
+        done = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True,
+                              check=False, env=env, timeout=GIT_SECONDS)
+    except subprocess.TimeoutExpired as err:
+        raise ConfigError(mask(f"git {' '.join(args)}: no answer after {GIT_SECONDS} s")) from err
     if done.returncode:
         raise ConfigError(mask(f"git {' '.join(args)}: {done.stderr.strip()[:300]}"))
     return done.stdout
@@ -71,11 +78,14 @@ def clone_url(repo: str) -> str:
 
 
 def match_tag(tags: list[str], version: str) -> str | None:
-    """The tag whose name holds `version` as a whole token; the shortest one wins."""
+    """The tag named for `version` (`v2.7`, `release/2.7`), else the shortest tag whose name
+    holds it as a whole token. `2.7` is not `2.7.1`, and not `2.7-beta` when `v2.7` is there."""
     if not version or not re.search(r"\d", version):
         return None
-    token = re.compile(rf"(?<![\w.]){re.escape(version)}(?![\w])")
-    hits = [t for t in tags if token.search(t.split("/")[-1].lstrip("vV")) or token.search(t)]
+    exact = [t for t in tags if t.split("/")[-1].lstrip("vV") == version]
+    token = re.compile(rf"(?<![\w.]){re.escape(version)}(?!\w|\.\d)")
+    hits = exact or [t for t in tags
+                     if token.search(t.split("/")[-1].lstrip("vV")) or token.search(t)]
     return min(hits, key=len) if hits else None
 
 
@@ -112,10 +122,13 @@ def ensure_checkout(repo: str, dest: Path, version: str = "", explicit: Path | N
         return explicit
     url = clone_url(repo)
     if dest.is_dir() and any(dest.iterdir()):
+        _check_clone(dest, url)
         if version:
             _move_to(dest, url, version)
         return dest
     tag = match_tag(_remote_tags(url), version)
+    if tag:
+        log.info("reading %s at tag %s for version %s", mask(url), tag, version)
     if version and tag is None:
         log.warning("no tag of %s matches version %s: reading its default branch, which "
                     "may not be the code of the installed app", mask(url), version)
@@ -123,6 +136,28 @@ def ensure_checkout(repo: str, dest: Path, version: str = "", explicit: Path | N
     branch = [f"--branch={tag}"] if tag else []
     git("clone", "-q", "--depth", "1", *branch, "--", url, str(dest))
     return dest
+
+
+def _check_clone(dest: Path, url: str) -> None:
+    """A folder already at `dest` is read only when it is a whole clone of `url` itself:
+    not a clone stopped half-way, not another repository's clone in the same place."""
+    try:
+        top = git("rev-parse", "--show-toplevel", cwd=dest).strip()
+        git("rev-parse", "--verify", "-q", "HEAD", cwd=dest)
+        origin = git("remote", "get-url", "origin", cwd=dest).strip()
+    except ConfigError:
+        top = origin = ""
+    if top and Path(top).resolve() == dest.resolve() and _same(origin, url):
+        return
+    raise ConfigError(mask(f"{dest} is not a whole clone of {url}: it may be a clone that "
+                           "stopped half-way, or another repository's. Move it away or "
+                           "delete it, and journey will clone again"))
+
+
+def _same(a: str, b: str) -> bool:
+    def bare(u: str) -> str:
+        return u.strip().rstrip("/").removesuffix(".git").lower()
+    return bare(a) == bare(b)
 
 
 def _remote_tags(url: str) -> list[str]:

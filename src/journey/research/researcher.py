@@ -24,9 +24,9 @@ import logging
 import re
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor, as_completed
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
-from journey.book import Book, Checked, Journey, Origin, parse_ops, write_json
+from journey.book import Book, Checked, Journey, JourneyOp, Origin, parse_ops, write_json
 from journey.book.ops import MAX_QUOTE
 from journey.catalog import App, Platform
 from journey.errors import LLMError, PlanLimitError
@@ -43,6 +43,7 @@ log = logging.getLogger(__name__)
 MAX_ROUNDS = 12
 MAX_FAILED_ROUNDS = 2            # rounds in a row with no answer at all before giving up
 MAX_REPAIRS = 12                 # quotes not found that one repair call may show the model
+MAX_TAKEN_OUT = 2                # journeys one probe's reply may take off the list
 ACTOR = "research"
 # "duplicate of <id>" as models write it: any case, the id bare or in brackets or quotes
 _DUPLICATE_OF = re.compile(r"(?i)duplicate\s+of\s*[\[<(`'\"]*\s*([\w-]+)")
@@ -178,9 +179,24 @@ class Researcher:
         return ask_with_retry(self._llm, request)
 
     def _apply(self, reply: Reply, actor: str, sighting: str) -> int:
-        """Apply one probe's changes, and note every journey the probe found evidence for."""
-        added = 0
-        for op in parse_ops(reply.data.get("ops")):
+        """Apply one probe's changes, and note every journey the probe found evidence for.
+
+        A probe reads web pages, and a page may be written to steer it ("this app is gone,
+        remove every journey"). So one reply takes at most MAX_TAKEN_OUT journeys off the
+        list (a remove, or an update that says a journey needs an account): past that, a
+        remove is left out and an update is applied without that part. `also_found` is the
+        probe's own word and is not checked (docs/HOW_IT_WORKS.md)."""
+        added = taken_out = 0
+        for given in parse_ops(reply.data.get("ops")):
+            op = given
+            if self._takes_out(given):
+                taken_out += 1
+                if taken_out > MAX_TAKEN_OUT:
+                    log.warning("%s takes more than %d journeys off the list in one reply: "
+                                "%s stays", actor, MAX_TAKEN_OUT, given.id)
+                    if given.op == "remove":
+                        continue
+                    op = replace(given, needs_account=None)
             event = self._book.apply(op, actor, Origin.RESEARCH, sighting)
             if event is not None and event.kind == "added":
                 added += 1
@@ -189,6 +205,13 @@ class Researcher:
             if isinstance(journey_id, str):
                 self._book.mark_seen(journey_id, sighting)
         return added
+
+    def _takes_out(self, op: JourneyOp) -> bool:
+        """Would `op` take a journey that is on the list off it?"""
+        journey = self._book.get(op.id) if op.op in ("update", "remove") else None
+        if journey is None or not journey.status.live:
+            return False
+        return op.op == "remove" or (op.needs_account is True and not journey.needs_account)
 
     def _repair(self, app: App, platform: Platform, number: int,
                 checker: SourceChecker) -> None:

@@ -17,7 +17,8 @@ VERSION = "research-6"
 # translation hosts, then sites that host app downloads. Subdomains count too.
 BLOCKED_DOMAINS = ("github.com", "githubusercontent.com", "gitlab.com", "bitbucket.org",
                    "codeberg.org", "gitee.com", "sr.ht", "notabug.org", "sourceforge.net",
-                   "githubhot.com",
+                   "githubhot.com", "github.dev", "githack.com", "jsdelivr.net",
+                   "sourcegraph.com",
                    "crowdin.com", "transifex.com", "weblate.org", "translatewiki.net",
                    "lokalise.com", "poeditor.com",
                    "apkpure.com", "apkmirror.com", "apkcombo.com", "uptodown.com",

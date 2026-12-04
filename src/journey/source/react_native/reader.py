@@ -126,6 +126,9 @@ class ReactNativeReader:
             return {}
         return texts.screen_texts(root, self._code, self._runs)
 
+    def same_screens(self, root: Path, everyone: list[SourceScreen]) -> dict[str, str]:
+        return {}
+
     def _notes(self, root: Path, reader: routes.Reader) -> list[str]:
         """What a person should know about what was not read."""
         code, found = reader.code, reader.found

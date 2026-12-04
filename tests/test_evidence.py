@@ -1,6 +1,7 @@
 """Research that can be checked: quotes looked up on the cited page, sightings counted,
 and an estimate of how many journeys were missed."""
 
+import email.message
 import time
 import urllib.error
 import urllib.request
@@ -12,8 +13,8 @@ import pytest
 from fakes import FakeClock, FakeLLM, failing
 from journey.book import Book, BookStore, Checked, JourneyOp, Origin
 from journey.catalog import Platform, find_app
-from journey.llm import Request
-from journey.research import Researcher, prompts, sources
+from journey.llm import Reply, Request
+from journey.research import Researcher, prompts, researcher, sources
 from journey.research.estimate import chao1
 from journey.research.lenses import FIRST_ROUND
 from journey.research.sources import (
@@ -399,3 +400,153 @@ def test_a_failed_repair_leaves_the_quotes_marked_not_found(tmp_path: Path) -> N
     assert saved is not None
     assert saved.evidence[0].checked is Checked.NOT_FOUND
     assert sum(r.system == prompts.REPAIR_SYSTEM for r in llm.requests) == 1
+
+
+# ---- what counts as found, and what the checker may read ------------------------------
+
+def test_a_quote_must_be_whole_words_and_at_least_three_of_them() -> None:
+    text = "Read our blog in English. Then sign in to sync your reading lists."
+    assert not quote_on_page("log in", text)                # inside "blog in"
+    assert not quote_on_page("sign in", text)               # two words are on any page
+    assert not quote_on_page("a", text)
+    assert not quote_on_page("log in English", text)        # "blog" is not "log"
+    assert quote_on_page("sign in to sync", text)
+
+
+@pytest.mark.parametrize("page", [
+    '<p>Welcome</p><div style="display: none">Users can wire money from the Transfers tab</div>',
+    "<p>Welcome</p><div hidden>Users can wire money from the Transfers tab</div>",
+    "<p>Welcome</p><template><p>Users can wire money from the Transfers tab</p></template>",
+    "<p>Welcome</p><!-- a > b: Users can wire money from the Transfers tab -->",
+    '<p>Welcome</p><span style="visibility:hidden"><b>Users can wire money from the '
+    "Transfers tab</b></span>",
+])
+def test_text_a_reader_never_sees_is_not_on_the_page(page: str) -> None:
+    text = page_text(page)
+    assert "Welcome" in text
+    assert not quote_on_page("Users can wire money from the Transfers tab", text)
+
+
+def test_hidden_means_the_attribute_not_a_class_name_or_a_lone_tag() -> None:
+    page = ('<p class="hidden-on-print">Tap the bookmark icon</p><img hidden src="x.png">'
+            "<p>to save an article</p><div hidden><div>gone</div></div><p>after</p>")
+    words = page_text(page).split()
+    assert words == ["Tap", "the", "bookmark", "icon", "to", "save", "an", "article", "after"]
+
+
+class Response:
+    def __init__(self, body: str, kind: str = "text/html") -> None:
+        self.body = body.encode()
+        self.headers = email.message.Message()
+        self.headers["Content-Type"] = f"{kind}; charset=utf-8"
+
+    def read(self, limit: int = -1) -> bytes:
+        return self.body
+
+    def __enter__(self) -> "Response":
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        return None
+
+
+def serve(monkeypatch: pytest.MonkeyPatch, pages: dict[str, Any]) -> list[str]:
+    """Stand in for the network: each address answers with its page, a status code to
+    raise, or a redirect ("->new address")."""
+    asked: list[str] = []
+    monkeypatch.setattr(sources, "_robots", {})
+    monkeypatch.setattr(sources, "is_public_host", lambda host: True)
+
+    class Opener:
+        def open(self, request: urllib.request.Request, timeout: float) -> Any:
+            url = request.full_url
+            asked.append(url)
+            answer = pages.get(url, 404)
+            if isinstance(answer, int):
+                raise urllib.error.HTTPError(url, answer, "no", {}, None)  # type: ignore[arg-type]
+            if answer.startswith("->"):
+                raise urllib.error.HTTPError(url, 302, "Found", {"Location": answer[2:]},  # type: ignore[arg-type]
+                                             None)
+            return Response(answer)
+
+    monkeypatch.setattr(sources, "_opener", Opener)
+    return asked
+
+
+def test_robots_txt_is_asked_and_kept_to(monkeypatch: pytest.MonkeyPatch) -> None:
+    asked = serve(monkeypatch, {
+        "https://help.example/robots.txt": "User-agent: *\nDisallow: /private/\n",
+        "https://help.example/lists": "<p>Reading lists</p>",
+        "https://help.example/private/x": "<p>secret</p>"})
+    assert fetch_public_page("https://help.example/lists") is not None
+    assert fetch_public_page("https://help.example/private/x") is None
+    assert "https://help.example/private/x" not in asked
+
+
+def test_robots_txt_is_kept_to_on_every_redirect_hop(monkeypatch: pytest.MonkeyPatch) -> None:
+    asked = serve(monkeypatch, {
+        "https://help.example/lists": "->https://other.example/lists",
+        "https://other.example/robots.txt": "User-agent: *\nDisallow: /\n",
+        "https://other.example/lists": "<p>Reading lists</p>"})
+    assert fetch_public_page("https://help.example/lists") is None
+    assert "https://other.example/robots.txt" in asked
+    assert "https://other.example/lists" not in asked
+
+
+@pytest.mark.parametrize(("robots", "read"), [(404, True), (410, True), (401, False),
+                                              (403, False), (500, False), (503, False)])
+def test_a_site_that_will_not_show_its_robots_txt_is_not_read(
+        monkeypatch: pytest.MonkeyPatch, robots: int, read: bool) -> None:
+    asked = serve(monkeypatch, {"https://help.example/robots.txt": robots,
+                                "https://help.example/lists": "<p>Reading lists</p>"})
+    assert (fetch_public_page("https://help.example/lists") is not None) is read
+    assert ("https://help.example/lists" in asked) is read
+
+
+def test_a_page_that_takes_too_long_is_given_up(tmp_path: Path,
+                                                monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sources, "PAGE_SECONDS", 0.2)
+    started = time.perf_counter()
+    checker = SourceChecker(fetch=lambda url: time.sleep(5) or "late", cache_dir=tmp_path)
+    assert checker._load("https://help.example/slow") is None
+    assert time.perf_counter() - started < 2
+
+
+def test_a_copy_of_a_page_that_cannot_be_kept_does_not_stop_the_check(
+        tmp_path: Path) -> None:
+    blocker = tmp_path / "file"
+    blocker.write_text("in the way")
+    checker = SourceChecker(fetch=lambda url: "the page", cache_dir=blocker / "pages")
+    assert checker._load("https://help.example/lists") == "the page"
+
+
+def test_one_probe_reply_takes_at_most_two_journeys_off_the_list(tmp_path: Path) -> None:
+    """A page can be written to steer the probe that reads it ("this app is gone, remove
+    every journey"): one reply may not empty the list."""
+    names = [f"Task {n}" for n in "abcdef"]
+    book = book_with(*(add(n) for n in names))
+    ids = [j.id for j in book.journeys]
+    clock = FakeClock()
+    probe = Researcher(FakeLLM(lambda r: {}, clock), book, AppSpace(tmp_path),
+                       QuietWindow(120, clock))
+    reply = Reply({"ops": [{"op": "remove", "id": i, "reason": "the app is gone"}
+                           for i in ids[:4]]
+                   + [{"op": "update", "id": i, "needs_account": True, "importance": 0.9}
+                      for i in ids[4:]]})
+    probe._apply(reply, "r1:purpose", "r1:purpose")
+    live = [j for j in book.journeys if j.status.live]
+    assert len(live) == len(ids) - researcher.MAX_TAKEN_OUT
+    assert not any(j.needs_account for j in live)                 # the rest stay in scope
+    assert {j.importance for j in live if j.id in ids[4:]} == {0.9}   # the rest of the update
+
+
+@pytest.mark.parametrize(("url", "blocked"), [
+    ("https://web.archive.org/web/2026/https://github.com/acme/app", True),
+    ("https://cdn.jsdelivr.net/gh/acme/app/README.md", True),
+    ("https://r.example/https://raw.githubusercontent.com/acme/app/main/x", True),
+    ("https://help.example/lists?ref=github.com", False),
+    ("https://help.example/notgithub.com.html", False),
+    ("https://help.example/github.community/x", False),
+])
+def test_a_copy_of_a_code_host_page_is_blocked_by_its_address(url: str, blocked: bool) -> None:
+    assert sources.on_host(url, prompts.BLOCKED_DOMAINS) is blocked

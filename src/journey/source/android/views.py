@@ -63,7 +63,8 @@ def launcher(root: Path) -> str:
 def screens(root: Path, notes: list[str] | None = None) -> list[SourceScreen]:
     """The app's screens. `notes` collects what a person should know about the count: the
     manifest activities kept though their base class could not be followed."""
-    classes = scan.index_classes(root, EXTS)
+    twice: set[str] = set()
+    classes = scan.index_classes(root, EXTS, twice)
     subs = scan.subclasses(classes)
     declared = manifest_activities(root)
     activity_like = scan.descendants(classes, ACTIVITY_ROOTS)
@@ -91,6 +92,9 @@ def screens(root: Path, notes: list[str] | None = None) -> list[SourceScreen]:
         bases = ", ".join(f"{n} ({'/'.join(classes[n].supers) or 'no base'})" for n in unknown)
         notes.append(f"{len(unknown)} manifest activities kept as screens though their "
                      f"superclass chain leaves the repository (a library base): {bases}")
+    shared = scan.twice_note(twice, found)
+    if shared and notes is not None:
+        notes.append(shared)
     return sorted(found.values(), key=lambda s: s.name)
 
 

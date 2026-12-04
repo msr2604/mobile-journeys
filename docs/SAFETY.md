@@ -192,9 +192,11 @@ blocked with its subdomains (`gist.github.com` as well as `github.com`).
 After research, journey itself opens the pages research cited, to look for the quoted
 words. That client (`research/sources.py`) only reads: http(s) addresses on public hosts
 (local, private and carrier-shared addresses are refused), robots.txt respected, a size
-cap and a timeout, a plain user agent that names the tool and nothing about you. A
-redirect is not followed blindly: each hop is held to the same rules before anything is
-sent to it, and at most five are followed. A cited page on a source-code or app-binary
+cap, a timeout for each wait and 45 seconds for a page as a whole, a plain user agent that
+names the tool and nothing about you. A site that refuses to show its robots.txt (401,
+403), or cannot serve it (a server error, no answer), is not read: what it wants is not
+known. A redirect is not followed blindly: each hop is held to the same rules, robots.txt
+included, before anything is sent to it, and at most five are followed. A cited page on a source-code or app-binary
 host, or on the app's own repository host, is never opened (its source is marked
 "blocked"), and no redirect to a source-code or app-binary host is followed. The page text is kept in the
 workspace for audit.
