@@ -51,8 +51,8 @@ class BookStore:
         Raises ConfigError when another journey process already has this app open."""
         self._take_lock()
         if self._space.book.exists():
-            raw = json.loads(self._space.book.read_text(encoding="utf-8"))
-            return Book.from_dict(raw, clock=self._clock, sink=self._persist)
+            return Book.from_dict(_parsed(self._space.book), clock=self._clock,
+                                  sink=self._persist)
         return Book(app_id, platform, clock=self._clock, sink=self._persist)
 
     def close(self) -> None:
@@ -93,7 +93,19 @@ def read_book(space: AppSpace) -> dict[str, Any] | None:
     """The saved snapshot as plain data, for read-only views."""
     if not space.book.exists():
         return None
-    data: dict[str, Any] = json.loads(space.book.read_text(encoding="utf-8"))
+    return _parsed(space.book)
+
+
+def _parsed(path: Path) -> dict[str, Any]:
+    """A saved journey list. One that is not JSON (edited by hand) is said plainly, not
+    shown as a traceback."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except ValueError as err:
+        raise ConfigError(f"{path} is not valid JSON ({err}): fix it, or move it away to "
+                          "start a new list") from err
+    if not isinstance(data, dict):
+        raise ConfigError(f"{path} must hold one JSON object")
     return data
 
 

@@ -13,8 +13,8 @@ import pytest
 
 from fakes import PNG, FakeClock, FakeLLM, FakePhone, FakeScreen, el
 from journey import builder, modules, pipeline
-from journey.book import write_json
-from journey.builder.plan import current
+from journey.book import read_book, write_json
+from journey.builder.plan import current, out_of_date
 from journey.catalog import Platform, find_app
 from journey.cli import main
 from journey.config import Settings
@@ -22,7 +22,7 @@ from journey.device.android import Adb, AndroidDevice
 from journey.device.android.settings import AndroidChanges as Condition
 from journey.device.android.settings import applied
 from journey.device.conditions import DARK, LARGE_TEXT, language
-from journey.errors import ConfigError, DeviceError, NotRestoredError
+from journey.errors import ConfigError, DeviceError, LLMError, NotRestoredError
 from journey.explore import Recorder, read_probe, read_steps, read_tree
 from journey.live import app_state
 from journey.live.server import make_handler
@@ -887,8 +887,9 @@ def test_build_and_scorecard_end_with_a_warning_when_a_result_is_out_of_date(
     assert main(["scorecard", "wikipedia", "--json"]) == 0
     out, err = capsys.readouterr()
     json.loads(out)                                          # the JSON is left clean
+    # it names the module: a plain build runs only the default ones, and would not clear it
     assert err.strip() == ("1 result was judged on an older walk: run `journey build "
-                           "wikipedia` again")
+                           "wikipedia --with keys` again")
     assert main(["build", "wikipedia", "--with", "keys", "--no-walk"]) == 0
     assert "older walk" not in capsys.readouterr().err       # built again: current
 
@@ -1354,17 +1355,18 @@ def test_each_result_says_which_walk_it_was_judged_on_and_whether_that_is_out_of
     results["journeys"]["menu"]["results"]["reader"] = {"walk": "by-ear", "run": "run-5"}
     assert builder.mark_judged_on(space, results, BOOK) == 2
     assert of(results, "menu", "reader")["judged_on"] == "the by-ear walk"
-    # a journey no longer on the list cannot be told: it counts as current
+    # a journey no longer on the list does not count: it is left out, and not counted
     results["journeys"]["gone"] = {"results": {"keys": {"walk": "light", "run": "run-0"}}}
     assert builder.mark_judged_on(space, results, BOOK) == 2
-    assert of(results, "gone", "keys")["out_of_date"] is False
+    assert "gone" not in results["journeys"]
     # a run named by hand never reaches another folder; it is not the walk to judge
     results["journeys"]["menu"]["results"]["keys"]["run"] = "../run-1"
     assert builder.mark_judged_on(space, results, BOOK) == 3
     assert of(results, "menu", "keys")["judged_on"] == ""
-    assert builder.out_of_date_line(0, "wikipedia") == ""
-    assert builder.out_of_date_line(2, "wikipedia") == (
-        "2 results were judged on an older walk: run `journey build wikipedia` again")
+    assert builder.out_of_date_line({}, "wikipedia") == ""
+    assert builder.out_of_date_line(results, "wikipedia") == (
+        "3 results were judged on an older walk: run `journey build wikipedia "
+        "--with colours:dark,keys` again")
 
 
 def test_the_dashboard_is_told_which_results_are_out_of_date(tmp_path: Path) -> None:
@@ -1390,3 +1392,150 @@ def test_the_dashboard_is_told_which_results_are_out_of_date(tmp_path: Path) -> 
     assert shown["out_of_date"] == 1
     keys = shown["journeys"]["search"]["results"]["keys"]
     assert (keys["judged_on"], keys["out_of_date"]) == ("the light walk", True)
+
+
+# ---- what a walk that did not get there, and a list that changed, leave behind -------------------
+def test_a_walk_made_again_that_did_not_get_there_keeps_the_verdict_filed(tmp_path: Path) -> None:
+    space, _ = app_with_run(tmp_path)
+    second_pass(space, "run-2", {"search": {"status": "completed"}}, ("search",))
+    first = of(run_modules(space, "colours:dark", journey_ids=("search",)), "search",
+               "colours:dark")
+    assert first["verdict"] != "not checked"
+
+    def stopped(walk: str, ids: Any, plain: Any) -> dict[str, str]:
+        return dict.fromkeys(ids, "the dark walk was stopped before this journey")
+
+    again = run_modules(space, "colours:dark", model(), ("search",), walker=stopped,
+                        rewalk=True)
+    assert of(again, "search", "colours:dark") == first      # a real verdict is never lost
+    # the walk was out of date, and making it again failed: the verdict is kept, and said
+    # to be out of date, so the warning stands until a build gets there
+    scratch_walk(space, "light", "run-3", {"search": {"status": "completed"}}, ("search",))
+    again = run_modules(space, "colours:dark", model(), ("search",), walker=stopped)
+    assert of(again, "search", "colours:dark")["verdict"] == first["verdict"]
+    assert builder.mark_judged_on(space, again, BOOK) == 1
+
+
+def test_a_second_pass_cut_off_halfway_is_made_again(tmp_path: Path) -> None:
+    space, _ = app_with_run(tmp_path)
+    second_pass(space, "run-2", {"search": {"status": "proposed"}}, ("search",))
+    assert not current(space, "dark", BOOK["journeys"][0])   # the plan's limit came first
+    second_pass(space, "run-3", {"search": {"status": "partial", "stopped_by": "interrupted"}},
+                ("search",))
+    assert not current(space, "dark", BOOK["journeys"][0])   # a person stopped it
+    second_pass(space, "run-4", {"search": {"status": "completed"}}, ("search",))
+    assert current(space, "dark", BOOK["journeys"][0])
+
+
+def test_a_walk_made_again_that_ran_out_of_moves_is_not_made_on_every_build(
+        tmp_path: Path) -> None:
+    space, _ = app_with_run(tmp_path)                        # the light walk: run-1
+    journey = BOOK["journeys"][0]
+    scratch_walk(space, "by-ear", "run-0", {"search": {"status": "completed"}}, ("search",))
+    assert not current(space, "by-ear", journey)             # older than the light walk
+    scratch_walk(space, "by-ear", "run-2", {"search": {"status": "partial",
+                                                       "stopped_by": "out_of_moves"}},
+                 ("search",))
+    found = builder.material(space, "by-ear", journey)
+    assert found is not None
+    assert found.run == "run-2"                              # the newest attempt, not run-0
+    assert current(space, "by-ear", journey)                 # so it is not walked again
+
+
+def test_results_of_journeys_no_longer_completed_are_left_out_of_every_count(
+        tmp_path: Path, monkeypatch: Any, capsys: Any) -> None:
+    monkeypatch.setenv("JOURNEY_HOME", str(tmp_path))
+    space = Workspace(tmp_path).app(APP, Platform.ANDROID)
+    app_with_run(space.root)
+    write_json(space.book, {"app": APP.id, "platform": "android", **BOOK})
+    assert main(["build", "wikipedia", "--with", "keys", "--no-walk"]) == 0
+    rows = {r["id"]: r["status"] for r in builder.read_results(space)["scorecard"]["rows"]}
+    assert rows["2.1.1"] == "fails"                          # the menu's button
+    # the menu is walked again and ends partial: its results stay in the file, unused
+    menu = {**BOOK["journeys"][1], "status": "partial"}
+    write_json(space.book, {"app": APP.id, "platform": "android",
+                            "journeys": [BOOK["journeys"][0], menu]})
+    capsys.readouterr()
+    assert main(["scorecard", "wikipedia", "--json"]) == 0
+    card = json.loads(capsys.readouterr().out)
+    assert {r["id"]: r["status"] for r in card["rows"]}["2.1.1"] == "no problem found"
+    assert "menu" in builder.read_results(space)["journeys"]     # kept, not dropped
+    shown = app_state(Workspace(tmp_path), APP, Platform.ANDROID,
+                      judged_on=pipeline.judged_on)["results"]
+    assert set(shown["journeys"]) == {"search"}
+    assert {r["id"]: r["status"] for r in shown["scorecard"]["rows"]}["2.1.1"] == \
+        "no problem found"
+    assert main(["build", "wikipedia", "--with", "keys", "--no-walk"]) == 0
+    assert "build: 1 journeys have results" in capsys.readouterr().out
+    saved = {r["id"]: r["status"] for r in builder.read_results(space)["scorecard"]["rows"]}
+    assert saved["2.1.1"] == "no problem found"
+
+
+def test_a_build_whose_walk_gave_up_ends_with_1(tmp_path: Path, monkeypatch: Any,
+                                                capsys: Any) -> None:
+    ctx = workspace_with_a_walked_journey(tmp_path)
+
+    def broken(request: Request) -> dict[str, Any]:
+        raise LLMError("the model is not answering")
+
+    results = pipeline.build(ctx, modules.picks("by-ear"), llm=FakeLLM(broken),
+                             device=phone())
+    assert "in a row" in results[pipeline.GAVE_UP]
+    assert of(results, "search", "by-ear")["verdict"] == "not checked"
+    monkeypatch.setenv("JOURNEY_HOME", str(tmp_path))
+    monkeypatch.setattr(pipeline, "build", lambda *a, **k: results)
+    assert main(["build", "wikipedia", "--with", "by-ear"]) == 1
+    assert "a walk gave up" in capsys.readouterr().err
+
+
+def test_a_stop_asked_while_modules_judge_ends_the_judging(tmp_path: Path) -> None:
+    space, _ = app_with_run(tmp_path)
+    asked = iter([False, True])                              # asked once the first is judged
+    said: list[str] = []
+    results = run_modules(space, "keys", say=said.append, should_stop=lambda: next(asked))
+    assert set(results["journeys"]) == {"search"}
+    assert "stopped by a person (`journey stop`): 1 journeys not judged" in said
+
+
+def test_an_older_walk_picked_in_place_of_a_result_s_is_not_called_newer() -> None:
+    assert out_of_date("run-2", "run-3", "") == "a newer walk of this kind is saved"
+    assert out_of_date("run-2", "run-1", "") == \
+        "another walk of this kind is now the one to judge"
+
+
+def test_an_unreadable_results_file_is_kept_aside_not_written_over(tmp_path: Path) -> None:
+    space, _ = app_with_run(tmp_path)
+    space.results.write_text("{ cut off half way")
+    said: list[str] = []
+    run_modules(space, "keys", say=said.append)
+    assert (space.root / "results.json.bad").read_text() == "{ cut off half way"
+    assert "results.json could not be read: kept as results.json.bad; starting afresh" in said
+    assert builder.read_results(space)["journeys"]
+
+
+def test_a_removed_or_signed_in_journey_named_to_a_build_is_refused(tmp_path: Path) -> None:
+    listed = {"app": "wikipedia", "journeys": [
+        {"id": "gone", "name": "Gone", "status": "removed"},
+        {"id": "sync", "name": "Sync", "status": "out_of_scope", "needs_account": True}]}
+    with pytest.raises(ConfigError, match="gone is not judged: it was removed"):
+        builder.journeys_of(listed, ["gone"])
+    with pytest.raises(ConfigError, match="sync is not judged: it needs a signed-in account"):
+        builder.journeys_of(listed, ["sync"])
+
+
+def test_a_journey_list_that_is_not_json_is_said_plainly(tmp_path: Path) -> None:
+    space = AppSpace(tmp_path)
+    space.book.write_text("{ not json")
+    with pytest.raises(ConfigError, match="is not valid JSON"):
+        read_book(space)
+
+
+def test_a_result_from_before_versions_is_given_the_version_it_was_kept_under(
+        tmp_path: Path) -> None:
+    space, _ = app_with_run(tmp_path)
+    run_modules(space, "words", journey_ids=("search",))
+    results = builder.read_results(space)
+    del results["journeys"]["search"]["results"]["words"]["version"]
+    write_json(space.results, results)
+    kept = run_modules(space, "words", model(), ("search",))
+    assert of(kept, "search", "words")["version"] == "words-1"   # so a later bump judges it

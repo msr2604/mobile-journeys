@@ -51,6 +51,11 @@ class Stopped(StrEnum):
     OTHER = "other"                # none of these: the note says what
 
 
+# how a journey's `check` begins when the second look could not be made at all (the
+# plan's limit, an error): nothing was said about the walk, so it is walked again
+NO_SECOND_LOOK = "not checked: "
+
+
 class Checked(StrEnum):
     """What the code found when it opened a cited page and looked for the quote."""
 

@@ -56,15 +56,31 @@ def now() -> str:
     return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def save(space: AppSpace, results: dict[str, Any], rules: Rules) -> None:
-    """Write the results back, with the scorecard worked out from them."""
+def save(space: AppSpace, results: dict[str, Any], rules: Rules,
+         book: dict[str, Any] | None = None) -> None:
+    """Write the results back, with the scorecard worked out from those that count
+    (`counted`; `book`: the app's journey list, read from `space` when not given)."""
     results["at"] = now()
-    results["scorecard"] = scorecard(results, rules).to_dict()
+    listed = book if book is not None else read_book(space)
+    results["scorecard"] = scorecard(counted(results, listed), rules).to_dict()
     write_json(space.results, results)
 
 
+def counted(results: dict[str, Any], book: dict[str, Any] | None) -> dict[str, Any]:
+    """The results that count: those of journeys the list has as completed. A journey
+    walked again that ended another way (partial, blocked), or that was removed, keeps its
+    results in the file, but they say nothing about the app as it was last walked, so they
+    are left out of the scorecard and the counts. With no list, every result counts."""
+    if book is None:
+        return results
+    done = {j["id"] for j in book.get("journeys", []) if j.get("status") == "completed"}
+    return {**results, "journeys": {jid: entry for jid, entry
+                                    in (results.get("journeys") or {}).items() if jid in done}}
+
+
 def mark_judged_on(space: AppSpace, results: dict[str, Any],
-                   book: dict[str, Any] | None = None, platform: PlatformProfile = ANDROID) -> int:
+                   book: dict[str, Any] | None = None, platform: PlatformProfile = ANDROID,
+                   rules: Rules | None = None) -> int:
     """Say on each result which walk it was judged on, and whether that walk is still the
     one to judge; return how many are not. `judged_on` is the kind of walk its run is ("the
     light walk", "the second pass", "the by-ear walk"; "" when it names no saved run).
@@ -76,10 +92,15 @@ def mark_judged_on(space: AppSpace, results: dict[str, Any],
     `out_of_date` (True or False) and `out_of_date_why` (a few words, "" when current). Not
     written to the file: a walk made later makes a result out of date without touching it.
 
-    `book`: the app's journey list (read from `space` when not given). A journey that is no
-    longer on it, and a result that names no walk, cannot be told and count as current."""
-    listed = {j["id"]: j for j in (book if book is not None else read_book(space) or {})
-              .get("journeys", [])}
+    `book`: the app's journey list (read from `space` when not given). Only the results
+    that count (`counted`) are kept in `results` (not in the file) and told; with `rules`,
+    the scorecard is worked out again from them, as the list stands now. A result that
+    names no walk cannot be told and counts as current."""
+    book = book if book is not None else read_book(space)
+    results["journeys"] = counted(results, book).get("journeys", {})
+    if rules is not None:
+        results["scorecard"] = scorecard(results, rules).to_dict()
+    listed = {j["id"]: j for j in (book or {}).get("journeys", [])}
     picked: dict[tuple[str, str], str] = {}
 
     def newest(walk: str, journey: dict[str, Any]) -> str:
@@ -119,9 +140,15 @@ def _a_run(run: str) -> bool:
     return bool(run) and Path(run).name == run and run not in (".", "..")
 
 
-def out_of_date_line(stale: int, app_id: str) -> str:
-    """The warning `journey build` and `journey scorecard` end with ("" when none)."""
+def out_of_date_line(results: dict[str, Any], app_id: str) -> str:
+    """The warning `journey build` and `journey scorecard` end with ("" when none), from
+    the results `mark_judged_on` marked. It names the modules to build again, as `--with`
+    takes them: a plain build runs only the default ones, and would not clear the rest."""
+    stale = [key for entry in (results.get("journeys") or {}).values()
+             for key, found in (entry.get("results") or {}).items()
+             if isinstance(found, dict) and found.get("out_of_date")]
     if not stale:
         return ""
-    were = "result was" if stale == 1 else "results were"
-    return f"{stale} {were} judged on an older walk: run `journey build {app_id}` again"
+    were = "result was" if len(stale) == 1 else "results were"
+    return (f"{len(stale)} {were} judged on an older walk: run `journey build {app_id} "
+            f"--with {','.join(sorted(set(stale)))}` again")

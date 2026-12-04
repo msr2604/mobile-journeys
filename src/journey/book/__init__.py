@@ -6,6 +6,7 @@ Depends on: journey.workspace (where the list is saved) and journey.errors.
 from journey.book.book import Book, check_ids
 from journey.book.model import (
     CONDITION_KINDS,
+    NO_SECOND_LOOK,
     Checked,
     Condition,
     Event,
@@ -21,6 +22,7 @@ from journey.book.store import BookStore, read_book, read_events, write_atomic, 
 
 __all__ = [
     "CONDITION_KINDS",
+    "NO_SECOND_LOOK",
     "OPS_SCHEMA",
     "Book",
     "BookStore",
