@@ -381,6 +381,29 @@ def test_an_earlier_run_can_be_shown_with_its_own_screenshots(ws: Workspace) -> 
     assert app_state(ws, APP, Platform.ANDROID, "../etc")["run"]["run_id"] == "run-1"
 
 
+def test_an_earlier_run_shows_only_what_its_log_proves_and_only_its_own_list(
+        ws: Workspace) -> None:
+    space = ws.app(APP, Platform.ANDROID)
+    with BookStore(space) as store:                     # added today, long after run-0
+        op = JourneyOp.parse({"op": "add", "name": "Share an article", "importance": 0.5})
+        assert op is not None
+        store.open(APP.id, "android").apply(op, "research", Origin.RESEARCH)
+    old = space.run("run-0")
+    old.root.mkdir(parents=True)
+    old.steps.write_text("\n".join(json.dumps(s) for s in [
+        {"seq": 1, "at": "2026-01-01T00:05:00Z", "journey_id": "change-b-theme-b",
+         "screen": "Settings", "action": "journey completed", "outcome": "dark now"}]) + "\n")
+    write_json(old.meta, {"run_id": "run-0", "started_at": "2026-01-01T00:04:00Z",
+                          "finished_at": "2026-01-01T00:06:00Z", "moves": 1})
+    assert len(app_state(ws, APP, Platform.ANDROID)["book"]["journeys"]) == 3
+    journeys = {j["id"]: j for j in app_state(ws, APP, Platform.ANDROID, "run-0")["book"]
+                ["journeys"]}
+    assert sorted(journeys) == ["change-b-theme-b", "search-and-read"]   # not the later one
+    # said done in that run; the second look is not in the log, so not "completed"
+    assert journeys["change-b-theme-b"]["status"] == "unverified"
+    assert journeys["change-b-theme-b"]["outcome"] == "dark now"
+
+
 def _walked(space: Any, run_id: str, showing: list[list[str]], version: str = "1.0",
             texts: list[str] | None = None) -> None:
     """A run of the list (or of a walk made for modules) that saw `showing`, step by step."""
