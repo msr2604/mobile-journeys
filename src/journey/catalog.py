@@ -13,7 +13,7 @@ from dataclasses import dataclass, fields
 from enum import StrEnum
 from functools import cache
 from importlib import resources
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -24,8 +24,12 @@ ID_RX = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 # underscores and dashes. It is handed to the phone's shell, so nothing else gets in.
 PACKAGE_RX = re.compile(r"^[A-Za-z][\w-]*(\.[\w-]+)+$")
 SCP_RX = re.compile(r"^[\w.-]+@([\w.-]+):")         # git@host:org/repo.git
+ACCOUNTS = ("none", "optional", "required")
+RULE_SCOPES = ("sign_in", "internal", "safety")     # what a scope_rule may rule
 OPTIONAL = {"kind": "app", "framework": "native", "account": "optional", "ios_bundle": "",
             "android_package": "", "android_repo": "", "ios_repo": "", "source_subdir": ""}
+TEXT_FIELDS = ("name", "kind", "account", "android_repo", "ios_repo", "source_subdir",
+               "snapshot")
 
 
 class Platform(StrEnum):
@@ -127,7 +131,12 @@ def read_catalog(path: Path) -> tuple[App, ...]:
         raise ConfigError(f"{path} is not valid TOML: {err}") from err
     if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
         raise ConfigError(f"{path}: each app starts with [[app]] (two pairs of brackets)")
-    return tuple(_app(dict(row), own=True, where=str(path)) for row in rows)
+    apps = tuple(_app(dict(row), own=True, where=str(path)) for row in rows)
+    ids = [a.id for a in apps]
+    twice = sorted({i for i in ids if ids.count(i) > 1})
+    if twice:
+        raise ConfigError(f"{path}: two apps have the id {twice[0]!r}; each id is used once")
+    return apps
 
 
 def all_apps(own: Path | None = None) -> tuple[App, ...]:
@@ -169,11 +178,19 @@ def _app(row: dict[str, Any], own: bool, where: str = "catalog.toml") -> App:
         if value and not (isinstance(value, str) and PACKAGE_RX.match(value)):
             raise ConfigError(f"{where}: app {label!r}: {name} must look like "
                               f"com.example.app (got {value!r})")
-    try:
-        rules = tuple(ScopeRule(**r) for r in row.pop("scope_rule", ()))
-    except TypeError as err:
-        raise ConfigError(f"{where}: app {label!r} has a scope_rule without pattern, scope "
-                          "and why") from err
+    for name in TEXT_FIELDS:
+        if name in row and not isinstance(row[name], str):
+            raise ConfigError(f"{where}: app {label!r}: {name} is text in quotes "
+                              f"(got {row[name]!r})")
+    if row.get("account", OPTIONAL["account"]) not in ACCOUNTS:
+        raise ConfigError(f"{where}: app {label!r} has account {row['account']!r}; allowed: "
+                          f"{', '.join(ACCOUNTS)}")
+    subdir = PurePosixPath(row.get("source_subdir", ""))
+    if subdir.is_absolute() or ".." in subdir.parts or "\\" in str(subdir):
+        raise ConfigError(f"{where}: app {label!r}: source_subdir is a folder inside the "
+                          f"app's repository (got {row['source_subdir']!r})")
+    rules = tuple(_rule(r, where, label) for r in _listed(row.pop("scope_rule", []),
+                                                          "scope_rule", where, label))
     sites = row.pop("sites", ())
     if not isinstance(sites, list | tuple) or not all(isinstance(s, str) for s in sites):
         raise ConfigError(f"{where}: app {label!r}: sites is a list, like [\"acme.example\"]")
@@ -181,3 +198,27 @@ def _app(row: dict[str, Any], own: bool, where: str = "catalog.toml") -> App:
     framework = Framework.parse(row.pop("framework", OPTIONAL["framework"]), where, label)
     return App(**{**OPTIONAL, **row, "framework": framework}, scope_rule=rules, sites=sites,
                own=own)
+
+
+def _listed(value: object, name: str, where: str, label: str) -> list[Any]:
+    if not isinstance(value, list):
+        raise ConfigError(f"{where}: app {label!r}: {name} is a list (got {value!r})")
+    return value
+
+
+def _rule(rule: object, where: str, label: str) -> ScopeRule:
+    """One `scope_rule`, checked: three pieces of text, a pattern that compiles, and a
+    scope the rules know."""
+    if (not isinstance(rule, dict) or set(rule) != {"pattern", "scope", "why"}
+            or not all(isinstance(v, str) for v in rule.values())):
+        raise ConfigError(f"{where}: app {label!r}: each scope_rule has a pattern, a scope "
+                          f"and a why, all in quotes (got {rule!r})")
+    if rule["scope"] not in RULE_SCOPES:
+        raise ConfigError(f"{where}: app {label!r}: scope_rule scope {rule['scope']!r}; "
+                          f"allowed: {', '.join(RULE_SCOPES)}")
+    try:
+        re.compile(rule["pattern"])
+    except re.error as err:
+        raise ConfigError(f"{where}: app {label!r}: scope_rule pattern "
+                          f"{rule['pattern']!r} is not a valid pattern: {err}") from err
+    return ScopeRule(**rule)

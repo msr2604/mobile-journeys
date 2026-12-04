@@ -41,6 +41,9 @@ class _IOSReader:
     def texts(self, root: Path, mine: list[SourceScreen]) -> dict[str, list[str]]:
         return {}
 
+    def same_screens(self, root: Path, everyone: list[SourceScreen]) -> dict[str, str]:
+        return {}
+
 
 def _ios(screens: list[SourceScreen]) -> list[SourceScreen]:
     return [s for s in screens if s.kind in IOS_KINDS]
@@ -53,7 +56,17 @@ class UIKitReader(_IOSReader):
     code_exts: tuple[str, ...] = references.CODE_EXTS
 
     def screens(self, root: Path, notes: list[str]) -> list[SourceScreen]:
-        return uikit.screens(root)
+        return uikit.screens(root, notes)
+
+    def same_screens(self, root: Path, everyone: list[SourceScreen]) -> dict[str, str]:
+        """A SwiftUI screen and the controller declared to host it (`class A:
+        UIHostingController<V>`) are one page: V -> A, the name that is kept."""
+        kinds = {s.name: s.kind for s in everyone}
+        same: dict[str, str] = {}
+        for controller, view in sorted(uikit.hosted(root).items()):
+            if kinds.get(controller) == "view_controller" and kinds.get(view) == "swiftui":
+                same.setdefault(view, controller)
+        return same
 
 
 class SwiftUIReader(_IOSReader):

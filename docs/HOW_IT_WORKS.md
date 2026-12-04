@@ -120,7 +120,13 @@ journey checks itself in three ways, and you can add a fourth:
   support it, and code opens each page and looks for those words. While research runs,
   a quote that is not on its page is shown back to the model once, with the page's own
   text nearest to it, to copy the right words or drop the citation; code checks the new
-  words again.
+  words again. A quote counts as found only when it is three words or more, matches whole
+  words, and is in the text a reader sees (not in a comment, a script, a template or an
+  element the page itself hides). Found means the words are on the page, not that the page
+  is right. A page can also be written to steer the model that reads it, so one research
+  reply takes at most two journeys off the list (removed, or moved out of scope as needing
+  an account); the rest stay. The ids a reply says it "also found" are taken at its word
+  and are not checked, so the "found N of about M" estimate trusts the model there.
 - **"Done" is checked.** A separate look at the last screenshots, without the agent's
   notes, decides whether the result is really shown. If not: "said done, not confirmed".
 - **Completeness is estimated.** Every search that finds a journey is recorded, which gives

@@ -11,6 +11,9 @@ CLASS_HEAD = re.compile(
     r"^[ \t]*((?:@[\w.:]+(?:\([^()\n]*(?:\([^()\n]*\)[^()\n]*)*\))?[ \t]+|\w+[ \t]+)*)"
     r"(?:class|object)[ \t]+(\w+)", re.M)
 ABSTRACT = re.compile(r"(?:^|[ \t])(?:abstract|sealed)[ \t]")
+# a constructor written on the lines after the name: `class A\n  @Inject\n  constructor(...)`
+_CONSTRUCTOR = re.compile(r"\s*(?:@[\w.:]+(?:\([^()\n]*\))?\s+)*"
+                          r"(?:(?:private|internal|protected|public)\s+)?constructor\b")
 
 
 def classes(text: str, rel: str) -> list[ClassDef]:
@@ -29,8 +32,9 @@ def supers(text: str, start: int) -> tuple[str, ...]:
         if step:
             depth += step
         elif depth == 0 and ch in "{\n" and not text[start:i].strip().endswith((",", ":")):
-            if ch == "\n" and text[i + 1:].lstrip().startswith(":"):
-                i += 1
+            if ch == "\n" and (text[i + 1:].lstrip().startswith(":")
+                               or _CONSTRUCTOR.match(text, i + 1)):
+                i += 1                           # the header goes on on the next line
                 continue
             return ()
         elif depth == 0 and ch == ":":
