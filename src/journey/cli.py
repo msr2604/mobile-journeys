@@ -210,7 +210,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         failure = err
         raise
     finally:
-        _record_use(args, given, code, time.monotonic() - started, failure)
+        try:
+            _record_use(args, given, code, time.monotonic() - started, failure)
+        except Exception as err:             # bookkeeping never fails a command
+            logging.getLogger(__name__).debug("telemetry: %s", type(err).__name__)
     return code
 
 
@@ -720,8 +723,7 @@ def _run_events(settings: Settings, workspace: Workspace,
                 args: argparse.Namespace) -> list[telemetry.Event]:
     app = find_app(args.app, workspace.catalog)
     ctx = pipeline.Context(settings, workspace, app, Platform(args.platform))
-    label = telemetry.redact.app_label(app.id, not app.own,
-                                       telemetry.local.install_id(workspace))
+    label = telemetry.redact.app_label(app.id, not app.own, telemetry.local.salt(workspace))
     found: list[telemetry.Event | None] = [
         pipeline.reader_gap(ctx) if getattr(args, "counted", False) else None]
     if getattr(args, "walked", False):

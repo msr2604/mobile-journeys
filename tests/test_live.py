@@ -117,6 +117,17 @@ def test_the_terminal_says_why_each_walk_stopped_short_and_counts_the_reasons(
            "regions)" in text
 
 
+def test_the_terminal_drops_control_characters_from_names_and_notes(ws: Workspace) -> None:
+    state: dict[str, Any] = app_state(ws, APP, Platform.ANDROID)
+    state["book"]["journeys"][0]["name"] = "Pay\x1b]0;TITLE\x07\x1b[1A\x1b[2K\x9b done"
+    state["feed"] = [{"at": "2026-01-01T00:00:00Z", "title": "\x1b]52;c;aGk=\x07copied"}]
+    text = render(state, width=200)
+    for control in ("\x1b", "\x07", "\x9b", "\r"):
+        assert control not in text
+    assert "Pay]0;TITLE[1A[2K done" in text
+    assert "\n" in text
+
+
 def test_every_stop_reason_has_words_in_the_terminal_and_on_the_page() -> None:
     """The reasons are one fixed set (book.Stopped); the views name each of them."""
     page = (Path(live_state.__file__).parent / "web" / "model.js").read_text(encoding="utf-8")
@@ -310,6 +321,37 @@ def test_thumbnails_are_small_and_fall_back_to_the_full_picture(server: str,
     assert get(base + "0001.jpg")[1] == b"saved-thumbnail"      # a saved one wins
 
 
+def test_a_saved_thumbnail_that_links_out_of_the_workspace_is_not_served(
+        server: str, ws: Workspace, tmp_path_factory: pytest.TempPathFactory) -> None:
+    secret = tmp_path_factory.mktemp("outside") / "secret.txt"
+    secret.write_bytes(b"not for the page")
+    run = ws.app(APP, Platform.ANDROID).run("run-1")
+    (run.root / "thumbs").mkdir()
+    (run.root / "thumbs" / "0001.jpg").symlink_to(secret)
+    status, body, _ = get(server + "/thumbs/wikipedia/android/runs/run-1/shots/0001.jpg")
+    assert body != b"not for the page"
+    assert (status, body) == (200, PNG)                         # the real picture instead
+
+
+def test_every_answer_carries_a_policy_and_no_site_may_frame_the_page(server: str) -> None:
+    for path in ("/", "/api/apps", "/nothing"):
+        try:
+            with urllib.request.urlopen(server + path, timeout=5) as r:  # noqa: S310
+                headers = r.headers
+        except urllib.error.HTTPError as err:
+            headers = err.headers
+        assert "frame-ancestors 'none'" in headers["Content-Security-Policy"]
+        assert "connect-src 'self'" in headers["Content-Security-Policy"]
+        assert headers["X-Frame-Options"] == "DENY"
+
+
+def test_a_report_has_a_policy_and_says_the_runs_folder_must_travel(ws: Workspace) -> None:
+    html = render_report(app_state(ws, APP, Platform.ANDROID))
+    assert '<meta http-equiv="Content-Security-Policy"' in html
+    assert "connect-src" not in html.split("</head>")[0]       # a report asks no server
+    assert "pass on the whole <code>runs/</code> folder" in html
+
+
 def test_an_earlier_run_can_be_shown_with_its_own_screenshots(ws: Workspace) -> None:
     space = ws.app(APP, Platform.ANDROID)
     old = space.run("run-0")
@@ -337,6 +379,29 @@ def test_an_earlier_run_can_be_shown_with_its_own_screenshots(ws: Workspace) -> 
     # the latest run still shows the book as it is, and a bad run id falls back to it
     assert app_state(ws, APP, Platform.ANDROID)["book"]["journeys"][0]["status"] == "completed"
     assert app_state(ws, APP, Platform.ANDROID, "../etc")["run"]["run_id"] == "run-1"
+
+
+def test_an_earlier_run_shows_only_what_its_log_proves_and_only_its_own_list(
+        ws: Workspace) -> None:
+    space = ws.app(APP, Platform.ANDROID)
+    with BookStore(space) as store:                     # added today, long after run-0
+        op = JourneyOp.parse({"op": "add", "name": "Share an article", "importance": 0.5})
+        assert op is not None
+        store.open(APP.id, "android").apply(op, "research", Origin.RESEARCH)
+    old = space.run("run-0")
+    old.root.mkdir(parents=True)
+    old.steps.write_text("\n".join(json.dumps(s) for s in [
+        {"seq": 1, "at": "2026-01-01T00:05:00Z", "journey_id": "change-b-theme-b",
+         "screen": "Settings", "action": "journey completed", "outcome": "dark now"}]) + "\n")
+    write_json(old.meta, {"run_id": "run-0", "started_at": "2026-01-01T00:04:00Z",
+                          "finished_at": "2026-01-01T00:06:00Z", "moves": 1})
+    assert len(app_state(ws, APP, Platform.ANDROID)["book"]["journeys"]) == 3
+    journeys = {j["id"]: j for j in app_state(ws, APP, Platform.ANDROID, "run-0")["book"]
+                ["journeys"]}
+    assert sorted(journeys) == ["change-b-theme-b", "search-and-read"]   # not the later one
+    # said done in that run; the second look is not in the log, so not "completed"
+    assert journeys["change-b-theme-b"]["status"] == "unverified"
+    assert journeys["change-b-theme-b"]["outcome"] == "dark now"
 
 
 def _walked(space: Any, run_id: str, showing: list[list[str]], version: str = "1.0",

@@ -52,6 +52,11 @@ from journey.workspace import SHOT_PATH, THUMBS, Workspace
 log = logging.getLogger(__name__)
 
 LOCAL_NAMES = ("127.0.0.1", "localhost", "::1")
+# A second line of defence: the page loads nothing from anywhere else, asks only this
+# server, and no other site may frame it. Its script and style are inline, in the page.
+POLICY = ("default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; "
+          "script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; "
+          "form-action 'none'; frame-ancestors 'none'")
 _SHOT = re.compile(rf"^/(files|{THUMBS})/{SHOT_PATH}")
 THUMB_SIDE = 520
 CODE_ROOT = Path(__file__).resolve().parents[1]      # journey's own package folder
@@ -190,13 +195,15 @@ class DashboardHandler(BaseHTTPRequestHandler):
         space = self.workspace.app(find_app(app_id, self.workspace.catalog), Platform(platform))
         run = (space.walk(walk) if walk else space).run(run_id)
         name = f"{number:04d}" + (f".{look}" if look else "")
+        home = self.workspace.home.resolve()
         full = (run.shots / f"{name}.png").resolve()
-        if not full.is_relative_to(self.workspace.home.resolve()) or not full.is_file():
+        if not full.is_relative_to(home) or not full.is_file():
             self._send(HTTPStatus.NOT_FOUND, b"not found", "text/plain")
             return
         if small:
-            saved = run.thumbs / f"{name}.jpg"
-            body = saved.read_bytes() if saved.is_file() else _thumbnail(
+            saved = (run.thumbs / f"{name}.jpg").resolve()   # a link out is not a thumbnail
+            inside = saved.is_relative_to(home) and saved.is_file()
+            body = saved.read_bytes() if inside else _thumbnail(
                 str(full), full.stat().st_mtime_ns)
             if body is not None:
                 self._send(HTTPStatus.OK, body, "image/jpeg", cache=True)
@@ -214,6 +221,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "max-age=3600" if cache else "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Security-Policy", POLICY)
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
         if tag:
             self.send_header("ETag", tag)
         if newer:                        # the page asks for a restart, whatever the answer

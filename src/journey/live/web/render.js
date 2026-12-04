@@ -193,9 +193,9 @@ export function sourceLinks(j) {
 
 export function shotStrip(state, j, embedded) {
   return (j.shots || []).map((s, i) =>
-    `<button type="button" class="shot" data-journey="${esc(j.id)}" data-index="${i}" aria-label="Screenshot ${s.seq}: ${esc(s.screen)}">` +
+    `<button type="button" class="shot" data-journey="${esc(j.id)}" data-index="${i}" aria-label="Screenshot ${esc(s.seq)}: ${esc(s.screen)}">` +
     `<img loading="lazy" src="${esc(shotUrl(state, j, s, true, embedded))}" alt="">` +
-    `<div class="cap"><b>${s.seq}. ${esc(s.screen)}</b><br>${esc(s.action)}</div></button>`).join("");
+    `<div class="cap"><b>${esc(s.seq)}. ${esc(s.screen)}</b><br>${esc(s.action)}</div></button>`).join("");
 }
 
 // One journey. Closed, it is a name and a mark; open, it shows what happened and the

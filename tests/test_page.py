@@ -23,6 +23,15 @@ def test_the_page_is_one_self_contained_file() -> None:
     assert page.count("<script>") == 1
 
 
+def test_the_coverage_sheet_scrolls_by_keys_and_nothing_is_faded_or_hard_to_see() -> None:
+    page = build_page()
+    assert re.search(r'<div class="sheet" id="covsheet" tabindex="0" aria-label="[^"]+">', page)
+    assert '[tabindex=\\"0\\"]' in page                 # the focus trap knows the sheet
+    assert 'box.querySelector(".sheet")' in page        # and opening the sheet focuses it
+    assert not re.search(r"main\.old[^{]*\{[^}]*opacity", page)   # an old picture is not faded
+    assert ".overlay :focus-visible { outline-color: #fff; }" in page
+
+
 def test_the_bundle_has_no_module_syntax_left() -> None:
     script = bundle_script()
     assert not re.search(r"^(import|export) ", script, re.M)

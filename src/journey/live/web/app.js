@@ -216,7 +216,7 @@ function openOverlay(box) {
   if (box.classList.contains("open")) return;
   opener = selectorFor(document.activeElement);
   box.classList.add("open");
-  box.querySelector("[data-close]").focus();
+  (box.querySelector(".sheet") || box.querySelector("[data-close]")).focus();   // a sheet scrolls by keys
 }
 function closeOverlays() {
   const wasOpen = document.querySelector(".overlay.open");
@@ -226,7 +226,7 @@ function closeOverlays() {
   opener = "";
 }
 function keepFocusIn(box, e) {
-  const stops = [...box.querySelectorAll("button:not([disabled]), a[href]")];
+  const stops = [...box.querySelectorAll("button:not([disabled]), a[href], [tabindex=\"0\"]")];
   if (!stops.length) return;
   const first = stops[0], last = stops[stops.length - 1], at = document.activeElement;
   if (!box.contains(at) || (!e.shiftKey && at === last)) { e.preventDefault(); first.focus(); }

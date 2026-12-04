@@ -153,8 +153,9 @@ main { max-width: 860px; margin: 0 auto; padding: 18px 20px 60px; display: grid;
   white-space: nowrap; }
 .problem { margin: 0; padding: 8px 12px; border: 1px solid var(--stop);
   border-radius: 6px; background: var(--panel); }
-/* the last check failed: what is shown is the last picture that loaded, faded as old */
-main.old > section { opacity: .6; }
+/* the last check failed: what is shown is the last picture that loaded, framed as old (not
+   faded: it must stay as easy to read as ever) */
+main.old > section { outline: 1px dashed var(--muted); outline-offset: 4px; }
 .journey > button, .runrow { width: 100%; background: none; border: 0; text-align: left;
   padding: 9px 14px; display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
   gap: 4px 12px; align-items: center; }
@@ -232,6 +233,8 @@ details summary { cursor: pointer; }
 .overlay { position: fixed; inset: 0; background: rgba(0,0,0,.82); display: none; z-index: 20;
   align-items: center; justify-content: center; padding: 20px; }
 .overlay.open { display: flex; }
+/* the page's blue ring is too dark on the backdrop: white there, in both themes */
+.overlay :focus-visible { outline-color: #fff; }
 .looks { display: flex; gap: 6px; justify-content: center; margin-top: 10px; }
 .looks:empty { display: none; }
 .looks button { border: 1px solid rgba(255,255,255,.5); background: transparent; color: #fff;
