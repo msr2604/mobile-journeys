@@ -3,27 +3,53 @@
 --preview`. Nothing here sends anything."""
 
 import json
+import math
+import re
 import secrets
+import sys
 from collections import Counter
+from pathlib import Path
 from typing import Any
 
 from journey.workspace import Workspace
 
+NOTICE = ("journey: keeps a small record of its own use (commands, exit codes, counts; no "
+          "names, paths or text) in {where}; nothing is sent. JOURNEY_TELEMETRY=off turns "
+          "it off; docs/TELEMETRY.md says more.")
 
-def install_id(workspace: Workspace) -> str:
-    """This workspace's random id, made the first time it is asked for. It says nothing
-    about the person or the machine; deleting the file makes a new one."""
-    path = workspace.install
+
+def _secret(path: Path, size: int) -> tuple[str, bool]:
+    """The random hex kept in `path`, made (and True) when missing or damaged."""
     try:
-        found = path.read_text(encoding="utf-8").strip()
-        if found:
-            return found
+        found = path.read_text(encoding="utf-8", errors="replace").strip()
+        if re.fullmatch(f"[0-9a-f]{{{size * 2}}}", found):
+            return found, False
     except OSError:
         pass
     path.parent.mkdir(parents=True, exist_ok=True)
-    made = secrets.token_hex(8)
+    made = secrets.token_hex(size)
     path.write_text(made + "\n", encoding="utf-8")
+    return made, True
+
+
+def install_id(workspace: Workspace) -> str:
+    """This workspace's random id, made the first time it is asked for. It says nothing
+    about the person or the machine; deleting the file makes a new one. The first time,
+    one line on stderr says what is kept and how to turn it off, and a workspace made
+    just for it gets a `.gitignore` so it is never committed by mistake."""
+    new_home = not workspace.home.exists()
+    made, new = _secret(workspace.install, 8)
+    if new:
+        if new_home:
+            (workspace.home / ".gitignore").write_text("*\n", encoding="utf-8")
+        print(NOTICE.format(where=workspace.telemetry.parent), file=sys.stderr)
     return made
+
+
+def salt(workspace: Workspace) -> str:
+    """A second random secret, kept beside the id and never recorded or sent: what an own
+    app's hash is made with, so nobody holding the events can undo it."""
+    return _secret(workspace.install.parent / "salt", 16)[0]
 
 
 def append(workspace: Workspace, envelope: dict[str, Any]) -> None:
@@ -40,7 +66,7 @@ def read(workspace: Workspace, last: int = 0) -> list[dict[str, Any]]:
     if not path.exists():
         return []
     events = []
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
         try:
             event = json.loads(line)
         except ValueError:
@@ -68,9 +94,18 @@ def usage(events: list[dict[str, Any]]) -> dict[str, Any]:
             errors[str(body.get("type", "?"))] += 1
         elif event.get("kind") == "run_summary":
             runs["runs"] += 1
-            runs["moves"] += int(body.get("moves", 0))
-            runs["cost_usd"] += float(body.get("cost_usd", 0.0))
-            runs["seconds"] += float(body.get("seconds", 0.0))
+            runs["moves"] += int(number(body.get("moves")))
+            runs["cost_usd"] += number(body.get("cost_usd"))
+            runs["seconds"] += number(body.get("seconds"))
     return {"events": len(events), "since": events[0].get("at", "") if events else "",
             "commands": dict(commands.most_common()), "failed": dict(failed),
             "errors": dict(errors), "walks": runs}
+
+
+def number(value: Any) -> float:
+    """A recorded number, or 0 when a damaged line holds something else."""
+    try:
+        found = float(value)
+    except (TypeError, ValueError):
+        return 0.0
+    return found if math.isfinite(found) else 0.0

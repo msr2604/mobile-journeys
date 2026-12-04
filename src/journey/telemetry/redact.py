@@ -129,11 +129,12 @@ def flag_names(argv: Sequence[str]) -> tuple[str, ...]:
     return tuple(names)
 
 
-def app_label(app_id: str, builtin: bool, install: str) -> str:
+def app_label(app_id: str, builtin: bool, salt: str) -> str:
     """How an app is named in an event: a built-in app (one anybody can look up in
     journey's catalog) by its id; any other by a hash that stays the same for this
-    workspace and tells nobody which app it was."""
+    workspace. `salt` is a secret never recorded or sent (local.salt), so the hash
+    cannot be undone by guessing app ids."""
     if builtin:
         return scrub(app_id)
-    digest = hashlib.sha256(f"{install}:{app_id}".encode()).hexdigest()
+    digest = hashlib.sha256(f"{salt}:{app_id}".encode()).hexdigest()
     return f"app-{digest[:12]}"
