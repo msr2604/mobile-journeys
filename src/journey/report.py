@@ -11,7 +11,6 @@ from typing import Any
 from journey.book import write_atomic
 from journey.live.page import build_page
 
-
 # The report asks nothing of any server and loads only pictures from the runs beside it.
 POLICY = ("default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'; "
           "script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'")
