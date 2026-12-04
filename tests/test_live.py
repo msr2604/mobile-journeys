@@ -117,6 +117,17 @@ def test_the_terminal_says_why_each_walk_stopped_short_and_counts_the_reasons(
            "regions)" in text
 
 
+def test_the_terminal_drops_control_characters_from_names_and_notes(ws: Workspace) -> None:
+    state: dict[str, Any] = app_state(ws, APP, Platform.ANDROID)
+    state["book"]["journeys"][0]["name"] = "Pay\x1b]0;TITLE\x07\x1b[1A\x1b[2K\x9b done"
+    state["feed"] = [{"at": "2026-01-01T00:00:00Z", "title": "\x1b]52;c;aGk=\x07copied"}]
+    text = render(state, width=200)
+    for control in ("\x1b", "\x07", "\x9b", "\r"):
+        assert control not in text
+    assert "Pay]0;TITLE[1A[2K done" in text
+    assert "\n" in text
+
+
 def test_every_stop_reason_has_words_in_the_terminal_and_on_the_page() -> None:
     """The reasons are one fixed set (book.Stopped); the views name each of them."""
     page = (Path(live_state.__file__).parent / "web" / "model.js").read_text(encoding="utf-8")
