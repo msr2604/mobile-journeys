@@ -12,3 +12,14 @@ keep this file, and the credit above, in copies, forks and derived products.
 
 If you use journey in research or in a product, please cite it as described in
 CITATION.cff ("Cite this repository" on GitHub).
+
+Third-party material
+
+tests/data/talkback and the pictures in docs/images show screens of the Wikipedia Android
+app. The app's own words are from that app, (c) Wikimedia Foundation, under the Apache
+License 2.0. Article titles, extracts and descriptions are from Wikipedia, by its
+contributors, under the Creative Commons Attribution-ShareAlike 4.0 licence (CC BY-SA 4.0).
+See tests/data/talkback/README.md.
+
+App names are the trademarks of their owners. journey is not affiliated with or endorsed
+by the makers of the apps it walks.
