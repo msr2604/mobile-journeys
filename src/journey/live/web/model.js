@@ -68,11 +68,13 @@ export function stepNow(activity) {
 }
 
 // Roughly how long the step in hand still needs, from how fast it went so far; 0 when
-// that cannot be said (nothing counted yet, or no start time).
+// that cannot be said (nothing counted yet, or no start time). A walk that goes on from an
+// earlier one starts with many done: only what ended in this step (`ended_here`) counts.
 export function stepLeftMs(step, now) {
   if (!step || !step.started_at || !step.total || !step.done || step.done >= step.total) return 0;
+  const here = typeof step.ended_here === "number" ? step.ended_here : step.done;
   const spent = now - new Date(step.started_at).getTime();
-  return spent > 0 ? (spent / step.done) * (step.total - step.done) : 0;
+  return spent > 0 && here > 0 ? (spent / here) * (step.total - step.done) : 0;
 }
 
 // The card is shown while a command runs, and for an hour after it was last heard from.
