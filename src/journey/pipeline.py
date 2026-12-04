@@ -22,10 +22,11 @@ from typing import Any
 
 from journey import builder, modules, score, telemetry
 from journey.activity import FAILED, PAUSED, Activity, how_ended, running
-from journey.book import BookStore, read_book, read_events, write_json
+from journey.book import Book, BookStore, check_ids, read_book, read_events, write_json
 from journey.catalog import App, Platform, all_apps
 from journey.config import Settings
-from journey.coverage import Coverage, measure, seen_from_steps
+from journey.coverage import Affected, Coverage, measure, screens_by_journey, seen_from_steps
+from journey.coverage import affected as affected_by
 from journey.device.android import AndroidDevice
 from journey.device.android.settings import applied, for_android, not_english
 from journey.device.conditions import (
@@ -58,7 +59,7 @@ from journey.explore import (
 from journey.explore import prompts as explore_prompts
 from journey.explore.agent import CLEAR, NO_SNAPSHOT, SNAPSHOT
 from journey.lessons import LessonBook, Reflection, collect, reflect
-from journey.live import app_state
+from journey.live import app_state, walk_runs
 from journey.llm import LLM, AnthropicAPILLM, ClaudeCodeLLM
 from journey.module import LIGHT, Tools, Walked
 from journey.platform import PlatformProfile, profile_for
@@ -67,7 +68,14 @@ from journey.research import Researcher, ResearchResult
 from journey.research import prompts as research_prompts
 from journey.research.sources import SourceChecker
 from journey.safety import Guard
-from journey.source import SourceMap, analyze, commit_of, ensure_checkout
+from journey.source import (
+    SourceMap,
+    analyze,
+    changed_files,
+    commit_of,
+    ensure_checkout,
+    local_folder,
+)
 from journey.stopping import QuietWindow
 from journey.workspace import CAPTURE_WALK, AppSpace, Workspace
 
@@ -161,11 +169,13 @@ def analyze_source(ctx: Context, source_dir: Path | None = None, version: str = 
 
 def explore(ctx: Context, serial: str = "", snapshot: str = "", rewalk: bool = False,
             llm: LLM | None = None, device: AndroidDevice | None = None,
-            capture: Sequence[str] = (), reset: str = "") -> ExploreResult:
+            capture: Sequence[str] = (), reset: str = "",
+            journey_ids: Sequence[str] = ()) -> ExploreResult:
     """Stage 3: the agent walks the journeys. `capture`: the other ways each new screen of
     a journey is also kept ("dark", "large-text", "motion", "language=fr"), so that the
     modules need no second pass afterwards. `reset`: how the app is put back between
-    journeys ("clear" or "snapshot"; default: the setting)."""
+    journeys ("clear" or "snapshot"; default: the setting). `journey_ids`: walk these
+    alone, again even when they were walked, and look for nothing more."""
     if ctx.platform is not Platform.ANDROID:
         raise ConfigError("the explorer drives Android today; iOS is counted from source only")
     with running(ctx.space, "explore", "Walk of the app", [EXPLORE, WRAP]) as activity:
@@ -173,6 +183,7 @@ def explore(ctx: Context, serial: str = "", snapshot: str = "", rewalk: bool = F
             book = store.open(ctx.app.id, ctx.platform.value)
             if not book.journeys:
                 raise ConfigError(f"no journeys yet: run `journey research {ctx.app.id}` first")
+            only = _walkable(book, journey_ids)
             ctx.clear_stop()                 # ours to clear: we hold the app's lock
             activity.step(EXPLORE[0])
             package = ctx.app.package(ctx.platform)
@@ -185,8 +196,8 @@ def explore(ctx: Context, serial: str = "", snapshot: str = "", rewalk: bool = F
                 if not phone.installed(package):
                     raise ConfigError(f"{package} is not installed on {phone.serial}")
                 _in_english(phone, package)
-                if rewalk:                   # only now: nothing is thrown away for a phone
-                    book.reset_walks("journey", everything=True)     # that cannot walk
+                if rewalk or only:           # only now: nothing is thrown away for a phone
+                    book.reset_walks("journey", everything=True, only=only)  # that cannot walk
                 run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
                 record = RunRecord(run_id=run_id, app=ctx.app.id, platform=ctx.platform.value,
                                    model=ctx.settings.model, effort=ctx.settings.explore_effort,
@@ -209,7 +220,7 @@ def explore(ctx: Context, serial: str = "", snapshot: str = "", rewalk: bool = F
                     max_moves_per_journey=ctx.settings.max_moves_per_journey,
                     max_free_moves=ctx.settings.max_free_moves, should_stop=ctx.stop_requested,
                     settle_seconds=ctx.settings.settle_seconds, theme=LIGHT,
-                    variants=variants, probes=probes,
+                    variants=variants, probes=probes, only=only,
                     # every journey starts afresh, in light mode
                     fresh_phone=fresh_phone, reset_kind=kind, starts_clean=bool(snapshot))
                 with applied(phone, LIGHT_MODE):     # the walk of the list is a light walk
@@ -224,6 +235,18 @@ def explore(ctx: Context, serial: str = "", snapshot: str = "", rewalk: bool = F
         except JourneyError as err:
             log.warning("no lessons from this run: %s", err)
     return result
+
+
+def _walkable(book: Book, journey_ids: Sequence[str]) -> frozenset[str]:
+    """The named journeys, checked before the phone is touched: each is listed, and can
+    be walked (not removed, not one that needs an account)."""
+    check_ids((j.id for j in [*book.journeys, *book.removed]), journey_ids, book.app_id)
+    for journey_id in journey_ids:
+        journey = book.get(journey_id)
+        if journey is not None and (journey.needs_account or not journey.status.live):
+            why = "needs a signed-in account" if journey.needs_account else "was removed"
+            raise ConfigError(f"{journey_id} is not walked: it {why}")
+    return frozenset(journey_ids)
 
 
 def check_phone(ctx: Context, serial: str = "", snapshot: str = "",
@@ -710,6 +733,41 @@ def finish_run(ctx: Context, run_id: str) -> Coverage | None:
         write_json(run_space.coverage, coverage.to_dict())
     write_report(run_space.report, app_state(ctx.workspace, ctx.app, ctx.platform))
     return coverage
+
+
+def affected(ctx: Context, files: Sequence[str] = (), between: str = "") -> Affected:
+    """The walked journeys a change can touch: `files` changed (relative to the top of the
+    app's repository), or the files that differ `between` two versions (A..B) in the app's
+    source, read with git and never changed. Read only, offline: nothing is walked."""
+    if not ctx.space.source.exists():
+        raise ConfigError(f"no source map yet: `journey analyze {ctx.app.id}` first")
+    source = SourceMap.from_dict(json.loads(ctx.space.source.read_text(encoding="utf-8")))
+    prefix = ctx.app.source_subdir
+    if between:
+        files, prefix = changed_files(_code_folder(ctx, source), between)
+    runs = walk_runs(ctx.space)
+    if not runs:
+        raise ConfigError(f"no walk yet: `journey explore {ctx.app.id}` first")
+    walked: dict[str, set[str]] = {}
+    for run in runs:
+        steps = read_steps(run)
+        for journey_id, screens in screens_by_journey(
+                steps, seen_from_steps(steps, source, run.root)).items():
+            walked.setdefault(journey_id, set()).update(screens)
+    return affected_by(source, files, walked, prefix)
+
+
+def _code_folder(ctx: Context, source: SourceMap) -> Path:
+    """The folder the source map was read from, to ask git about: where the map says, else
+    the app's own folder or the clone journey made of its repository."""
+    repo = ctx.app.repo(ctx.platform)
+    checkout = (local_folder(repo) or ctx.workspace.checkout(repo)) if repo else None
+    for folder in (*([Path(source.root)] if source.root else []),
+                   *([checkout / ctx.app.source_subdir] if checkout is not None else [])):
+        if folder.is_dir():
+            return folder
+    raise ConfigError(f"the source of {ctx.app.id} is not on this machine: "
+                      f"`journey analyze {ctx.app.id}` gets it, or give the files with --files")
 
 
 # ---- what a command tells journey about itself (journey.telemetry) --------------------

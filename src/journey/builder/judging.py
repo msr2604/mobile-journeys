@@ -8,6 +8,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any, Protocol
 
+from journey.book import check_ids
 from journey.builder.findings import Rules
 from journey.builder.plan import Picked, current, usable, walks_needed, walks_to_make
 from journey.builder.results import now, one_at_a_time, read_results, save
@@ -55,11 +56,10 @@ class Unwatched:
 def journeys_of(book: dict[str, Any], journey_ids: Sequence[str] = ()) -> list[dict[str, Any]]:
     """The journeys to judge: the named ones, or every journey the walk completed."""
     wanted = set(journey_ids)
-    chosen = [j for j in book.get("journeys", [])
+    listed = book.get("journeys", [])
+    check_ids((j["id"] for j in listed), wanted, str(book.get("app", "APP")))
+    chosen = [j for j in listed
               if (j["id"] in wanted if wanted else j.get("status") == "completed")]
-    unknown = wanted - {j["id"] for j in chosen}
-    if unknown:
-        raise ConfigError(f"unknown journeys: {', '.join(sorted(unknown))}")
     if not chosen:
         raise ConfigError("no journey to judge: none is completed yet, and none was named")
     return chosen

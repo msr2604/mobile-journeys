@@ -77,6 +77,8 @@ NO_SNAPSHOT = ("no snapshot: the app starts from cleared data, so set-up the sna
 # A walk with no way to put the app back: it is only reopened between journeys, and what
 # one journey switched in the app (its language, region, theme) is still switched.
 NOT_RESET = "no reset: settings may carry between journeys"
+# How a walk of named journeys ends when each of them was walked.
+ONLY_DONE = "walked the named journeys"
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,8 +102,12 @@ class Explorer:
                  reset_kind: str = SNAPSHOT, starts_clean: bool = True,
                  replayer: Replayer | None = None, theme: str = "",
                  theme_seen: Callable[[bytes], str] = theme_of,
-                 variants: tuple[Variant, ...] = (), theme_measured: bool = False) -> None:
-        """`theme`: "light" or "dark" when the walk is to be made in that theme ("" when it
+                 variants: tuple[Variant, ...] = (), theme_measured: bool = False,
+                 only: frozenset[str] = frozenset()) -> None:
+        """`only`: walk these journeys alone (their ids), and nothing else: no look in
+        Settings for more, no looking around once they are walked.
+
+        `theme`:"light" or "dark" when the walk is to be made in that theme ("" when it
         does not matter). The phone is set by whoever starts the walk; an app that keeps a
         theme of its own is seen here, from the screenshot (`theme_seen`), and the agent
         switches it before a journey starts.
@@ -127,7 +133,8 @@ class Explorer:
         self._max_free = max_free_moves
         self._free_left = max_free_moves     # moves left for looking around (see there)
         self._setup_moves = setup_moves
-        self._inventory_moves = 0 if fixed_list else inventory_moves
+        self._only = only
+        self._inventory_moves = 0 if fixed_list or only else inventory_moves
         self._fresh_phone = fresh_phone      # puts the phone back as the run started
         self._reset_kind = reset_kind
         self._clean = starts_clean       # nothing walked since the app was put back
@@ -167,8 +174,9 @@ class Explorer:
         try:
             stopped = self._get_ready() or self._take_inventory()
             while not stopped:
-                journey = self._book.next_to_walk()
-                stopped = self._walk(journey) if journey else self._look_around()
+                journey = self._book.next_to_walk(self._only)
+                stopped = self._walk(journey) if journey else \
+                    ONLY_DONE if self._only else self._look_around()
         except PlanLimitError as err:
             stopped = f"paused: {err}"
         except NotRestoredError as err:      # the phone is not as a walk needs it

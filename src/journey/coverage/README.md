@@ -53,6 +53,22 @@ words = WordReader(source)               # one for each walk: it remembers what 
 words.seen({"My compatibility", "Matches", "Food processing level"})   # -> ("Product",)
 ```
 
+## Which journeys a change can touch
+
+The same records read backwards (`journey affected APP`): changed files to the screens the
+source map says they define, and those screens to the journeys whose steps showed them.
+A file that defines no known screen is listed, never dropped.
+
+```python
+from journey.coverage import affected, screens_by_journey, seen_from_steps
+
+walked = screens_by_journey(steps, seen_from_steps(steps, source, run_root))  # one walk
+found = affected(source, ["app/src/main/java/org/x/SearchActivity.kt"], walked)
+found.journeys      # {"search": ["SearchActivity"]}
+found.unmatched     # changed files that define no known screen
+```
+
 ## Inside
 
-`measure.py` the measure · `text.py` telling a screen the phone does not name by its own words
+`measure.py` the measure · `text.py` telling a screen the phone does not name by its own
+words · `affected.py` which walked journeys a change can touch

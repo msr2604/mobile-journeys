@@ -96,7 +96,8 @@ def render(state: dict[str, Any], width: int = 100) -> str:
         origin = " (found in app)" if j.get("origin") == "explorer" else ""
         line = (f"  {MARK.get(j['status'], '?')} {j['importance']:.2f}  {j['name']}"
                 f"{origin}{shots}  {j['status']}" + stopped_by(j))
-        lines.append(line[:width])
+        ident = f"  id: {j['id']}"           # what `--journey` takes: always shown whole
+        lines.append(line[:max(width - len(ident), 0)] + ident)
     feed = state.get("feed", [])[-6:]
     if feed:
         lines.append("")
