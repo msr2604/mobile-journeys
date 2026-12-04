@@ -254,3 +254,10 @@ test("issues say quietly how many of their journeys were judged on an older walk
     journeys: {b: results.journeys.b}}}), OPEN);
   assert.ok(!current.includes("out of date"));
 });
+
+test("numbers from a saved file are escaped too: a file journey did not write adds no markup", () => {
+  const evil = `"><img src=x onerror=alert(1)>`;
+  const rows = RESULTS.scorecard.rows.map((r, i) => i ? r : {...r, journeys: evil});
+  const s = state([journey("a", "completed")], {results: {...RESULTS, scorecard: {...RESULTS.scorecard, rows}}, modules: MODULES});
+  assert.ok(!scorecardPage(s, OPEN).includes("<img src=x"));
+});

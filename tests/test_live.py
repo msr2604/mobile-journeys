@@ -310,6 +310,37 @@ def test_thumbnails_are_small_and_fall_back_to_the_full_picture(server: str,
     assert get(base + "0001.jpg")[1] == b"saved-thumbnail"      # a saved one wins
 
 
+def test_a_saved_thumbnail_that_links_out_of_the_workspace_is_not_served(
+        server: str, ws: Workspace, tmp_path_factory: pytest.TempPathFactory) -> None:
+    secret = tmp_path_factory.mktemp("outside") / "secret.txt"
+    secret.write_bytes(b"not for the page")
+    run = ws.app(APP, Platform.ANDROID).run("run-1")
+    (run.root / "thumbs").mkdir()
+    (run.root / "thumbs" / "0001.jpg").symlink_to(secret)
+    status, body, _ = get(server + "/thumbs/wikipedia/android/runs/run-1/shots/0001.jpg")
+    assert body != b"not for the page"
+    assert (status, body) == (200, PNG)                         # the real picture instead
+
+
+def test_every_answer_carries_a_policy_and_no_site_may_frame_the_page(server: str) -> None:
+    for path in ("/", "/api/apps", "/nothing"):
+        try:
+            with urllib.request.urlopen(server + path, timeout=5) as r:  # noqa: S310
+                headers = r.headers
+        except urllib.error.HTTPError as err:
+            headers = err.headers
+        assert "frame-ancestors 'none'" in headers["Content-Security-Policy"]
+        assert "connect-src 'self'" in headers["Content-Security-Policy"]
+        assert headers["X-Frame-Options"] == "DENY"
+
+
+def test_a_report_has_a_policy_and_says_the_runs_folder_must_travel(ws: Workspace) -> None:
+    html = render_report(app_state(ws, APP, Platform.ANDROID))
+    assert '<meta http-equiv="Content-Security-Policy"' in html
+    assert "connect-src" not in html.split("</head>")[0]       # a report asks no server
+    assert "pass on the whole <code>runs/</code> folder" in html
+
+
 def test_an_earlier_run_can_be_shown_with_its_own_screenshots(ws: Workspace) -> None:
     space = ws.app(APP, Platform.ANDROID)
     old = space.run("run-0")
