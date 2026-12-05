@@ -210,6 +210,7 @@ def explore(ctx: Context, serial: str = "", snapshot: str = "", rewalk: bool = F
                                           builder.CAPTURED: list(capture),
                                           # not a run of the whole list (journey.live)
                                           **({"only": sorted(only)} if only else {})})
+                _warn_if_signed_in(phone, record)
                 variants, probes = _capturing(capture, phone, package)
                 guard = Guard(package, restorable=bool(snapshot), platform=ctx.profile)
                 fresh_phone, kind = _resetting(phone, snapshot, package, ctx.reset(reset),
@@ -286,6 +287,37 @@ def _in_english(phone: AndroidDevice, package: str) -> None:
     problem = not_english(phone, package)
     if problem:
         raise ConfigError(problem)
+
+
+# What a walk says, once, when the phone has an account on it. It still walks: an
+# emulator is often signed in to Google so that apps can be installed from the store.
+SIGNED_IN = ("{serial} has {count} on it ({kinds}). Walks are meant for a signed-out "
+             "phone: an app that signs itself in with the phone's account is walked "
+             "signed in, and what the agent saves, follows or deletes there is real. The "
+             "guard still refuses to pay, publish or send. To be safe, remove the account "
+             "(Settings > Passwords & accounts) before you save the snapshot")
+
+
+def _warn_if_signed_in(phone: AndroidDevice, record: RunRecord) -> None:
+    """Warn, once per walk, when the phone lists an account, and keep it with the run
+    (`accounts` in run.json): how many and of which kinds, never their names. The walk
+    is not refused. Nothing checks that the app itself is signed out: that is told to
+    the agent, and the guard refuses the buttons that sign in."""
+    try:
+        kinds = phone.accounts()
+    except DeviceError as err:
+        log.warning("could not ask %s for its accounts (%s): check that it is signed out",
+                    phone.serial, str(err)[:80])
+        record.extra["accounts"] = {"read": False}
+        return
+    if not kinds:
+        return
+    count = "an account" if len(kinds) == 1 else f"{len(kinds)} accounts"
+    warning = SIGNED_IN.format(serial=phone.serial, count=count,
+                               kinds=", ".join(sorted(set(kinds))))
+    record.extra["accounts"] = {"read": True, "count": len(kinds),
+                                "kinds": sorted(set(kinds)), "warning": warning}
+    log.warning("%s", warning)
 
 
 # The steps a command's record names (journey.activity): (key, what a person reads).
@@ -640,6 +672,7 @@ def _walk(ctx: Context, kind: str, chosen: list[dict[str, Any]], main: dict[str,
                            prompt_version=explore_prompts.VERSION, device=phone.serial,
                            app_version=phone.app_version(package), snapshot=snapshot,
                            extra={"walk": kind, builder.CAPTURED: list(capture)})
+        _warn_if_signed_in(phone, record)
         guard = Guard(package, restorable=bool(snapshot), platform=ctx.profile)
         fresh_phone, reset_kind = _resetting(phone, snapshot, package, reset, guard, record)
         explorer = Explorer(
@@ -701,6 +734,9 @@ def _restorer(phone: AndroidDevice, snapshot: str, package: str, kind: str, guar
     - "snapshot": the snapshot loaded again (which waits for the phone to come back), and
       the app seen to be there.
 
+    Either way the language is asked again afterwards (the check a walk starts with): a
+    journey can switch the app's language, and no later journey is walked in it.
+
     The one place this is done, for every kind of walk: the light walk, the second pass, a
     walk by ear. Raises DeviceError (NotRestoredError when the app is gone, or may not be
     cleared); the walk then ends, and nothing more is pressed on that phone."""
@@ -718,6 +754,15 @@ def _restorer(phone: AndroidDevice, snapshot: str, package: str, kind: str, guar
                 raise NotRestoredError(verdict.reason)
             log.info("clearing the data of %s", package)
             phone.clear_app_data(package, granted)
+        # A journey may have set the app to another language, and the guard reads
+        # English. The app is set to follow the phone again; if that does not make it
+        # English, nothing more is walked.
+        if not_english(phone, package):
+            log.info("setting %s back to the phone's language", package)
+            phone.set_app_language(package, "")
+            problem = not_english(phone, package)
+            if problem:
+                raise NotRestoredError(problem)
         phone.set_night_mode(for_android(LIGHT_MODE).night)
     return put_back
 

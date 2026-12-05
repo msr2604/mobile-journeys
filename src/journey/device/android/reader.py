@@ -26,6 +26,9 @@ log = logging.getLogger(__name__)
 
 DUMP_PATH = "/sdcard/journey_window.xml"
 DUMP_TRIES = 3
+# The helper stops at 50 levels unless told: a deeply nested screen (React Native, Compose)
+# would lose its innermost controls, and the guard cannot judge what is not in the tree.
+MAX_DEPTH = 500
 HELPER_FILES = ("/data/local/tmp/u2.jar", "/data/local/tmp/u2")
 
 
@@ -82,7 +85,7 @@ class HelperReader:
             try:
                 if self._helper is None:
                     self._helper = self._connect(self._adb.serial)
-                xml = self._helper.dump_hierarchy(compressed=False)
+                xml = self._helper.dump_hierarchy(compressed=False, max_depth=MAX_DEPTH)
                 if isinstance(xml, str) and xml.strip():
                     return xml
                 raise DeviceError("the helper returned an empty screen")

@@ -97,26 +97,36 @@ class Observation:
     units_per_pixel: float | None = None         # how many device-independent units (dp on
     #                                              Android, points on iOS) one pixel is, as
     #                                              the device reports it; None when not known
+    overlays: tuple[Element, ...] = ()           # what other packages' windows show over the
+    #                                              window in front (a notification, a pop-up):
+    #                                              never listed, kept so that the guard can
+    #                                              refuse a touch that would land on one
 
 
 def screen_to_dict(obs: Observation) -> dict[str, object]:
     """A look at the phone as plain data (without the picture), for saving."""
     return {"foreground": obs.foreground, "size": list(obs.size), "keyboard": obs.keyboard,
             "keyboard_top": obs.keyboard_top, "units_per_pixel": obs.units_per_pixel,
-            "elements": [asdict(e) for e in obs.elements]}
+            "elements": [asdict(e) for e in obs.elements],
+            "overlays": [asdict(e) for e in obs.overlays]}
 
 
 def screen_from_dict(raw: dict[str, Any], png: bytes = b"") -> Observation:
     """The look saved by `screen_to_dict`, with its picture when one is given. A look
     saved before the density was kept loads with `units_per_pixel` None."""
     known = {f.name for f in fields(Element)}
-    elements = []
-    for item in raw.get("elements", []):
-        data = {k: v for k, v in item.items() if k in known}
-        data["bounds"] = tuple(data.get("bounds", (0, 0, 0, 0)))
-        elements.append(Element(**data))
+
+    def read(items: list[dict[str, Any]]) -> tuple[Element, ...]:
+        out = []
+        for item in items:
+            data = {k: v for k, v in item.items() if k in known}
+            data["bounds"] = tuple(data.get("bounds", (0, 0, 0, 0)))
+            out.append(Element(**data))
+        return tuple(out)
+
     width, height = raw.get("size", (0, 0))
-    return Observation(png=png, elements=tuple(elements),
+    return Observation(png=png, elements=read(raw.get("elements", [])),
+                       overlays=read(raw.get("overlays", [])),
                        foreground=str(raw.get("foreground", "")), size=(int(width), int(height)),
                        keyboard=bool(raw.get("keyboard", False)),
                        keyboard_top=int(raw.get("keyboard_top", 0) or 0),

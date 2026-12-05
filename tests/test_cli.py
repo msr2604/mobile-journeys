@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from fakes import FakeClock, FakeLLM
-from journey import cli, pipeline
+from journey import cli, doctor, pipeline
 from journey.activity import running
 from journey.catalog import Platform, all_apps, find_app
 from journey.config import Settings, load_settings
@@ -230,3 +230,29 @@ def test_a_stop_during_research_ends_the_whole_run(
     assert "walk: not started, because research was stopped" in capsys.readouterr().out
     assert cli.main(["build", "wikipedia", "--with", "research,walk,keys"]) == 0
     assert "a stage before the modules was stopped" in capsys.readouterr().out
+
+
+def test_doctor_names_the_risk_of_an_account_on_the_phone(monkeypatch: pytest.MonkeyPatch) -> None:
+    class Phone:
+        serial = "emulator-5554"
+        kinds: tuple[str, ...] = ("com.google",)
+
+        def __init__(self, **_: Any) -> None:
+            pass
+
+        def accounts(self) -> tuple[str, ...]:
+            return self.kinds
+
+    monkeypatch.setattr(doctor, "find_adb", lambda: "adb")
+    monkeypatch.setattr(doctor, "AndroidDevice", Phone)
+    signed_in = doctor._signed_out()
+    assert signed_in.ok                                   # a note, not a failure
+    assert signed_in.note
+    assert "an account" in signed_in.detail
+    assert "com.google" in signed_in.detail
+    assert "signs itself in" in signed_in.detail
+    Phone.kinds = ()
+    signed_out = doctor._signed_out()
+    assert signed_out.ok
+    assert not signed_out.note
+    assert "no account" in signed_out.detail
