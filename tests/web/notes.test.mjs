@@ -12,6 +12,7 @@ test("headings, lists with boxes, tables and links are drawn", () => {
   assert.match(html, /<th>Who<\/th>/);
   assert.match(html, /<a href="https:\/\/www.w3.org\/WAI\/">site<\/a>/);
   assert.match(html, /<b>bold<\/b> <code>code<\/code>/);
+  assert.match(markdown("See https://a.b/c."), /<a href="https:\/\/a.b\/c">https:\/\/a.b\/c<\/a>\./);
 });
 
 test("a note cannot put markup or a script link in the page", () => {

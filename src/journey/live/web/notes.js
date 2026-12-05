@@ -7,7 +7,8 @@ function inline(text) {
   return esc(text)
     .replace(/`([^`]+)`/g, "<code>$1</code>")
     .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>")
-    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+|#[^\s)]*)\)/g, '<a href="$2">$1</a>');
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+|#[^\s)]*)\)|(https?:\/\/[^\s<]*[^\s<.,;:)])/g,
+      (_, label, href, bare) => bare ? `<a href="${bare}">${bare}</a>` : `<a href="${href}">${label}</a>`);
 }
 
 function cells(line) {
@@ -15,7 +16,7 @@ function cells(line) {
 }
 
 // Headings, paragraphs, lists (with [ ] and [x] boxes), tables, rules and inline code,
-// bold and links. Anything else is shown as plain text.
+// bold and links (written as [text](address), or a bare address). Anything else is shown as plain text.
 export function markdown(text) {
   const lines = String(text || "").replace(/\r/g, "").split("\n"), out = [];
   let i = 0;

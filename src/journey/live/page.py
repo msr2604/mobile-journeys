@@ -17,7 +17,8 @@ from functools import cache
 from importlib import resources
 from typing import Any
 
-MODULES = ("format.js", "model.js", "render.js", "pages.js", "notes.js", "app.js")   # dependency order
+MODULES = ("format.js", "model.js", "render.js", "pages.js", "notes.js",   # dependency order
+           "app.js")
 _IMPORT = re.compile(r"^import .*;\n", re.M)
 _EXPORT = re.compile(r"^export ", re.M)
 _STATE = "/*__STATE__*/null"
