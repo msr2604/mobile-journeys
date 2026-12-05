@@ -3,7 +3,7 @@
 How much of the app did the walk reach? Measured by the phone against the source map,
 never by the model.
 
-| | |
+| Item | What |
 |---|---|
 | **Takes in** | the source map, and for every step of each walk, which code screens were showing |
 | **Gives back** | in-scope screens reached and paths taken, out of all the code has |

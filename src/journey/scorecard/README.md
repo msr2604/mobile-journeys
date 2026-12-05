@@ -2,7 +2,7 @@
 
 Findings laid against the WCAG 2.2 rules.
 
-| | |
+| Item | What |
 |---|---|
 | **Takes in** | findings from any modules, each tagged with a kind; and, per module, the rules each kind bears on |
 | **Gives back** | for each rule: fails (a finding that breaks it, with how many different findings, in how many journeys, and where), to look at (only findings a person should judge), no problem found, or not checked |

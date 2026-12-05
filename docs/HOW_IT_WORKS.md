@@ -1,12 +1,12 @@
 # How it works
 
-What journey does with an app, step by step, and how it checks its own results. For how
+What journey does with an app, step by step, and what it checks of its own results. For how
 the code is put together, see [ARCHITECTURE.md](ARCHITECTURE.md).
 
 - [The three stages](#the-three-stages)
 - [One move of the agent](#one-move-of-the-agent)
 - [How a journey ends](#how-a-journey-ends)
-- [How journey checks itself](#how-journey-checks-itself)
+- [What journey checks of itself](#what-journey-checks-of-itself)
 - [Learning from a run](#learning-from-a-run)
 
 ## The three stages
@@ -112,9 +112,16 @@ stateDiagram-v2
     to_walk --> removed: the agent learns it is not real
 ```
 
-## How journey checks itself
+In words: a journey is added by research or by the agent, then walked. A walk ends as
+**completed** (done, and the second look agrees), **said done, not confirmed** (even after
+3 more moves the screenshots do not show it), **stopped at a safety limit** (the next step
+would pay, sign in or publish, or a condition is not met here), **not in the app**, or
+**not finished** (out of moves, stuck, an app error). Before any walk, a journey can be
+moved out of scope as **needs sign-in**, or **removed** when the agent learns it is not real.
 
-journey checks itself in three ways, and you can add a fourth:
+## What journey checks of itself
+
+Three checks are built in, and you can add a fourth. Each is narrower than its name:
 
 - **Sources are checked.** Every researched journey cites pages with the exact words that
   support it, and code opens each page and looks for those words. While research runs,
@@ -123,28 +130,37 @@ journey checks itself in three ways, and you can add a fourth:
   words again. A quote counts as found only when it is three words or more, matches whole
   words, and is in the text a reader sees (not in a comment, a script, a template or an
   element the page itself hides). Found means the words are on the page, not that the page
-  is right. A page can also be written to steer the model that reads it, so one research
+  is right. Few quotes pass: on Wikipedia, 14 of 137 cited quotes were found on their page,
+  and most researched journeys had no quote found at all. `journey lessons` says how many
+  were not. A page can also be written to steer the model that reads it, so one research
   reply takes at most two journeys off the list (removed, or moved out of scope as needing
   an account); the rest stay. The ids a reply says it "also found" are taken at its word
   and are not checked, so the "found N of about M" estimate trusts the model there.
 - **"Done" is checked.** A separate look at the last screenshots, without the agent's
   notes, decides whether the result is really shown. If not: "said done, not confirmed".
+  It is the same model looking at the same screenshots, so it catches slips, not blind spots.
 - **Completeness is estimated.** Every search that finds a journey is recorded, which gives
-  "found N of about M journeys" rather than only "we stopped finding more".
-- **Your answer key.** For the outside check, a person marks what is true:
+  "found N of about M journeys" rather than only "we stopped finding more". Once the list
+  holds more journeys than the estimate, the estimate is plainly too low and is not shown.
+- **Your answer key.** A person marks what is true:
 
 ```bash
 journey score wikipedia --fill   # asks one question at a time: y, n, Enter to skip, q to stop
-journey score wikipedia          # precision, recall, and how often the second look agreed
+journey score wikipedia          # how many are real, and how often the second look agreed
 ```
 
-`--fill` shows each journey's goal, how the walk ended and what the second look said, with
-the link to its page for the screenshots, and asks two things: is this something people
+`--fill` shows each journey's goal and how the walk ended (not what the second look said),
+with the link to its page for the screenshots, and asks two things: is this something people
 really do, and (for journeys called done) do the last screenshots show the result? At
 the end it asks for real journeys that are not on the list at all. Every answer is saved
 at once, so you can stop and go on later. The answers are yours: journey never fills one
 in. (`--init` only writes `answer_key.json` for editing by hand.) Only what you decided
-is counted; after a new run the new journeys are added and your answers are kept.
+is counted; after a new run the new journeys are added and your answers are kept. A
+"shown" answer counts only against the walk whose screenshots it was about.
+
+Read the numbers for what they are: one person's check, made after seeing journey's list.
+"Recall" counts as missed only the journeys that person typed in, so it is 100% unless
+someone names one; it is not measured against an independent list of the app's journeys.
 
 **Coverage** is measured by the phone, never by the model: which of the app's code screens
 were really showing ([Coverage](COVERAGE.md)). Screens that need an account,
@@ -153,7 +169,8 @@ out of scope, each with a written reason.
 
 ## Learning from a run
 
-A run also says something about journey itself. `journey reflect APP` counts what happened
+A run also says something about journey itself. At the end of every walk (or with
+`journey reflect APP`), journey counts what happened
 (moves the guard refused, "done" claims not confirmed, researched journeys the app did not
 have, where the time went) and asks a model what journey should change. Each suggestion
 must cite the counted facts behind it, and nothing is applied automatically: a person

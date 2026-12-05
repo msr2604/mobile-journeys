@@ -1,10 +1,12 @@
 # Apps
 
-journey comes with ten open-source apps ready to use (`journey apps` lists them, with
+journey comes with six open-source apps ready to use (`journey apps` lists them, with
 their packages and source repositories filled in). Wikipedia is the example throughout
-this page. What works today:
+this page. journey is not affiliated with the makers of these apps; before you publish
+findings about one, read [Using it on someone else's app](SAFETY.md#using-it-on-someone-elses-app).
+What works today:
 
-| | Android | iOS |
+| Stage | Android | iOS |
 |---|---|---|
 | Research | yes | yes |
 | Source counting and coverage | native, Compose, Flutter and React Native apps | native, SwiftUI, Flutter and React Native apps |

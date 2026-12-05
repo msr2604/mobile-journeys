@@ -4,7 +4,7 @@ The iOS readers: UIKit view controllers and SwiftUI views used as screens, the p
 between them, the screen the app opens on, and each SwiftUI screen's own words. Code
 only, regex-level, nothing built or run.
 
-| | |
+| Item | What |
 |---|---|
 | **Takes in** | a folder with the app's Swift and Objective-C code, and its `Localizable.xcstrings` / `.strings` |
 | **Gives back** | screens (`kind = "view_controller"` or `"swiftui"`), the paths between them, the start screen, the words only each SwiftUI screen draws, and notes on what it could not read |

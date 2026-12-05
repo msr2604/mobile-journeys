@@ -93,6 +93,15 @@ Opening an editor, a form or the share sheet to look at it. Saving or bookmarkin
 Changing display settings. Searching. These are what real journeys are made of; the guard
 stops at the step that would publish, pay or reach another person.
 
+## Using it on someone else's app
+
+A walk is real traffic to the app's servers and its usage analytics: each journey starts
+from cleared data, so it can look like a new install. Do not run it on a schedule against
+a service that is not yours. The findings are machine evidence from one walk of one build,
+not an audit and not a statement about the app. Check them, and talk to the app's
+maintainers, before you publish findings about their app. journey is not affiliated with
+or endorsed by the makers of the apps it walks, including the built-in ones.
+
 ## The device
 
 - Emulators only. A phone named with `--serial` must be an emulator too; a physical phone

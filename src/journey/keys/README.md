@@ -2,7 +2,7 @@
 
 Can a journey be done without touching the screen, with a keyboard?
 
-| | |
+| Item | What |
 |---|---|
 | **Takes in** | a walked journey's steps (each screen's elements and the control used), or one screen |
 | **Gives back** | controls that do not say they can take focus, and steps that need a gesture only a finger can make (a long press or a sideways swipe on something that does not say it takes one) |

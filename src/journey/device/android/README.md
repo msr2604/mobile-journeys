@@ -4,7 +4,7 @@ An Android emulator driven through `adb`, behind `journey.device.Device`. Nothin
 installed on the device; the optional `fast` extra pushes one helper file to its temp
 folder and removes it again.
 
-| | |
+| Item | What |
 |---|---|
 | **Takes in** | one running emulator (a physical phone only with `allow_physical=True`) |
 | **Gives back** | the screen as `journey.screen` elements, the app's code screens in front as names, raw input, the walk's settings set and put back |

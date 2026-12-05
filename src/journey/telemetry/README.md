@@ -4,7 +4,7 @@ What journey records about its own use, kept in the workspace, and sent (only if
 it up) to an OpenTelemetry endpoint of your choosing. Plain-English details:
 [docs/TELEMETRY.md](../../../docs/TELEMETRY.md).
 
-| | |
+| Item | What |
 |---|---|
 | **Takes in** | plain facts the program hands it: a command's name, flag names, exit code and time; a walk's counts; score numbers |
 | **Gives back** | events in one versioned envelope, a line each in `<workspace>/telemetry/events.jsonl`; the same events as OTLP/HTTP JSON (logs, and a few metrics) |

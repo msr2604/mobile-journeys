@@ -2,7 +2,7 @@
 
 Is a screen properly shown in the language it was asked for?
 
-| | |
+| Item | What |
 |---|---|
 | **Takes in** | one screenshot of the app in a language, the screen's elements, and (when known) the texts of the same journey in the app's first language |
 | **Gives back** | words left untranslated, translations that do not fit, placeholders shown raw, wrong formats, a screen not mirrored for right-to-left languages |

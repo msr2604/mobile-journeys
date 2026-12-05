@@ -3,7 +3,7 @@
 Stage 2: count the app's screens and the paths between them from its source code. A
 measuring stick only: the agent that walks the app never sees it.
 
-| | |
+| Item | What |
 |---|---|
 | **Takes in** | a folder with the app's source, the platform, and the app's framework (from the catalog) |
 | **Gives back** | a source map: every screen, every path, the start screen, whether each is in scope, and for a screen the phone does not name, the words only it draws |

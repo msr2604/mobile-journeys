@@ -2,7 +2,7 @@
 
 Does a screen move by itself, or show messages that vanish before they can be read?
 
-| | |
+| Item | What |
 |---|---|
 | **Takes in** | a way to look at a screen (a function that returns its elements) and a clock |
 | **Gives back** | content that keeps moving with no way to pause it, and messages that came and went |

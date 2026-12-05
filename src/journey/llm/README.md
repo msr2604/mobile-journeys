@@ -2,7 +2,7 @@
 
 The model, behind a small interface: one request, one answer that matches a JSON schema.
 
-| | |
+| Item | What |
 |---|---|
 | **Takes in** | a `Request`: instructions, a prompt, a JSON schema, and optionally screenshots |
 | **Gives back** | a `Reply`: the answer as data, with tokens, time and cost |
@@ -24,7 +24,7 @@ print(reply.data["colour"], reply.cost_usd)
 
 ## Two ways to reach Claude
 
-| | `ClaudeCodeLLM` (default) | `AnthropicAPILLM` (opt-in) |
+| Backend | `ClaudeCodeLLM` (default) | `AnthropicAPILLM` (opt-in) |
 |---|---|---|
 | Uses | Claude Code on a Claude plan | the Anthropic API, billed per call |
 | Turn on | nothing | `JOURNEY_BACKEND=api` and `ANTHROPIC_API_KEY` |

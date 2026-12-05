@@ -1,5 +1,121 @@
 # Changelog
 
+## Unreleased
+
+### Safety guard
+- The guard judges the control the model picked and every tappable control under the
+  point, so a small link cannot hide a "Publish" button.
+- Nothing is tapped, swiped or typed while another app is in front, or where a
+  notification or pop-up lies over the app.
+- "Slide to pay" and other slide-to-act controls are judged by their words; swipes never
+  start on another app or in a system dialog.
+- A yes-button under an agreement, a cookie notice, or a question about signing in,
+  paying, ordering, calling, sharing or making public is refused.
+- "Paste", "Autofill" and a long press on a text field are refused.
+- More money, account, publishing, store and grant words; prices in more currencies;
+  delete words in a few languages. "Do not consent" stays allowed.
+- Password and code fields stay refused whatever was typed before; Enter only in a field
+  whose own id, kind or hint says search.
+- A walk on a phone with an account warns once and records it in run.json; `journey
+  doctor` says it too.
+- After each reset between journeys, the app's language is checked and set back, or the
+  walk stops.
+- A second Ctrl-C while settings are put back no longer leaves large text or dark mode
+  on; NUL in typed text no longer crashes a walk.
+
+### Accessibility modules and scorecard
+- A screen-reader step where the listener picked nothing, or was unsure, is "not
+  checked", not "blocked". Web content inside an app is not judged, and the result says so.
+- Target size no longer reports rows cut off by their list, links inside text, or map pins.
+- A switch in a named settings row is no longer "unlabeled"; a text field is named by its
+  hint; only nameless pictures are 1.1.1.
+- Motion keeps every watched screen, so messages that vanish now show up; one finding
+  counts once per journey.
+- Layout: "text did not grow" measured from box heights is gone; text that stayed small is
+  "to look at".
+- Colours: findings stay with the screen they are about; light screens in a dark walk are
+  not judged as dark; bars and pictures are not text; a field with no edge of its own is
+  not failed; "vanishes" is off the card; the summary says how many texts were measured.
+- Words: only an unclear input error counts for 3.3.3, and only words shown on screen are
+  judged.
+- The scorecard counts different findings; 2.4.3 and 3.2.4 leave it; a by-ear walk that
+  "found no way on" is "to look at".
+- Module versions: screenreader-2, by-ear 2, keys 2, colours-4, layout-2, motion 2,
+  words-2. The keys module no longer claims to judge switch access.
+
+### Runs and builds
+- A walk made again that does not reach a journey keeps its real result; it is never
+  turned into "not checked".
+- A stopped or failed explore carries on when run again: interrupted journeys, and ones
+  whose second look could not be made, are walked again.
+- Results of journeys that are no longer completed stay in results.json but no longer
+  count in the scorecard, dashboard, report or stale warning.
+- The out-of-date warning names the `--with` list that clears it.
+- A second pass cut short is made again; a newer walk that ran out of moves is no longer
+  redone on every build.
+- `journey build` exits 1 when a walk gave up; `journey stop` also stops judging, and says
+  when nothing is running.
+- `explore --journey` keeps a journey's verdict until its walk starts, and its run is not
+  shown as the latest full run.
+- `journey affected` matches `./a/../b` and full paths, and refuses `--diff` with one
+  version.
+- `journey score` grades a "shown" answer only against the walk it was about, and
+  `--fill` no longer shows the second look's verdict first.
+
+### Source counting and research
+- Source counts read only the phone app: watch, TV, car, widget, App Clip and extension
+  folders are left out, and the map's notes name them.
+- A hosting controller and the SwiftUI view it shows count as one screen. Compose
+  destinations named `X.ROUTE` keep their own names. JavaScript imports are read in code
+  without semicolons.
+- The sign-in rule decides only on plain checks; where it cannot tell, the path stays in
+  scope.
+- A quote counts as found only with three or more whole words in the text a reader sees.
+- robots.txt is respected on every redirect, and a site that hides it is not read; pages
+  have a total time limit and git commands a timeout.
+- apps.toml mistakes and wrong clone folders give clear errors instead of tracebacks or
+  wrong source.
+- One research reply can take at most two journeys off the list.
+- The model call no longer receives environment variables that hold keys, tokens or
+  passwords.
+
+### Dashboard, report and telemetry
+- The dashboard sends a content policy and cannot be framed by other sites; the report
+  carries the same policy. A thumbnail that links outside the workspace is not served;
+  two numbers on the page are escaped.
+- An earlier run opened from Runs shows only what its log proves, and only the journeys
+  it knew. "About N left" on a walk that goes on from an earlier one is realistic.
+- The "journeys found: X of about Y" estimate is hidden once the list has more journeys
+  than it estimated.
+- The coverage sheet scrolls by keyboard; old pictures stay readable; the focus ring shows
+  in overlays; `journey watch` drops control characters.
+- A report says to pass on the whole `runs/` folder with it.
+- Telemetry never turns a command that worked into a failure; damaged lines in its record
+  are skipped. The first time journey records its own use it says so once, and a
+  workspace it makes is never committed by mistake.
+- A send to your endpoint never follows a redirect, waits at most 3 seconds in all, and
+  stops for the rest of a command after one failure.
+- Your own app's name in telemetry is hashed with a secret that is never sent;
+  docs/TELEMETRY.md lists every field that is sent.
+
+### Project
+- NOTICE credits the Wikipedia screens used in tests and pictures.
+- The release job pins its build tools.
+- `journey doctor` no longer tells you to pass a `--serial` it does not take.
+
+### Docs
+- Six built-in apps, not ten. The README says what journey does not do: Android emulator
+  only, signed out, English, macOS and Linux, needs Claude, what a run costs.
+- Getting started names the emulator image, `adb` on `PATH`, the order of setup, the
+  second terminal for `journey serve`, where the workspace is, and real times and costs.
+- The Wikipedia example drops its stale scorecard and the answer-key claims, and says the
+  coverage is from 5 walks. The scorecard will be added back once the walks are judged
+  again.
+- What journey checks of itself is stated plainly: the answer key is one person's check,
+  and few cited quotes are found on their page.
+- New: using journey on someone else's app (SAFETY.md), and a note on the Claude plan
+  backend and Anthropic's terms (GETTING_STARTED.md).
+
 ## 0.1.0 (2026-11-28)
 
 First public version, created by Mayuresh Raut.

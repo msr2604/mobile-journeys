@@ -2,7 +2,7 @@
 
 Stage 3: an AI agent walks each journey in the real app and records what it saw.
 
-| | |
+| Item | What |
 |---|---|
 | **Takes in** | the journey list, a phone, a model, the guard (and through it the phone's platform profile: what a screen's frame is, what the agent's "back" is) |
 | **Gives back** | for every move a screenshot, the screen's elements and what was done; for every journey how it ended |

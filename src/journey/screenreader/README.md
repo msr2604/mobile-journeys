@@ -1,9 +1,9 @@
 # screenreader
 
-Could a blind person use this screen, or do this journey? This part works out what a
-screen reader would say and judges a journey by ear.
+Does what a screen reader would say lead through this journey? This part simulates it in
+code (not TalkBack; web content is not judged) and judges a journey by ear.
 
-| | |
+| Item | What |
 |---|---|
 | **Takes in** | a screen's elements, or a walked journey (each step's screen and the control it used), and the platform's profile (`module.Tools.platform`: its widget classes, its toolkits' habits, its touch target) |
 | **Gives back** | what is read out, what is wrong with it, and whether each step can be found by ear |

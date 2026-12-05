@@ -5,7 +5,7 @@ The Android readers: activities and fragments (`views.py`), Jetpack Compose dest
 `resources.py`), and the app's own route types (`compose_routes.py`). Code only,
 regex-level, nothing built or run.
 
-| | |
+| Item | What |
 |---|---|
 | **Takes in** | a folder with the app's Kotlin, Java, manifests and `res/values` |
 | **Gives back** | screens (`activity`, `fragment`, `dialog`, `compose`), the paths between them, the start screen, the words only each Compose destination draws, and notes on what it could not read |
