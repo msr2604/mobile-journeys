@@ -1538,4 +1538,5 @@ def test_a_result_from_before_versions_is_given_the_version_it_was_kept_under(
     del results["journeys"]["search"]["results"]["words"]["version"]
     write_json(space.results, results)
     kept = run_modules(space, "words", model(), ("search",))
-    assert of(kept, "search", "words")["version"] == "words-1"   # so a later bump judges it
+    # it is given the version it was kept under, so a later bump judges it again
+    assert of(kept, "search", "words")["version"] == modules.find("words").version
