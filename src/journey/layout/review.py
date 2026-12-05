@@ -24,7 +24,7 @@ from journey.llm import LLM, Request, ask_with_retry
 from journey.module import parse_seen
 from journey.screen import Observation
 
-VERSION = "layout-1"
+VERSION = "layout-2"
 PASSES, CHECK, FAILS = "passes", "check", "fails"
 KIND = ("cut_off", "clipped", "overlap", "out_of_reach", "did_not_grow", "other")
 # each text field a model gives, and its limit

@@ -23,7 +23,8 @@ def scorecard(results: dict[str, Any], rules: Rules) -> Scorecard:
             if not isinstance(found, dict) or found.get("verdict") == UNKNOWN \
                     or not found.get("module"):
                 continue                         # not judged, or not a result at all
-            ran.add(found["module"])
+            if found["module"] in rules:         # a module that names no rule (a check
+                ran.add(found["module"])         # of translation) is not one of the card's
             evidence += _evidence(entry.get("name", ""), key.partition(":")[2], found)
     return lay_out(evidence, rules, ran)
 

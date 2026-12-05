@@ -2,9 +2,10 @@
 
 People with cognitive or learning disabilities, people reading in a second language, and
 anyone in a hurry depend on plain words: a button that says what it does, an error that
-says what went wrong and what to do, the same thing called by the same name everywhere
-(WCAG 2.2: 3.3.3 Error Suggestion, 3.3.2 Labels or Instructions, 2.4.6 Headings and
-Labels, 3.2.4 Consistent Identification).
+says what went wrong and what to do, the same thing called by the same name everywhere.
+Only two of these are laid against WCAG 2.2 rules (journey.words.module): an error about
+what was typed or chosen (3.3.3 Error Suggestion) and a button that does not say what it
+does (2.4.6 Headings and Labels).
 
 Input: the words on one screen, or on the screens of one journey. Output: one
 `WordsReview`.
@@ -12,7 +13,8 @@ Input: the words on one screen, or on the screens of one journey. Output: one
 A model judges only the app's own words (buttons, labels, messages, instructions), never
 content written by others (an article, a post, a product name). It reports jargon,
 buttons that do not say what happens, errors with no way out, the same thing under two
-names, and unexplained abbreviations.
+names, and unexplained abbreviations. An error about what the person typed or chose (the
+only kind 3.3.3 is about) is told apart from every other message that goes wrong.
 
 The verdict is set by code from what the model reports: "fails" for something serious,
 "check" for lesser findings, "passes" otherwise.
@@ -24,10 +26,10 @@ from typing import Any
 from journey.llm import LLM, Request, ask_with_retry
 from journey.module import parse_seen
 
-VERSION = "words-1"
+VERSION = "words-2"
 PASSES, CHECK, FAILS = "passes", "check", "fails"
-KIND = ("jargon", "unclear_action", "unclear_error", "two_names", "abbreviation",
-        "long_sentence", "other")
+KIND = ("jargon", "unclear_action", "unclear_input_error", "unclear_error", "two_names",
+        "abbreviation", "long_sentence", "other")
 # each text field a model gives, and its limit
 FIELDS = {"screen": 100, "words": 200, "why": 240, "plainer": 200}
 
@@ -41,7 +43,11 @@ Think of a person with a learning disability, or someone reading in their second
 Report only what would trip them up:
 - jargon: a technical or insider word where an everyday one exists
 - unclear_action: a button or menu item that does not say what will happen
-- unclear_error: an error or warning that does not say what went wrong or what to do next
+- unclear_input_error: a message that tells the person that what they typed or chose \
+was not accepted (a wrong password, a date that cannot be, a field left empty), and does \
+not say how to put it right
+- unclear_error: any other error or warning that does not say what went wrong or what to \
+do next
 - two_names: the same thing called by different names in different places
 - abbreviation: an abbreviation or symbol-only label a newcomer would not know
 - long_sentence: an instruction or message too long or tangled to follow in one reading

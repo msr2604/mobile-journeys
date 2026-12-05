@@ -109,6 +109,21 @@ def stop_for(index: int, elements: tuple[Element, ...] | list[Element],
     return by_index[min(around, key=lambda e: e.area).index] if around else None
 
 
+def row_of(stop: Announcement, elements: tuple[Element, ...] | list[Element],
+           stops: list[Announcement]) -> Announcement | None:
+    """The named row around a switch or a checkbox that has no name of its own (a settings
+    row: "Show link previews" with a switch at its end). The row is read out with its
+    name and pressing it flips the switch, so the switch is found by its row. None when
+    the stop has a name, is not a switch or a checkbox, or sits in no such row."""
+    part = next((e for e in elements if e.index == stop.index), None)
+    if stop.label or part is None or not part.checkable:
+        return None
+    named = {s.index: s for s in stops if s.actionable and s.label and s.index != stop.index}
+    around = [e for e in elements
+              if e.index in named and _pressable(e) and e.contains(*part.center)]
+    return named[min(around, key=lambda e: e.area).index] if around else None
+
+
 def _pressable(e: Element) -> bool:
     return e.clickable or e.long_clickable
 

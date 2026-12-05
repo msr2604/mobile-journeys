@@ -203,7 +203,17 @@ def test_a_control_that_cannot_take_focus_blocks_a_keyboard_user() -> None:
     stuck = check_keys([KeyStep(home, "tap", 0, "Home"), KeyStep(home, "tap", 1, "Home")])
     assert stuck.verdict == "blocked"
     assert "blocked at step 2 (Home)" in stuck.summary
-    assert "\"Menu\" cannot take focus" in stuck.steps[1].why
+    assert "\"Menu\" does not say it can take focus" in stuck.steps[1].why
+    assert "switch" not in stuck.steps[1].why       # Switch Access does not go by key focus
+
+
+def test_a_tap_on_a_point_with_no_element_leaves_the_keyboard_check_open() -> None:
+    """Nothing says whether a key can reach what was tapped there: the journey is not
+    said to be doable, and the summary says what was left out."""
+    home = screen(focusable(0, "Search"))
+    result = check_keys([KeyStep(home, "tap", 0, "Home"), KeyStep(home, "tap", -1, "Home")])
+    assert result.verdict == "hard"
+    assert "1 taps on a point with no element under it were not checked" in result.summary
 
 
 def test_a_long_press_or_a_sideways_swipe_only_a_finger_can_make_needs_another_way() -> None:
@@ -257,14 +267,15 @@ def test_a_screens_texts_are_listed_once_each() -> None:
 # ---- the scorecard ---------------------------------------------------------------------------
 def test_each_rule_fails_is_clear_or_was_not_checked() -> None:
     no_name = "a button with no name"
-    evidence = [Evidence("unlabeled", "reader", "Save an article", "Home", no_name),
-                Evidence("unlabeled", "reader", "Open tabs", "Home", no_name),
+    evidence = [Evidence("unlabeled_image", "reader", "Save an article", "Home", no_name),
+                Evidence("unlabeled_image", "reader", "Open tabs", "Home", no_name),
                 Evidence("contrast", "colours", "Save an article", "Settings",
                          "\"Hint\": 2.1 to 1")]
     card = build(evidence, modules.rules(), {"reader", "colours"})
     by_id = {r.id: r for r in card.rows}
     names = by_id["4.1.2"]
-    assert (names.status, names.findings, names.journeys) == ("fails", 2, 2)
+    # the same button seen in two journeys is one finding, seen in two journeys
+    assert (names.status, names.findings, names.journeys) == ("fails", 1, 2)
     assert by_id["1.1.1"].status == "fails"                 # one finding can break two rules
     assert by_id["1.4.3"].examples == ["Save an article · Settings: \"Hint\": 2.1 to 1"]
     assert by_id["2.5.8"].status == "no problem found"      # the screen reader check covers it
@@ -308,17 +319,26 @@ def test_a_state_or_a_thing_told_only_by_colour_is_use_of_color_not_contrast() -
     # Understanding 1.4.11: states told apart by colour alone fail 1.4.1, not 1.4.11
     rules = modules.rules()["colours"]
     assert rules["states_look_alike"] == ("1.4.1",)
-    assert rules["vanishes"] == ("1.4.1",)
+    # hard to see for people who see colour differently: a finding, but not meaning told by
+    # colour alone, and no A or AA rule asks for it
+    assert "vanishes" not in rules
 
 
-def test_an_unclear_error_is_laid_against_error_suggestion() -> None:
-    # it always leaves the person without a way to put it right; only some also fail to
-    # say what went wrong, so it is not counted against 3.3.1
-    assert modules.rules()["words"]["unclear_error"] == ("3.3.3",)
-    error = Evidence("unclear_error", "words", "Places", "Map", "\"Please try again\"")
-    by_id = {r.id: r for r in build([error], modules.rules(), {"words"}).rows}
-    assert (by_id["3.3.3"].level, by_id["3.3.3"].status) == ("AA", "fails")
+def test_only_an_unclear_input_error_is_laid_against_error_suggestion() -> None:
+    """3.3.3 is about an input error: what was typed or chosen was not accepted. A
+    permission note or "Reading list exported" is no such error, and the same thing under
+    two names is not two parts with one function (3.2.4): both stay findings, off the card."""
+    words = modules.rules()["words"]
+    assert words["unclear_input_error"] == ("3.3.3",)
+    assert "unclear_error" not in words
+    assert "two_names" not in words
+    error = Evidence("unclear_input_error", "words", "Sign up", "Form", "\"Invalid input\"")
+    other = Evidence("unclear_error", "words", "Places", "Map", "\"Please try again\"")
+    by_id = {r.id: r for r in build([error, other], modules.rules(), {"words"}).rows}
+    assert (by_id["3.3.3"].level, by_id["3.3.3"].status, by_id["3.3.3"].findings) == (
+        "AA", "fails", 1)
     assert "3.3.1" not in by_id
+    assert "3.2.4" not in by_id
 
 
 def test_controls_with_one_name_are_a_label_matter() -> None:
@@ -326,15 +346,14 @@ def test_controls_with_one_name_are_a_label_matter() -> None:
     assert modules.rules()["reader"]["same_label"] == ("2.4.6",)
 
 
-def test_faint_text_faint_parts_and_what_vanishes_without_colour_fall_under_their_rules() -> None:
+def test_faint_text_and_parts_fall_under_their_rules_and_what_vanishes_is_off_the_card() -> None:
     rules = modules.rules()["colours"]
     assert rules["low_contrast_text"] == ("1.4.3",)         # faint text: Contrast (Minimum)
     assert rules["low_contrast_part"] == ("1.4.11",)        # a faint icon or outline
-    assert rules["vanishes"] == ("1.4.1",)                  # set apart by colour alone
     found = [Evidence(kind, "colours", "Search", "Home", kind, breaks=False)
              for kind in ("low_contrast_text", "low_contrast_part", "vanishes")]
     by_id = {r.id: r for r in build(found, modules.rules(), {"colours"}).rows}
-    assert [by_id[rule].findings for rule in ("1.4.3", "1.4.11", "1.4.1")] == [1, 1, 1]
+    assert [by_id[rule].findings for rule in ("1.4.3", "1.4.11", "1.4.1")] == [1, 1, 0]
 
 
 def test_a_faint_thing_saved_before_text_and_parts_were_told_apart_stays_under_1_4_11() -> None:

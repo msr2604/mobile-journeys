@@ -58,7 +58,8 @@ class PlatformProfile:
     roles: Roles                                 # role -> words of a class that has it
     edit_kinds: tuple[str, ...]                  # a class with one of these is a text field
     kind_tails: tuple[str, ...]                  # what may follow a role's word in a class
-    content_kinds: tuple[str, ...]               # a page's own content (a web view)
+    content_kinds: tuple[str, ...]               # a view that shows a web page inside the
+    #                                              app (a web view)
 
     # ---- layers drawn over a screen --------------------------------------------------
     layer_ids: frozenset[str]                    # short ids of an open sheet or dialog
@@ -74,6 +75,11 @@ class PlatformProfile:
     #                                              side: the guess when the density is unknown
 
     toolkits: tuple[Toolkit, ...] = ()           # the toolkits its apps are built with
+    map_names: tuple[str, ...] = ()              # what a view that draws a map calls itself
+    #                                              ("Google Map"): its pins are its children
+    not_text_kinds: tuple[str, ...] = ()         # a class ending so draws a bar or a picture:
+    #                                              its text is a value or a description, never
+    #                                              letters on the screen
 
     # ---- what generic code asks ------------------------------------------------------
     def is_own_id(self, resource_id: str) -> bool:
@@ -103,6 +109,11 @@ class PlatformProfile:
         """A scrolling container (a list, a pager, a scroll view), even one whose content
         fits and that cannot scroll right now."""
         return e.scrollable or e.kind.endswith(self.scrollers)
+
+    def is_map(self, e: Element) -> bool:
+        """A view that draws a map, whose pins are where they are because of what they
+        mark."""
+        return bool(e.desc) and e.desc in self.map_names
 
     def units_per_pixel(self, size: tuple[int, int],
                         known: float | None = None) -> tuple[float, bool]:

@@ -28,7 +28,7 @@ from journey.screenreader import announce, audit
 for stop in announce(screen.elements):
     print(stop.text)                       # "Search, button", "7, button", ...
 for finding in audit(screen).findings:
-    print(finding.kind, finding.detail)    # unlabeled, vague_label, small_target, tight_target, order_jump
+    print(finding.kind, finding.detail)    # unlabeled, small_target, order_jump, ...
 ```
 
 ## How it judges
@@ -51,7 +51,10 @@ tight; under 48 dp on Android or 44 points on iOS is.
 
 The model never sees the screen. Code compares its pick with what the walk did, so a
 control with no name, or a name that points the wrong way, shows up as a step that cannot
-be found.
+be found. A step is "lost" only when its control is not read out at all; a pick of
+nothing, or an unsure one, is "not checked", as are web content, a tap on a point with no
+element and a control after the first 120 stops. Not findings: a nameless switch in a
+named row, a row cut off by its list, a map pin's size.
 
 In the `by-ear` walk the agent hears a screen in parts of at most 120 items (to keep each
 move cheap). It asks for the next part by answering "wait" with the text "more" (or "from
@@ -66,9 +69,8 @@ Measured on 20 native screens of Wikipedia for Android (TalkBack 17, API 37 emul
 November 2026): TalkBack stepped through each screen with real swipes and its speech was
 logged; the simulation read the same screen's tree. Of TalkBack's 250 stops the
 simulation has 249, 97% under the same name, in the same order, with no stop TalkBack
-does not make (before the fixes below: 240 found, 89% named alike, 11 extra stops). The
-screens and TalkBack's words are in `tests/data/talkback`, and a test holds the
-simulation to them.
+does not make. A test holds it to them (`tests/data/talkback`). It says nothing of
+Flutter or Compose-heavy screens.
 
 What it follows, as TalkBack does: text inside a control is read with it, never as a stop
 of its own, even when the control has a name of its own; a part that takes focus inside a
@@ -76,12 +78,10 @@ row (a focusable box) is its own stop and not in the row's name; a scroll view o
 not a stop; a card wrapped in an outer box of the same size is one stop. A small control
 floating over a map or a list is not counted as an order jump.
 
-What it does not model: web content (TalkBack hands it to the browser engine; it could not
-be stepped on this emulator), the keyboard and other windows, headings, roles beyond the
-class name ("Tab", "Check box", "Page", "1 of 5"), the "Double-tap to activate" hints, the
-order an app sets with `accessibilityTraversalBefore`, and views marked
-`importantForAccessibility="no"` (the uncompressed dump does not say so; on these screens
-no stop came from one).
+Not modelled: web content (TalkBack hands it to the browser engine; the audit leaves it
+out), other windows, headings, roles beyond the class name, TalkBack's hints,
+`accessibilityTraversalBefore`, and views marked `importantForAccessibility="no"` (the
+dump does not say so; no stop here came from one).
 
 ## Inside
 

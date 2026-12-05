@@ -68,6 +68,51 @@ def test_a_compose_button_gets_the_label_drawn_inside_it() -> None:
     assert box.clickable
 
 
+DRAWER = """<hierarchy rotation="0">
+ <node class="android.widget.FrameLayout" package="org.demo" bounds="[0,0][1080,2400]">
+  <node class="android.webkit.WebView" package="org.demo" bounds="[0,0][1080,2400]">
+   <node class="android.widget.TextView" text="It orbits Earth" package="org.demo"
+         bounds="[40,500][1000,560]"/>
+   <node class="android.widget.TextView" text="every 29.5 days" package="org.demo"
+         bounds="[40,820][1000,880]"/>
+  </node>
+  <node class="android.widget.FrameLayout" resource-id="org.demo:id/contents"
+        package="org.demo" bounds="[300,0][1080,2400]">
+   <node class="android.widget.LinearLayout" clickable="true" package="org.demo"
+         bounds="[300,480][1080,600]">
+    <node class="android.widget.TextView" text="Orbit" package="org.demo"
+          bounds="[380,500][900,560]"/>
+   </node>
+   <node class="android.view.View" clickable="true" package="org.demo"
+         bounds="[300,800][1080,900]"/>
+  </node>
+ </node>
+</hierarchy>"""
+
+
+def test_a_panels_rows_take_no_text_from_the_page_beneath_it() -> None:
+    """A contents panel open over an article: the article's lines lie inside the rows'
+    boxes, but on another layer. A row is named by its own text only, and a row with none
+    stays nameless: the tool must not make up a name from the page underneath."""
+    elements = uitree.parse(DRAWER)
+    row = next(e for e in elements if e.clickable and e.cls.endswith("LinearLayout"))
+    blank = next(e for e in elements if e.clickable and e.cls.endswith("View"))
+    assert row.label == "Orbit"
+    assert blank.label == ""
+
+
+def test_an_empty_text_field_is_named_by_its_hint() -> None:
+    """Flutter gives an empty field's hint apart from its text; it is what the field shows
+    ("Search a product") and what a screen reader reads."""
+    xml = ('<hierarchy><node class="android.widget.EditText" text="" hint="Search a product" '
+           'package="org.demo" clickable="true" bounds="[0,200][1080,320]"/>'
+           '<node class="android.widget.TextView" text="Hello" hint="ignored" '
+           'package="org.demo" bounds="[0,400][1080,500]"/></hierarchy>')
+    field, words = uitree.parse(xml)
+    assert field.label == "Search a product"
+    assert words.label == "Hello"
+
+
 def test_zero_size_elements_are_not_actionable_and_bad_xml_is_empty() -> None:
     assert not by_label(uitree.parse(XML), "Hidden").actionable
     assert uitree.parse("<not-closed") == []

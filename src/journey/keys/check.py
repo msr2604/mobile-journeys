@@ -1,23 +1,26 @@
-"""Can a journey be done without touching the screen?
+"""Can a journey be done with a keyboard, without touching the screen?
 
-Some people cannot use a touch screen: they use a keyboard, a switch (one or two buttons
-that step through the screen and select), or voice control. All of these work the same
-way underneath: focus moves from one control to the next, and the focused control is
-activated. WCAG 2.2 asks for it in 2.1.1 Keyboard, and in 2.5.1 Pointer Gestures that
-nothing needs a swipe along a path with no other way.
+Some people cannot use a touch screen and use a keyboard. With one, focus moves from one
+control to the next, and the focused control is activated. WCAG 2.2 asks for it in 2.1.1
+Keyboard, and in 2.5.1 Pointer Gestures that nothing needs a swipe along a path with no
+other way.
 
 For each step of a journey, with the screen's elements and the control that was used:
 
-- the control must be able to take focus. If it cannot, no key or switch gets to it.
-- a long press is fine on a control that says it takes one: a held Enter key, a switch's
-  menu and a screen reader can all make it. On a control that does not say so, only a
-  finger can (2.1.1).
-- a sideways swipe is fine on something that says it scrolls: keys and switches scroll
-  it. Anywhere else it is a gesture only a finger can make (2.5.1).
+- the control must say it can take focus. If it does not, no key gets to it.
+- a long press is fine on a control that says it takes one: a held Enter key can make
+  it. On a control that does not say so, only a finger can (2.1.1).
+- a sideways swipe is fine on something that says it scrolls: keys scroll it. Anywhere
+  else it is a gesture only a finger can make (2.5.1).
 
-The check reads what each screen says about itself, so it finds controls that cannot take
-focus at all. It does not press keys on a live phone: stepping through a screen with
-Tab moves focus and scrolls the page, which a walk that has to go on cannot afford.
+What this is and is not. The check reads what each screen says about itself, so it finds
+controls that say they cannot take focus. It presses no key: the order focus moves in,
+whether focus can be seen, and whether it gets trapped are not looked at. "Can take focus"
+is the control's own word, and on a screen drawn by a toolkit of its own (Flutter) that
+word is about the screen reader's focus, so a clean result there says little about a
+keyboard. A switch (Android's Switch Access) works through the same actions a screen
+reader uses, not through key focus: this check says nothing about it. A tap on a point
+with no element under it cannot be checked, and the result says so.
 
 All of this is code, with no model.
 """
@@ -31,6 +34,7 @@ CAN, HARD, BLOCKED, UNKNOWN = "can be done", "hard", "blocked", "not checked"
 OK, UNREACHABLE, GESTURE, HELD, SKIPPED = "ok", "unreachable", "gesture", "held", "skipped"
 MIDDLE = 0.525               # of the screen's height: where a scroll with no target swipes
 PRESSES = ("tap", "type", "clear")
+NO_ELEMENT = "it was a tap on a point with no element under it, so it could not be checked"
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,9 +72,12 @@ class KeysResult:
 
 
 def check(steps: list[Step]) -> KeysResult:
-    """Can this journey be done with a keyboard or a switch?"""
+    """Can this journey be done with a keyboard?"""
     results = [_step(number, step) for number, step in enumerate(steps, 1)]
     judged = [r for r in results if r.outcome != SKIPPED]
+    points = sum(1 for r in results if r.why == NO_ELEMENT)
+    left = (f"; {points} taps on a point with no element under it were not checked"
+            if points else "")
     if not judged:
         return KeysResult(UNKNOWN, "the screens of this walk do not say which controls can "
                                    "take focus, so nothing could be checked", results)
@@ -79,13 +86,14 @@ def check(steps: list[Step]) -> KeysResult:
     if stuck:
         first = stuck[0]
         return KeysResult(BLOCKED, f"blocked at step {first.number} "
-                          f"({first.screen or 'a screen'}): {first.why}", results)
+                          f"({first.screen or 'a screen'}): {first.why}{left}", results)
     if gestures:
         first = gestures[0]
         return KeysResult(HARD, f"{len(gestures)} of {len(judged)} steps need a gesture, "
-                          f"first at step {first.number}: {first.why}", results)
-    return KeysResult(CAN, f"all {len(judged)} controls this journey uses can take focus",
-                      results)
+                          f"first at step {first.number}: {first.why}{left}", results)
+    # a tap that could not be checked leaves it open whether the journey can be done
+    return KeysResult(HARD if points else CAN, f"all {len(judged)} controls this journey "
+                      f"uses say they can take focus{left}", results)
 
 
 def _step(number: int, step: Step) -> StepResult:
@@ -96,10 +104,10 @@ def _step(number: int, step: Step) -> StepResult:
     target = next((e for e in step.screen.elements if e.index == step.target), None)
     if step.kind == "long_press":
         if target is not None and target.long_clickable:
-            return result(OK, _name(target), "")     # it says so: keys and switches can
+            return result(OK, _name(target), "")     # it says so: a held key can
         return result(HELD, _control(step), "it was done with a long press on a control "
-                      "that does not say it takes one, so a keyboard or a switch cannot "
-                      "make it; it needs another way to do the same")
+                      "that does not say it takes one, so a keyboard cannot make it; it "
+                      "needs another way to do the same")
     if step.kind == "scroll" and step.direction in ("left", "right"):
         width, height = step.screen.size
         at = target.center if target is not None else (width // 2, int(height * MIDDLE))
@@ -108,14 +116,16 @@ def _step(number: int, step: Step) -> StepResult:
         return result(GESTURE, "", "it was done with a sideways swipe on something that "
                       "does not say it scrolls; there must be buttons or another way to "
                       "move the same content")
+    if step.kind == "tap" and target is None:
+        return result(SKIPPED, "", NO_ELEMENT)
     if step.kind not in PRESSES or target is None:
         return result(SKIPPED, "", "this step needs no single control")
     name = _name(target)
     if not any(e.focusable for e in step.screen.elements):
         return result(SKIPPED, name, "this screen does not say which controls can take focus")
     return result(OK, name, "") if _focus_holder(target, step.screen) else result(
-        UNREACHABLE, name, f"\"{name}\" cannot take focus, so a keyboard or a switch cannot "
-                           "get to it")
+        UNREACHABLE, name, f"\"{name}\" does not say it can take focus, so a keyboard "
+                           "cannot get to it")
 
 
 def out_of_reach(screen: Observation) -> list[str]:

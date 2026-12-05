@@ -12,7 +12,8 @@ from journey.colors.module import COLOURS, findings_of
 from journey.colors.vision import MATRICES
 from journey.imaging import brightness, theme_of
 from journey.llm import Request
-from journey.screen import Element
+from journey.module import Step, Tools, Walked
+from journey.screen import Element, Observation
 
 
 def test_the_contrast_ratio_is_wcags() -> None:
@@ -192,9 +193,12 @@ def test_the_model_says_whether_a_faint_thing_is_text_or_a_part() -> None:
     assert "low_contrast" not in kinds                      # text or part: the model must say
     assert [f.kind for f in findings_of(result, "Home")] == [
         "low_contrast_text", "low_contrast_part", "vanishes"]
-    assert set(COLOURS.rules) >= set(kinds) - {"other"}     # each kind it can say has a rule
+    # each kind it can say has a rule, but what vanishes for people who see colour
+    # differently is hard to see, not meaning told by colour alone (1.4.1): no rule asks it
+    assert set(COLOURS.rules) >= set(kinds) - {"other", "vanishes"}
+    assert "vanishes" not in COLOURS.rules
     assert "only its colour set it apart" in seen[0].system  # vanishing: colour alone
-    assert result.version == "colours-3"
+    assert result.version == "colours-4"
 
 
 def test_a_bare_screenshot_is_reviewed_and_says_what_was_not_measured() -> None:
@@ -252,6 +256,67 @@ def test_a_switched_off_control_is_not_measured() -> None:
     png = picture((255, 255, 255), [((20, 100, 380, 130), (190, 190, 190))])
     off = [el(0, "Save", bounds=(20, 100, 380, 130), enabled=False)]
     assert measure(png, off, points_per_pixel=1.0) == []
+
+
+def test_a_bar_or_a_picture_is_not_measured_as_text() -> None:
+    """A progress bar's "text" is its value ("33.0") and a picture's is its description:
+    what is drawn there is a bar or a picture, not letters."""
+    pytest.importorskip("PIL.Image")
+    png = picture((255, 255, 255), [((20, 100, 380, 130), (190, 190, 190)),
+                                    ((20, 200, 380, 230), (190, 190, 190))])
+    bar = el(0, "33.0", cls="android.widget.ProgressBar", clickable=False,
+             bounds=(20, 100, 380, 130))
+    photo = el(1, "Milton in 2024", cls="android.widget.ImageView", clickable=False,
+               bounds=(20, 200, 380, 230))
+    assert measure(png, [bar, photo], points_per_pixel=1.0) == []
+
+
+def test_a_part_with_no_name_is_called_so_not_by_its_class() -> None:
+    pytest.importorskip("PIL.Image")
+    png = drawn([("plus", (20, 20, 80, 80), (200, 200, 200))])
+    nameless = Element(index=0, cls="android.widget.LinearLayout", clickable=True,
+                       bounds=(20, 20, 80, 80))
+    assert [p.name for p in measure_parts(png, [nameless])] == ["no name (LinearLayout)"]
+
+
+def test_the_summary_says_how_many_texts_had_their_contrast_measured() -> None:
+    """Text over a picture, or with almost no contrast in its box, is left to the model's
+    eye: the summary says how much of the text was measured, so a clean result is read for
+    what it covers."""
+    png = picture((255, 255, 255), [((20, 100, 380, 140), (0, 0, 0)),
+                                    ((20, 300, 380, 340), (225, 225, 225))])
+    walked = Walked("a", "A", ended="completed", steps=(Step(
+        name="Home", screen=Observation(png=png, elements=(
+            el(0, "Clear text", clickable=False, bounds=(20, 100, 380, 140)),
+            el(1, "Faded out", clickable=False, bounds=(20, 300, 380, 340))),
+            foreground="com.example", size=(400, 800), units_per_pixel=1.0),
+        picture=lambda: png),))
+    assert COLOURS.judge is not None
+    result = COLOURS.judge(Tools(reviewer([], [])), walked)
+    assert "contrast was measured on 1 of 2 texts" in result.summary
+    assert (result.facts["texts"], result.facts["texts_measured"]) == (2, 1)
+
+
+def test_a_review_is_used_again_only_for_a_screen_with_the_same_words() -> None:
+    """Two articles have one structure. A review of one must not be filed under the
+    other's name: a finding would name one screen and describe another."""
+    png = picture((255, 255, 255), [((20, 100, 380, 140), (0, 0, 0))])
+
+    def article(title: str) -> Walked:
+        shown = Observation(png=png, elements=(
+            el(0, title, clickable=False, resource_id="com.example:id/title",
+               bounds=(20, 100, 380, 140)),
+            el(1, "Save", resource_id="com.example:id/save", bounds=(20, 600, 380, 700))),
+            foreground="com.example", size=(400, 800), units_per_pixel=1.0)
+        return Walked("a", title, ended="completed",
+                      steps=(Step(name=f"{title} article", screen=shown, picture=lambda: png),))
+
+    seen: list[Request] = []
+    tools = Tools(reviewer([], seen))
+    assert COLOURS.judge is not None
+    for title in ("Moon", "Eiffel Tower", "Moon"):
+        COLOURS.judge(tools, article(title))
+    assert len(seen) == 2                                   # the second Moon is the first
 
 
 def test_a_short_word_in_a_row_as_wide_as_the_screen_is_measured_by_its_letters() -> None:
@@ -400,10 +465,12 @@ def test_a_text_field_shows_where_to_type_by_its_fill_border_or_underline() -> N
     assert all(p.kind == "field" for p in found.values())
     assert [found[name].passes for name in ("filled", "outlined", "underlined")] == [True] * 3
     assert not found["faint"].passes                                 # a border too pale to see
-    assert (found["bare"].passes, found["bare"].ratio) == (False, 1.0)   # no edge at all
+    # no edge at all (a bare field inside a search bar's pill): nothing to measure, and the
+    # rule does not ask a field to have an edge, so it is not "1.0 to 1"
+    assert "bare" not in found
 
 
-def test_a_weak_icon_fails_the_screen_and_a_field_with_no_edge_asks_for_a_look() -> None:
+def test_a_weak_icon_fails_the_screen_and_a_field_with_a_faint_edge_asks_for_a_look() -> None:
     pytest.importorskip("PIL.Image")
     weak_icon = drawn([("plus", (20, 20, 80, 80), (200, 200, 200))])
     seen: list[Request] = []
@@ -413,11 +480,14 @@ def test_a_weak_icon_fails_the_screen_and_a_field_with_no_edge_asks_for_a_look()
     assert result.to_dict()["part_failures"][0]["name"] == "Share"
     findings = findings_of(result, "Home")
     assert [(f.kind, f.severity) for f in findings] == [("icon_contrast", "serious")]
-    bare = review(reviewer([], []), drawn([]), [field(0, "Search", (20, 100, 380, 160))])
-    assert bare.verdict == "check"
-    note = findings_of(bare, "Search")
+    faint = review(reviewer([], []), drawn([("outline", (20, 100, 380, 160), (225, 225, 225))]),
+                   [field(0, "Search", (20, 100, 380, 160))])
+    assert faint.verdict == "check"
+    note = findings_of(faint, "Search")
     assert [(f.kind, f.severity) for f in note] == [("field_contrast", "minor")]
     assert "may not see where to type" in note[0].detail
+    bare = review(reviewer([], []), drawn([]), [field(0, "Search", (20, 100, 380, 160))])
+    assert (bare.verdict, findings_of(bare, "Search")) == ("passes", [])
     assert set(COLOURS.rules) >= {"icon_contrast", "field_contrast"}
     assert COLOURS.rules["icon_contrast"] == ("1.4.11",)
 
