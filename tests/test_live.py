@@ -889,3 +889,15 @@ def test_a_second_pass_is_a_run_like_any_other_with_the_pictures_it_kept(ws: Wor
     assert opened["following"] == name
     shot = opened["book"]["journeys"][0]["shots"][0]
     assert shot["variants"] == {"dark": "shots/0001.dark.png"}   # only a picture of this screen
+
+
+def test_your_notes_are_served_from_the_workspace_pages_folder(ws: Workspace, server: str) -> None:
+    assert json.loads(get(server + "/api/notes")[1]) == []        # no folder: no notes
+    pages = ws.home / "pages"
+    pages.mkdir()
+    (pages / "roadmap.md").write_text("# Roadmap\n\n- [ ] next\n", encoding="utf-8")
+    (pages / "big.md").write_text("x" * 300_000, encoding="utf-8")       # not a note
+    (pages / "other.txt").write_text("# Not markdown", encoding="utf-8")
+    (pages / "link.md").symlink_to(pages / "roadmap.md")                # a link: left out
+    notes = json.loads(get(server + "/api/notes")[1])
+    assert notes == [{"name": "roadmap", "title": "Roadmap", "text": "# Roadmap\n\n- [ ] next\n"}]

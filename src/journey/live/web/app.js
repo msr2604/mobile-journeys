@@ -4,6 +4,7 @@ import { esc, span } from "./format.js";
 import { isRunning, journeysOf, shotUrl, looksOf, freshness, showsNow, timing, afterCheck } from "./model.js";
 import { headline, tiles, numbersFold, runHead, tabs, journeyList, phonePanel, runsPage, feed, moveLog, nowCard, coverageSheet, freshnessText, freshnessAnnouncement, problemText } from "./render.js";
 import { buildCommand, buildPage, issues, issuesPage, journeyPage, scorecardPage } from "./pages.js";
+import { notePage } from "./notes.js";
 
 // While a stage is running the page checks every 2 s. With nothing running it only needs
 // to notice a run starting, so it checks every 15 s, and not at all while the tab is hidden.
@@ -15,6 +16,7 @@ let state = null;            // the picture being shown
 let load = null;             // what the last check of the server brought (model.js, afterCheck)
 let etag = "";               // its fingerprint, sent back so unchanged answers are empty
 let checkedAt = 0, reachable = true, timer = 0;
+let notes = [];            // your own notes (workspace/pages/*.md), as extra tabs
 let picked = "";             // the run opened from the list of runs; "" for what is going on now
 const LOG_VIEWS = ["moves", "changes", "events"];
 let logView = LOG_VIEWS.includes(remember("journey.log", "moves")) ? remember("journey.log", "moves") : "moves";
@@ -92,6 +94,10 @@ const PAGES = ["runs", "issues", "build", "scorecard"];
 function route() {
   const hash = location.hash.replace(/^#/, "");
   if (PAGES.includes(hash)) return {page: hash};
+  if (hash.startsWith("note/") && !EMBEDDED) {
+    try { return {page: "note", id: decodeURIComponent(hash.slice(5))}; }
+    catch { return {page: "note", id: ""}; }
+  }
   if (hash.startsWith("journey/")) {
     try { return {page: "journey", id: decodeURIComponent(hash.slice(8))}; }
     catch { return {page: "journey", id: ""}; }          // a mangled address: "not on the list"
@@ -115,6 +121,7 @@ function takeRun() {
 function tabAt(where) {
   if (where.page === "runs" || (!where.page && picked)) return "runs";
   if (where.page === "journey") return "";
+  if (where.page === "note") return "note:" + where.id;
   return where.page ? "issues" : "now";
 }
 
@@ -123,6 +130,10 @@ function viewName(where) {
   if (where.page === "journey") {
     const j = journeysOf(state).find(x => x.id === where.id);
     return j ? j.name : "Journey";
+  }
+  if (where.page === "note") {
+    const n = notes.find(x => x.name === where.id);
+    return n ? n.title : "Note";
   }
   return {runs: "Runs", issues: "Issues", build: "Modules", scorecard: "Scorecard"}[where.page]
     || (picked ? "A run" : "Now");
@@ -134,12 +145,14 @@ function renderPage() {
   $("page").hidden = !where.page;
   document.title = `${viewName(where)} · ${state.app ? state.app.name : ""} · journey`;
   put("tabs", tabs(tabAt(where), {runs: (state.history || []).length,
-                                  issues: issues(state.results).length, embedded: !!EMBEDDED}));
+                                  issues: issues(state.results).length, embedded: !!EMBEDDED,
+                                  notes: EMBEDDED ? [] : notes}));
   if (!where.page) return false;
   put("page", where.page === "runs" ? runsPage(state, Date.now())
             : where.page === "issues" ? issuesPage(state, build)
             : where.page === "scorecard" ? scorecardPage(state, build)
             : where.page === "build" ? buildPage(state, build)
+            : where.page === "note" ? notePage(notes, where.id)
             : journeyPage(state, where.id, !!EMBEDDED, build));
   return true;
 }
@@ -309,6 +322,7 @@ window.addEventListener("hashchange", () => {
   closeOverlays();
   if (takeRun()) { reset(); return arrive(); } // another run: fetch it
   if (state) { renderPage(); showNow(); }
+  if (route().page === "note") loadNotes();    // an edited note shows on opening it
   arrive();
 });
 
@@ -387,7 +401,18 @@ function start() {
     $("app").disabled = $("platform").disabled = true;
     return render();
   }
+  loadNotes();
   loadApps();
+}
+
+// Your notes are read when the page opens and again each time one is opened, so an edited
+// note shows without a reload. A failure only leaves the tabs out.
+async function loadNotes() {
+  try {
+    const r = await fetch("/api/notes");
+    if (r.ok) notes = await r.json();
+  } catch { /* no notes: the dashboard works without them */ }
+  if (state) renderPage();
 }
 
 async function loadApps() {

@@ -59,6 +59,8 @@ POLICY = ("default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; "
           "form-action 'none'; frame-ancestors 'none'")
 _SHOT = re.compile(rf"^/(files|{THUMBS})/{SHOT_PATH}")
 THUMB_SIDE = 520
+NOTES = "pages"                  # your own notes: workspace/pages/*.md, shown as tabs
+NOTE_BYTES = 200_000
 CODE_ROOT = Path(__file__).resolve().parents[1]      # journey's own package folder
 CODE_FILES = ("*.py", "*.js", "*.html", "*.css", "*.toml")
 CODE_CHECK_SECONDS = 3.0
@@ -130,6 +132,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 self._send(HTTPStatus.OK, build_page().encode(), "text/html; charset=utf-8")
             elif url.path == "/api/apps":
                 self._json(list_apps(self.workspace))
+            elif url.path == "/api/notes":
+                self._json(read_notes(self.workspace.home / NOTES))
             elif url.path == "/api/state":
                 self._state(parse_qs(url.query))
             elif (shot := _SHOT.match(url.path)) is not None:
@@ -233,6 +237,26 @@ class DashboardHandler(BaseHTTPRequestHandler):
 
     def log_message(self, format: str, *args: Any) -> None:
         log.debug("dashboard: " + format, *args)
+
+
+def read_notes(folder: Path) -> list[dict[str, str]]:
+    """Your notes: the markdown files right in `folder`, by name. A link, a file too big
+    to be a note, or one that cannot be read as text is left out. The title is the first
+    heading, else the file's name."""
+    if not folder.is_dir() or folder.is_symlink():
+        return []
+    notes = []
+    for path in sorted(folder.glob("*.md")):
+        if path.is_symlink() or not path.is_file() or path.stat().st_size > NOTE_BYTES:
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        title = next((line[2:].strip() for line in text.splitlines()
+                      if line.startswith("# ")), "") or path.stem.replace("-", " ")
+        notes.append({"name": path.stem, "title": title[:40], "text": text})
+    return notes
 
 
 def make_handler(ws: Workspace, catalogue: Sequence[dict[str, Any]] = (),

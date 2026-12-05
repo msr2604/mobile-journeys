@@ -80,6 +80,8 @@
   passwords.
 
 ### Dashboard, report and telemetry
+- The dashboard shows your own notes: markdown files in the workspace's `pages/` folder
+  become extra tabs (a roadmap, a to-do list). They stay on your machine.
 - The dashboard sends a content policy and cannot be framed by other sites; the report
   carries the same policy. A thumbnail that links outside the workspace is not served;
   two numbers on the page are escaped.

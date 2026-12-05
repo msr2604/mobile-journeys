@@ -1,7 +1,7 @@
 """The dashboard page, put together from its parts.
 
 The page is written as separate files (journey/live/web): a skeleton, a stylesheet and
-five small script modules. The modules use `import` and `export`, so the pure ones can be
+six small script modules. The modules use `import` and `export`, so the pure ones can be
 tested on their own with `node --test`. What a browser gets is one self-contained page: the
 same bundle serves the live dashboard and the saved report, which must open from a folder
 with no server.
@@ -17,7 +17,7 @@ from functools import cache
 from importlib import resources
 from typing import Any
 
-MODULES = ("format.js", "model.js", "render.js", "pages.js", "app.js")   # dependency order
+MODULES = ("format.js", "model.js", "render.js", "pages.js", "notes.js", "app.js")   # dependency order
 _IMPORT = re.compile(r"^import .*;\n", re.M)
 _EXPORT = re.compile(r"^export ", re.M)
 _STATE = "/*__STATE__*/null"

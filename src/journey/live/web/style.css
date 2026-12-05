@@ -322,3 +322,13 @@ main.onpage > .now, main.onpage > .phone, main.onpage > .run { display: none; }
 .earlier > summary { cursor: pointer; color: var(--accent); font-size: var(--t-meta); margin-top: 8px; }
 .card.issues td:first-child { width: 1%; white-space: nowrap; font-size: var(--t-meta); }
 .card.issues td:last-child { white-space: nowrap; text-align: right; }
+/* your own notes (workspace/pages) */
+.note h2 { font-size: var(--t-title); margin: 18px 0 6px; } .note h2:first-child { margin-top: 0; }
+.note h3 { margin-top: 14px; } .note ul, .note ol { margin: 6px 0 0; padding-left: 20px; }
+.note li { margin: 3px 0; } .note li.done { color: var(--muted); }
+.note li .box { display: inline-block; width: 1.3em; margin-left: -0.2em; }
+.note ul:has(> li .box) { list-style: none; padding-left: 4px; }
+.note .notetable { overflow-x: auto; margin-top: 8px; }
+.note table { border-collapse: collapse; width: 100%; font-size: var(--t-meta); }
+.note th, .note td { text-align: left; vertical-align: top; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+.note hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }

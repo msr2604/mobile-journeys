@@ -37,7 +37,8 @@ export function tabs(at, n) {
     (count ? ` <span class="count">${esc(count)}</span>` : "") + `</a>`;
   return tab("now", "#", n.embedded ? "Report" : "Now") +
     (n.embedded ? "" : tab("runs", "#runs", "Runs", n.runs)) +
-    tab("issues", "#issues", "Issues", n.issues);
+    tab("issues", "#issues", "Issues", n.issues) +
+    (n.notes || []).map(note => tab("note:" + note.name, `#note/${encodeURIComponent(note.name)}`, esc(note.title))).join("");
 }
 
 // The bar's parts in order, each with the words its key uses. "todo" is the bar's empty rest.
