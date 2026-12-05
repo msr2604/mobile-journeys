@@ -1,6 +1,6 @@
 """The contract every module follows.
 
-A module is one capability: "could a blind person do this journey", "does this screen
+A module is one capability: "can this journey be done by ear", "does this screen
 work for people who see colour differently", "is this screen translated". Each module
 lives in a package of its own and knows no other module. What makes them fit together is
 that they all take the same kinds of input and give back the same kind of output:

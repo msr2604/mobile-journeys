@@ -1,4 +1,4 @@
-"""Screen reader: could a blind person use this screen, or do this journey?
+"""Screen reader (simulated): what a screen reader user would hear, and can they do the journey?
 
 Four things, each usable on its own:
 

@@ -1,4 +1,4 @@
-"""Could a blind person do this journey? A walk-through by ear.
+"""A walk-through by ear: can the journey be done from what a simulated screen reader says?
 
 Input: one journey as it was walked by sight: for each step, the screen (its elements, as
 the screen reader gets them) and the control that was used. Output: for each step, whether
