@@ -20,7 +20,8 @@ class Check:
 
 
 def run_checks(settings: Settings) -> list[Check]:
-    return [_claude(settings), _adb(), _git(), _snapshot(settings), telemetry_check(settings)]
+    return [_claude(settings), _adb(), _signed_out(), _git(), _snapshot(settings),
+            telemetry_check(settings)]
 
 
 def telemetry_check(settings: Settings) -> Check:
@@ -93,6 +94,26 @@ def _adb() -> Check:
         return Check("phone (adb)", True, f"emulator {pick_serial(adb)} is connected")
     except JourneyError as err:
         return Check("phone (adb)", False, str(err))
+
+
+def _signed_out() -> Check:
+    """A walk is meant for a phone with no account on it. One that has an account is not
+    refused (an emulator is often signed in to Google to install apps from the store),
+    so this is a note, with the risk named."""
+    try:
+        phone = AndroidDevice(adb=Adb(exe=find_adb()))
+        kinds = phone.accounts()
+    except JourneyError as err:
+        return Check("signed out", True, "could not ask the emulator for its accounts "
+                     f"({str(err)[:80]})", note=True)
+    if not kinds:
+        return Check("signed out", True, f"{phone.serial} has no account on it")
+    count = "an account" if len(kinds) == 1 else f"{len(kinds)} accounts"
+    return Check("signed out", True, f"{phone.serial} has {count} on it "
+                 f"({', '.join(sorted(set(kinds)))}): an app that signs itself in with it "
+                 "is walked signed in, and what the agent saves or deletes there is real. "
+                 "Remove it (Settings > Passwords & accounts) before saving the snapshot "
+                 "to be safe; walks still run, and say so each time", note=True)
 
 
 def _git() -> Check:

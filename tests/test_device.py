@@ -5,12 +5,13 @@ from typing import Any
 
 import pytest
 
-from fakes import PNG, el
+from fakes import PNG, FakePhone, FakeScreen, el
 from journey.device.android import Adb, AndroidDevice, appdata, pick_serial, uitree
 from journey.device.android import device as android
 from journey.device.android.device import escape_input
 from journey.device.android.reader import DumpReader, HelperReader
-from journey.device.conditions import is_english
+from journey.device.android.settings import applied
+from journey.device.conditions import DARK, LARGE_TEXT, Condition, is_english
 from journey.errors import ConfigError, DeviceError
 from journey.screen import signature, structure
 
@@ -253,7 +254,8 @@ class FakeHelper:
         self.answers = answers
         self.stopped = False
 
-    def dump_hierarchy(self, compressed: bool = False) -> str:
+    def dump_hierarchy(self, compressed: bool = False, max_depth: int = 50) -> str:
+        self.depth = max_depth
         answer = self.answers.pop(0)
         if isinstance(answer, Exception):
             raise answer
@@ -450,3 +452,91 @@ def test_only_a_package_name_is_ever_cleared() -> None:
         with pytest.raises(DeviceError):
             device(adb).clear_app_data(bad)
     assert not any("clear" in " ".join(call) for call in adb.calls)
+
+
+# ---- what the guard needs from a look ------------------------------------------------------
+def test_other_windows_over_the_app_are_kept_aside_for_the_guard() -> None:
+    """A notification that slid in over the toolbar is not listed, but the look keeps it,
+    so a touch there can be refused. The status bar and the keyboard count the same way."""
+    banner = '''<node class="android.widget.Button" package="com.android.systemui"
+        text="Archive" clickable="true" bounds="[700,120][1060,300]"/>
+        <node class="android.widget.FrameLayout" package="com.android.systemui"
+        bounds="[0,0][1080,2400]"/>'''
+    everything = uitree.parse(XML.replace("</hierarchy>", banner + "</hierarchy>"))
+    over = uitree.over(everything, "org.demo")
+    assert [(e.package, e.label) for e in over] == [("com.android.systemui", "Archive")]
+    assert uitree.over(everything, "") == []              # who is in front is not known
+    assert uitree.over(everything, "org.other") == []     # then every element is listed
+
+    class Notified(FakeAdb):
+        def run(self, *args: str, timeout: float = 30) -> bytes:
+            if "cat /sdcard" in " ".join(args):
+                return XML.replace("</hierarchy>", banner + "</hierarchy>").encode()
+            return super().run(*args, timeout=timeout)
+
+    obs = device(Notified()).observe()
+    assert [e.label for e in obs.overlays] == ["Archive"]
+    assert all(e.package == "org.demo" for e in obs.elements)
+
+
+def test_a_keyboard_that_cannot_be_read_counts_as_up() -> None:
+    class Mute(FakeAdb):
+        def run(self, *args: str, timeout: float = 30) -> bytes:
+            if "InputMethod" in " ".join(args):
+                raise DeviceError("adb shell dumpsys window InputMethod: no answer in 10 s")
+            return super().run(*args, timeout=timeout)
+
+    phone = device(Mute())
+    obs = phone.observe()
+    assert obs.keyboard                         # the guard keeps off the lower half
+    assert obs.keyboard_top == 0
+    assert not phone.keyboard_shown()           # but nothing is closed that is not known open
+
+
+def test_the_helper_reads_deep_screens_whole() -> None:
+    adb = FakeAdb()
+    helper = FakeHelper([XML])
+    reader, _ = helper_reader(adb, helper)
+    reader.tree()
+    assert helper.depth > 50                    # its own default would cut a deep tree
+
+
+def test_the_accounts_on_the_phone_are_counted_by_kind_never_by_name() -> None:
+    out = """User UserInfo{0:Owner:c13}:
+  Accounts: 2
+    Account {name=someone@gmail.com, type=com.google}
+    Account {name=Someone, type=com.whatsapp}
+  Active Sessions: 0
+    Account {name=someone@gmail.com, type=com.google}
+"""
+    assert android.parse_accounts(out) == ("com.google", "com.whatsapp")
+    assert android.parse_accounts("User UserInfo{0:Owner:c13}:\n  Accounts: 0\n") == ()
+    assert android.parse_accounts("  Accounts: 1\n    something new\n") == ("unknown",)
+    assert device(FakeAdb()).accounts() == ()
+
+
+def test_a_second_ctrl_c_while_settings_are_put_back_still_puts_every_one_back() -> None:
+    phone = FakePhone([FakeScreen("home", [])], start="home")
+    phone.settings["system", "font_scale"] = "1.0"
+    put = phone.put_setting
+    interrupted = []
+
+    def impatient(namespace: str, key: str, value: str) -> None:
+        if not interrupted:                     # Ctrl-C again, during the first put-back
+            interrupted.append(key)
+            raise KeyboardInterrupt
+        put(namespace, key, value)
+
+    both = Condition("both", "large and dark", text_scale=LARGE_TEXT.text_scale,
+                     theme=DARK.theme)
+
+    def walk() -> None:
+        with applied(phone, both):
+            phone.put_setting = impatient       # type: ignore[method-assign]
+            raise KeyboardInterrupt             # the first Ctrl-C
+
+    with pytest.raises(KeyboardInterrupt):
+        walk()
+    assert interrupted == ["font_scale"]
+    assert phone.get_setting("system", "font_scale") == "1.0"
+    assert phone.night_mode() == "no"

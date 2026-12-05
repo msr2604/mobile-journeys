@@ -10,6 +10,7 @@ from journey.screen import Element, Observation
 VERSION = "explore-15"
 MAX_ELEMENTS = 90
 MAX_LABEL = 70
+MAX_KIND = 40
 # a journey that is only available under some condition (a region, a setting...) gets this
 # many moves to find it; then, if it is still not there, the walk stops as not available
 # in this setup rather than searching further
@@ -326,10 +327,15 @@ def _worth_listing(e: Element) -> bool:
 
 
 def element_line(e: Element) -> str:
-    kind = e.kind
+    """One element as one line. What the app wrote stays inside it: a label's line
+    breaks become spaces and its double quotes single ones, so no label can start a line
+    of its own (a made-up "== Notices ==") or end its own quotes; a class name keeps only
+    the letters of a name."""
+    kind = "".join(c for c in e.kind if c.isalnum() or c in "_$")[:MAX_KIND]
+    label = " ".join(e.label.split()).replace('"', "'")[:MAX_LABEL]
     can = [word for word, on in (("tap", e.clickable), ("long-press", e.long_clickable),
                                  ("type", e.editable), ("scroll", e.scrollable)) if on]
     state = [word for word, on in (("checked", e.checked), ("selected", e.selected),
                                    ("disabled", not e.enabled), ("password", e.password)) if on]
     tail = ", ".join(can + state)
-    return f"[{e.index}] {kind} \"{e.label[:MAX_LABEL]}\"" + (f" ({tail})" if tail else "")
+    return f"[{e.index}] {kind} \"{label}\"" + (f" ({tail})" if tail else "")

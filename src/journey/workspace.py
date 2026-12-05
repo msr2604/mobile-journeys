@@ -171,4 +171,7 @@ class Workspace:
         or any user name or token in it ("owner/name" -> "owner_name")."""
         address = re.sub(r"^[a-z+]+://", "", repo)
         address = re.sub(r"^[^/@]+@", "", address).removesuffix(".git")
-        return self.home / "sources" / re.sub(r"[^\w.-]+", "_", address).strip("_")
+        name = re.sub(r"[^\w.-]+", "_", address).strip("_")
+        if name.strip(".") == "":     # "..", "." or nothing would name sources/ or above it
+            name = f"_{name}"
+        return self.home / "sources" / name

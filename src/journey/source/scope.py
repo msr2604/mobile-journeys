@@ -12,6 +12,8 @@ Four rules, applied in this order. Each one writes down *why*, so a person can c
    not "login" and "AppLogo" is not "app log".
 2. Signed-in checks in the code. A path whose call site sits under a "signed in?" condition
    (`if (isLoggedIn) { ... }`, or the `else` of a "not signed in" check) is a sign-in path.
+   Where the code does not say it plainly (both branches on one line, a check mixed with
+   other conditions, a word that is only an argument), the path is not a sign-in path.
    A screen whose every way in is a sign-in path is a sign-in screen; one whose every way in
    is out of scope, some of it behind a safety limit, is behind a safety limit. The app's
    start screen is the exception: launching the app gets there.
@@ -31,6 +33,7 @@ import re
 from collections.abc import Sequence
 from pathlib import Path
 
+from journey.source.code import strip_comments
 from journey.source.model import Scope, SourceMap, SourcePath, SourceScreen
 
 # All three are matched against a name split into words (`name_words`:
@@ -46,14 +49,24 @@ INTERNAL_WORDS = re.compile(
 SAFETY_WORDS = re.compile(
     r"\b(?:pay|payment|payments|purchase|checkout|billing|donate|"
     r"success|receipt|thank ?you|thanks|order confirmation)\b")
-# a "signed in?" test, and its opposite
+# a "signed in?" test, and its opposite. "authorized" is not here: it is what a permission
+# (camera, location) says too.
 SIGNED_IN = re.compile(
-    r"(?i)\b(?:is|was|has)?_?(?:logged_?in|signed_?in|authenticated|authorized)\b|"
+    r"(?i)\b(?:is|was|has)?_?(?:logged_?in|signed_?in|authenticated)\b|"
     r"\bisLoggedIn\b|\bcurrentUser\s*(?:!=|!==)\s*n(?:ull|il)\b|\bhasAccount\b")
 SIGNED_OUT = re.compile(
     r"(?i)\b(?:is)?_?(?:logged_?out|signed_?out|anonymous|temporary_?account|guest)\b|"
     r"\bcurrentUser\s*(?:==|===)\s*n(?:ull|il)\b")
 _NEGATED = r"(?:!\s*[\w.]*|\bnot\s+[\w.]*)$"
+_NEGATED_AFTER = re.compile(r"\s*(?:\(\s*\))?\s*(?:==\s*false\b|!=\s*true\b|\.not\(\))")
+# where a signed-in word is a check: after `if`, `guard` or `while`, or as the condition of
+# a branch (`isLoggedIn -> ...`, `isLoggedIn && ...`)
+_CONDITION = re.compile(r"\b(?:if|guard|while)\b")
+_BRANCH = re.compile(r"\s*(?:\(\s*\))?\s*(?:->|&&)")
+_BOTH_BRANCHES = re.compile(r"\belse\b|\s\?\s")    # `if (a) x else y`, `a ? x : y`
+_ELSE_START = re.compile(r"\s*\}\s*else\b(\s+if\b)?")
+_ELSE_END = re.compile(r"\belse\s*\{\s*$")
+_STRING = re.compile(r"\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'")
 BACK_LINES = 80              # how far up the enclosing conditions are looked for
 MIN_LINKED_SHARE = 0.3       # the link rule needs the graph to reach this share of screens
 
@@ -100,12 +113,14 @@ def name_words(name: str) -> str:
 
 
 def sign_in_gate(root: Path, site: str, cache: dict[str, list[str]] | None = None) -> str:
-    """The condition line that puts `site` ("file:line") behind sign-in, or ""."""
+    """The condition line that puts `site` ("file:line") behind sign-in, or "". The file is
+    read as code: a word in a comment or inside quotes is not a check."""
     rel, _, number = site.rpartition(":")
     cache = cache if cache is not None else {}
     if rel not in cache:
         try:
-            cache[rel] = (root / rel).read_text(encoding="utf-8", errors="ignore").splitlines()
+            code = strip_comments((root / rel).read_text(encoding="utf-8", errors="ignore"))
+            cache[rel] = [_STRING.sub('""', line) for line in code.splitlines()]
         except OSError:
             cache[rel] = []
     lines = cache[rel]
@@ -113,38 +128,53 @@ def sign_in_gate(root: Path, site: str, cache: dict[str, list[str]] | None = Non
     if not 0 <= index < len(lines):
         return ""
     for line, in_else in _enclosing(lines, index):
+        asked = _asks(line)
         # a signed-in check and we are in its body, or a signed-out check and we are in
-        # its else branch
-        if (_needs_sign_in(line) and not in_else) or (_needs_sign_out(line) and in_else):
+        # its else branch. With other conditions next to it (`||`, `&&`) only the body of
+        # "this and signed in" is sure; the rest is not decided.
+        if ((asked == "in" and not in_else and "||" not in line)
+                or (asked == "out" and in_else and "||" not in line and "&&" not in line)):
             return line.strip()[:140]
     return ""
 
 
-def _needs_sign_in(line: str) -> bool:
-    m = SIGNED_IN.search(line)
-    return m is not None and not re.search(_NEGATED, line[:m.start()])
-
-
-def _needs_sign_out(line: str) -> bool:
-    if SIGNED_OUT.search(line):
-        return True
-    m = SIGNED_IN.search(line)
-    return m is not None and bool(re.search(_NEGATED, line[:m.start()]))
+def _asks(line: str) -> str:
+    """What a line of code checks: "in" (signed in?), "out" (signed out?), or "" when it
+    is no check or it cannot be told. A line with both a signed-in and a signed-out word
+    is not decided; neither is a word that is not in a condition (an argument, a name)."""
+    signed_in, signed_out = SIGNED_IN.search(line), SIGNED_OUT.search(line)
+    found = signed_in or signed_out
+    if found is None or (signed_in and signed_out):
+        return ""
+    before, after = line[:found.start()], line[found.end():]
+    if not (_CONDITION.search(before) or _BRANCH.match(after)):
+        return ""
+    negated = re.search(_NEGATED, before) or _NEGATED_AFTER.match(after)
+    if signed_in:
+        return "out" if negated else "in"
+    return "" if negated else "out"         # "not a guest" is not surely "signed in"
 
 
 def _enclosing(lines: list[str], index: int) -> list[tuple[str, bool]]:
-    """The lines that open the blocks around `index`, each with "we are in its else"."""
-    found: list[tuple[str, bool]] = [(lines[index], False)]
-    depth, in_else = 0, False
+    """The condition lines around `index`, each with "we are in its else": the line itself
+    when it holds one branch only, then the lines that open the blocks around it. An
+    `else if` is in the else of every `if` above it in its chain; the block of a line
+    that ends `else {` (Swift's `guard ... else {`) is that line's else."""
+    own = lines[index]
+    found = [] if _BOTH_BRANCHES.search(own) else [(own, False)]
+    depth, in_else = 0, _ELSE_START.match(own) is not None
     for j in range(index - 1, max(-1, index - BACK_LINES), -1):
         line = lines[j]
-        if depth == 0 and re.match(r"\s*\}\s*else\b(?!\s+if)", line):
-            in_else = True                      # the `if` above decides the opposite for us
+        chain = _ELSE_START.match(line) if depth == 0 else None
+        if chain and line.rstrip().endswith("{"):
+            if chain.group(1):                  # `} else if (...) {`: a check of its own
+                found.append((line, in_else))
+            in_else = True                      # the `if`s above decide the opposite for us
             continue
         depth += line.count("}") - line.count("{")
         if depth < 0:
             depth = 0
-            found.append((line, in_else))
+            found.append((line, in_else or _ELSE_END.search(line) is not None))
             in_else = False
             if re.search(r"\b(fun|func|class|object)\b", line):
                 break                           # the function's own line ends the walk

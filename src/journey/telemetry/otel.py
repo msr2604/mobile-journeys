@@ -7,8 +7,11 @@ JOURNEY_OTEL_ENDPOINT, with the headers in JOURNEY_OTEL_HEADERS, and nowhere els
 journey has no address of its own. `payloads` builds what is sent, and `journey share
 --preview` prints what the same function builds, so what is shown is what would go.
 
-A failed send never fails the command: it waits at most TIMEOUT seconds, says once in
-the log which part went and which did not, and the event stays in the workspace's own record.
+A failed send never fails the command: a send waits at most TIMEOUT seconds in all, says
+once in the log which part went and which did not, and the event stays in the workspace's
+own record. After one failed send, nothing more is sent by that process, so a dead address
+costs a command at most TIMEOUT seconds. A redirect is refused: the headers (a vendor's
+key) never go to another address.
 """
 
 import json
@@ -16,6 +19,7 @@ import logging
 import os
 import ssl
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -23,6 +27,7 @@ from collections.abc import Callable, Iterable, Mapping
 from datetime import datetime
 from typing import Any
 
+from journey.telemetry.local import number
 from journey.telemetry.schema import level_of
 
 log = logging.getLogger(__name__)
@@ -33,7 +38,9 @@ INFO, WARN, ERROR = (9, "INFO"), (13, "WARN"), (17, "ERROR")
 CUMULATIVE = 2                       # AGGREGATION_TEMPORALITY_CUMULATIVE
 # post(url, body, headers, timeout) -> HTTP status. Tests hand in their own.
 Post = Callable[[str, bytes, dict[str, str], float], int]
-_warned: list[bool] = []
+_warned: list[bool] = []          # a failed send was logged: nothing more is tried
+_said_http: list[bool] = []
+LOOPBACK = ("127.0.0.1", "localhost", "::1")
 
 
 def value(v: Any) -> dict[str, Any]:
@@ -132,10 +139,9 @@ def _metrics(history: list[Mapping[str, Any]], first: int, level: int
                 point("journey.commands", "sum", totals[series], attrs, at)
         elif kind == "run_summary" and place >= first and level_of(kind) <= level:
             attrs = {k: body.get(k) for k in ("app", "platform", "toolkit", "ended")}
-            point("journey.run.moves", "gauge", int(body.get("moves", 0)), attrs, at)
-            point("journey.run.cost", "gauge", float(body.get("cost_usd", 0.0)), attrs, at)
-            point("journey.run.duration", "gauge", float(body.get("seconds", 0.0)), attrs,
-                  at)
+            point("journey.run.moves", "gauge", int(number(body.get("moves"))), attrs, at)
+            point("journey.run.cost", "gauge", number(body.get("cost_usd")), attrs, at)
+            point("journey.run.duration", "gauge", number(body.get("seconds")), attrs, at)
     metrics: dict[str, dict[str, Any]] = {}
     for (name, _), (kind, data) in found.items():
         metric = metrics.setdefault(name, {"name": name, "unit": UNITS[name], kind: (
@@ -196,9 +202,10 @@ def host_of(endpoint: str) -> str:
 
 def url_for(endpoint: str, path: str) -> str:
     """The OTLP base address the person set (host and port, maybe a path) with the
-    signal's path ("v1/logs") after it."""
-    return endpoint.rstrip("/").removesuffix(f"/{LOGS}").removesuffix(f"/{METRICS}") \
-        + f"/{path}"
+    signal's path ("v1/logs") after it, before any query (`?token=...`)."""
+    parts = urllib.parse.urlsplit(endpoint)
+    base = parts.path.rstrip("/").removesuffix(f"/{LOGS}").removesuffix(f"/{METRICS}")
+    return urllib.parse.urlunsplit(parts._replace(path=f"{base}/{path}"))
 
 
 # Where Linux and macOS keep the system's certificate authorities. Python from python.org
@@ -236,6 +243,14 @@ def tls_context(bundles: Iterable[str] = CA_BUNDLES) -> ssl.SSLContext:
     return context
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A 3xx is an answer, not an address to follow: following it would hand the headers
+    to another host and count the send as taken."""
+
+    def redirect_request(self, *args: Any, **kwargs: Any) -> None:
+        return None
+
+
 def _detail(raw: bytes) -> str:
     """The first line of an error reply, short."""
     text = raw.decode("utf-8", "replace").strip()
@@ -251,9 +266,10 @@ def _post(url: str, body: bytes, headers: dict[str, str], timeout: float) -> int
         if not _contexts:
             _contexts.append(tls_context())
         context = _contexts[0]
+    opener = urllib.request.build_opener(_NoRedirect(),
+                                         urllib.request.HTTPSHandler(context=context))
     try:
-        with urllib.request.urlopen(request, timeout=timeout,  # noqa: S310
-                                    context=context) as reply:
+        with opener.open(request, timeout=timeout) as reply:
             return int(reply.status)
     except urllib.error.HTTPError as err:
         try:
@@ -274,19 +290,29 @@ def _why(err: Exception) -> str:
 
 def send(endpoint: str, headers: str, sent: list[tuple[str, dict[str, Any]]],
          post: Post | None = None, timeout: float = TIMEOUT) -> bool:
-    """Send each payload to `endpoint`. True when all were taken. Any failure is logged
-    once per process, saying which part went and which did not, and never raised."""
-    if not endpoint.startswith(("http://", "https://")) or not sent:
+    """Send each payload to `endpoint`, within `timeout` seconds in all. True when all were
+    taken. Any failure is logged once per process, saying which part went and which did
+    not, and never raised; after it this process sends nothing more."""
+    if not endpoint.startswith(("http://", "https://")) or not sent or _warned:
         return False
     post = post or _post
     head = {"Content-Type": "application/json", **parse_headers(headers)}
+    if endpoint.startswith("http://") and headers.strip() and not _said_http \
+            and urllib.parse.urlsplit(endpoint).hostname not in LOOPBACK:
+        _said_http.append(True)
+        log.warning("telemetry: %s is plain http: JOURNEY_OTEL_HEADERS cross the network "
+                    "unencrypted; use https", host_of(endpoint))
     said: list[str] = []
     taken = True
+    ends = time.monotonic() + timeout
     for path, payload in sent:
         part = "logs" if path == LOGS else "metrics"
+        left = ends - time.monotonic()
         try:
+            if left <= 0:
+                raise TimeoutError
             status = post(url_for(endpoint, path), json.dumps(payload).encode(), head,
-                          timeout)
+                          left)
             if not 200 <= status < 300:
                 raise Refused(status)
             said.append(f"{part} sent")

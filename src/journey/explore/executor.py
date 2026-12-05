@@ -28,6 +28,7 @@ from journey.screen import Element, Observation
 SCROLL_SHARE = 0.55          # of the scrolled area: new content with some overlap
 WAIT_S = 2.0
 BACK_TRIES = 3
+MAX_SAID = 80                # characters of a label that a step's account quotes
 CHANGED = ("the screen changed while you were deciding, so nothing was pressed; look at it "
            "again")
 
@@ -83,6 +84,11 @@ class Executor:
             self._device.press_back()
         if self._guard.left_app(self._device.foreground()):
             self.restart_app()
+            still = self._device.foreground()
+            if self._guard.left_app(still):
+                return (f"that opened {outside} (outside the app); going back and "
+                        f"reopening the app did not leave it: {still} is in front, and "
+                        "nothing is pressed there")
             return f"that opened {outside} (outside the app); the app was reopened"
         return f"that opened {outside} (outside the app); went back to the app"
 
@@ -96,7 +102,9 @@ class Executor:
         target = el.index if el else _index_at(obs, *point)
         held = action.type is ActionType.LONG_PRESS
         check = self._guard.check_long_press if held else self._guard.check_tap
-        verdict = check(obs, *point)                      # what the model saw
+        # the element picked goes to the guard too: it is judged whatever else lies
+        # under its centre
+        verdict = check(obs, *point, el)                  # what the model saw
         if not verdict.ok:
             return Outcome(False, f"refused by the guard: {verdict.reason}", label, target)
         now = self._device.observe(screenshot=False)      # what is there now
@@ -107,14 +115,14 @@ class Executor:
             point = again.center                          # where it is now, a little moved
         if not _same_target(obs, now, point):
             return Outcome(False, CHANGED, label, target)
-        verdict = check(now, *point)
+        verdict = check(now, *point, again)
         if not verdict.ok:
             return Outcome(False, f"refused by the guard: {verdict.reason}", label, target)
         if held:
             self._device.long_press(*point)
-            return Outcome(True, f"long-pressed {label!r}", label, target)
+            return Outcome(True, f"long-pressed {label[:MAX_SAID]!r}", label, target)
         self._device.tap(*point)
-        return Outcome(True, f"tapped {label!r}", label, target)
+        return Outcome(True, f"tapped {label[:MAX_SAID]!r}", label, target)
 
     def _type(self, action: Action, obs: Observation) -> Outcome:
         field = self._focus_field(action, obs, lambda f: self._guard.check_type(

@@ -72,6 +72,9 @@ class FlutterReader:
             return {}
         return texts.screen_texts(root, self._code, self._runs)
 
+    def same_screens(self, root: Path, everyone: list[SourceScreen]) -> dict[str, str]:
+        return {}
+
 
 def _site_order(site: str) -> tuple[str, int]:
     rel, _, line = site.rpartition(":")

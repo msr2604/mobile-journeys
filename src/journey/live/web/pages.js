@@ -309,7 +309,7 @@ export function buildPage(state, ui) {
 
 // One rule: what it asks in plain words first, its number and name after.
 function ruleRow(r, ui) {
-  const found = `${esc(r.findings)} in ${plural(r.journeys, "journey")}`;
+  const found = `${esc(r.findings)} in ${esc(plural(r.journeys, "journey"))}`;
   return `<tr class="${r.status === "fails" ? "bad" : ""}"><td>${esc(r.means)}<br><span class="fine">${esc(r.id)} ${esc(r.name)} · level ${esc(r.level)}</span></td>` +
     `<td>${r.status === "fails" ? found : r.status === "to look at" ? `${verdictChip("", r.status)} ${found}` : verdictChip("", r.status)}` +
     (r.examples.length ? fold(`card:examples:${r.id}`, "examples", list(r.examples.map(esc)), ui) : "") +

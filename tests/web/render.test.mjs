@@ -92,7 +92,7 @@ test("the list groups, searches, and opens only what was asked for", () => {
 test("nothing a model or a web page wrote can break out of the page", () => {
   const j = journey("x", "walking", {
     name: HOSTILE, goal: HOSTILE, outcome: HOSTILE, check: HOSTILE, done_when: HOSTILE,
-    steps: [HOSTILE], shots: [{seq: 1, file: "shots/0001.png", thumb: "", screen: HOSTILE,
+    steps: [HOSTILE], shots: [{seq: HOSTILE, file: "shots/0001.png", thumb: "", screen: HOSTILE,
                                action: HOSTILE, note: HOSTILE}],
     evidence: [{source: "https://demo.org/a", checked: "found", quote: HOSTILE,
                 page_date: HOSTILE, platform: HOSTILE},

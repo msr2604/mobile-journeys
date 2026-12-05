@@ -24,8 +24,10 @@ _ENUM = re.compile(rf"^[ \t]*(export[ \t]+)?(?:declare[ \t]+)?(?:const[ \t]+)?en
 _DEFAULT = re.compile(r"^[ \t]*export[ \t]+default[ \t]+(?!(?:async[ \t]+)?function\b|"
                       r"(?:abstract[ \t]+)?class\b)", re.M)
 _PLAIN = re.compile(rf"({NAME})[ \t]*;?[ \t]*$", re.M)
-_IMPORT = re.compile(r"^[ \t]*import[ \t]+(?!type\b)([^;]*?)[ \t]*\bfrom[ \t]*(['\"])([^'\"\n]+)\2",
-                     re.M)
+# what is imported ends at the line's end unless it is inside `{ }`, so in code written
+# without semicolons `import 'side-effect'` does not swallow the import on the next line
+_IMPORT = re.compile(r"^[ \t]*import[ \t]+(?!type\b)((?:[^;{}\n'\"]|\{[^{}]*\})*?)[ \t]*"
+                     r"\bfrom[ \t]*(['\"])([^'\"\n]+)\2", re.M)
 _REQUIRE = re.compile(rf"\b(?:const|let|var)[ \t]+({NAME}|\{{[^{{}}]*\}})[ \t]*=[ \t]*require"
                       rf"\([ \t]*(['\"])([^'\"\n]+)\2[ \t]*\)(?:[ \t]*\.[ \t]*({NAME}))?")
 _EXPORT_LIST = re.compile(r"^[ \t]*export[ \t]+(?!type\b)(\*(?:[ \t]+as[ \t]+[\w$]+)?|\{[^{}]*\})"

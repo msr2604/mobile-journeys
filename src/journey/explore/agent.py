@@ -134,6 +134,7 @@ class Explorer:
         self._free_left = max_free_moves     # moves left for looking around (see there)
         self._setup_moves = setup_moves
         self._only = only
+        self._started: set[str] = set()   # the named journeys whose walk began in this run
         self._inventory_moves = 0 if fixed_list or only else inventory_moves
         self._fresh_phone = fresh_phone      # puts the phone back as the run started
         self._reset_kind = reset_kind
@@ -174,7 +175,7 @@ class Explorer:
         try:
             stopped = self._get_ready() or self._take_inventory()
             while not stopped:
-                journey = self._book.next_to_walk(self._only)
+                journey = self._next()
                 stopped = self._walk(journey) if journey else \
                     ONLY_DONE if self._only else self._look_around()
         except PlanLimitError as err:
@@ -374,7 +375,9 @@ class Explorer:
         listed = len(self._book.journeys)
         history: list[str] = []
         notices: list[str] = []
-        self._start(notices, theme=False)
+        halt = self._start(notices, theme=False)
+        if halt:                                 # the app could not be put back: no look
+            return halt
         for move in range(self._inventory_moves):
             halt = self._halt_reason()
             if halt:
@@ -464,8 +467,18 @@ class Explorer:
             if seen:
                 self._theme_readings.append(seen)
 
+    def _next(self) -> Journey | None:
+        """The journey to walk next. Of named ones (`only`), each once, whatever it stands
+        at: it keeps its walk and its verdict until its own walk starts."""
+        if not self._only:
+            return self._book.next_to_walk()
+        return next((j for j in self._book.journeys if j.id in self._only
+                     and j.id not in self._started and j.status.live and not j.needs_account),
+                    None)
+
     def _walk(self, journey: Journey) -> str:
         """Walk one journey to its end. Returns why the whole run must stop, or ""."""
+        self._started.add(journey.id)
         run_id = self._record.run_id
         self._free_left = self._max_free     # a journey to walk: looking around may go on
         self._book.start_walk(journey.id, run_id, ACTOR)

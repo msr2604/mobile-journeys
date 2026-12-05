@@ -124,12 +124,15 @@ def _from_scratch(scratch: AppSpace, walk: str, journey: dict[str, Any],
 
 def _newest_whole(newest_first: Sequence[Callable[[], Material]]) -> Material | None:
     """The newest of these walks that is whole: it got to an end and kept its screens. A
-    walk a person stopped halfway must not hide the finished one made before it. When
-    none is whole, the newest of all (it says why there is nothing to judge)."""
+    walk a person stopped halfway must not hide the finished one made before it. One that
+    ran out of moves did get to an end: it is the newest attempt, and an older walk must
+    not stand in for it (that walk would be out of date, and made again on every build).
+    When none is whole, the newest of all (it says why there is nothing to judge)."""
     first: Material | None = None
     for read in newest_first:
         found = read()
-        if found.usable and found.walked.finished:
+        if found.usable and (found.walked.finished
+                             or found.walked.stopped_by == "out_of_moves"):
             return found
         first = first or found
     return first

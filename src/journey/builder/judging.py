@@ -58,6 +58,10 @@ def journeys_of(book: dict[str, Any], journey_ids: Sequence[str] = ()) -> list[d
     wanted = set(journey_ids)
     listed = book.get("journeys", [])
     check_ids((j["id"] for j in listed), wanted, str(book.get("app", "APP")))
+    for j in listed:
+        if j["id"] in wanted and j.get("status") in ("removed", "out_of_scope"):
+            why = "was removed" if j["status"] == "removed" else "needs a signed-in account"
+            raise ConfigError(f"{j['id']} is not judged: it {why}")
     chosen = [j for j in listed
               if (j["id"] in wanted if wanted else j.get("status") == "completed")]
     if not chosen:
@@ -68,7 +72,8 @@ def journeys_of(book: dict[str, Any], journey_ids: Sequence[str] = ()) -> list[d
 def build(space: AppSpace, book: dict[str, Any], picked: Sequence[Picked], rules: Rules,
           tools: Tools, journey_ids: Sequence[str] = (), walker: Walker | None = None,
           rewalk: bool = False, say: Say = lambda line: None,
-          watch: Watch | None = None, rejudge: bool = False) -> dict[str, Any]:
+          watch: Watch | None = None, rejudge: bool = False,
+          should_stop: Callable[[], bool] = lambda: False) -> dict[str, Any]:
     """Run the picked modules on the named journeys (default: every completed journey).
 
     `rules`: every module's rules, for the scorecard. `walker`: makes a walk that is
@@ -78,28 +83,31 @@ def build(space: AppSpace, book: dict[str, Any], picked: Sequence[Picked], rules
     `rewalk`: make every needed walk again, even when one is saved (and so judge it again).
     A result that is still current is kept, not judged again (`still_current`);
     `rejudge`: judge every one again all the same. `watch` is told the plan and how far
-    the judging is. Returns all results."""
+    the judging is. `should_stop`: a person asked to stop (`journey stop`); asked between
+    journeys, and what is judged so far is kept. Returns all results."""
     for p in picked:
         if p.module.judge is None:
             raise ConfigError(f"{p.module.key} judges single screenshots only: use "
                               f"`journey use {p.module.key} --png FILE`")
     with one_at_a_time(space):
-        return _build(space, journeys_of(book, journey_ids), picked, rules, tools, walker,
-                      rewalk, say, watch or Unwatched(), rejudge)
+        return _build(space, book, journeys_of(book, journey_ids), picked, rules, tools,
+                      walker, rewalk, say, watch or Unwatched(), rejudge, should_stop)
 
 
-def _build(space: AppSpace, journeys: list[dict[str, Any]], picked: Sequence[Picked],
-           rules: Rules, tools: Tools, walker: Walker | None, rewalk: bool,
-           say: Say, watch: Watch, rejudge: bool) -> dict[str, Any]:
+def _build(space: AppSpace, book: dict[str, Any], journeys: list[dict[str, Any]],
+           picked: Sequence[Picked], rules: Rules, tools: Tools, walker: Walker | None,
+           rewalk: bool, say: Say, watch: Watch, rejudge: bool,
+           should_stop: Callable[[], bool]) -> dict[str, Any]:
     walks = walks_needed(picked)
     platform = tools.platform
     watch.plan(walks_to_make(space, walks, journeys, rewalk, platform)
                if walker is not None else [], len(journeys))
     why_not: dict[Key, str] = {}
     asked = _make_walks(space, walks, journeys, walker, rewalk, platform, say, why_not)
-    have = _gather(space, walks, journeys, asked, platform, why_not)
-    return _judge_all(space, journeys, picked, rules, tools, have, why_not,
-                      walker is not None, say, watch, rejudge)
+    unreached: set[Key] = set()
+    have = _gather(space, walks, journeys, asked, platform, why_not, unreached)
+    return _judge_all(space, book, journeys, picked, rules, tools, have, why_not, unreached,
+                      walker is not None, say, watch, rejudge, should_stop)
 
 
 def _make_walks(space: AppSpace, walks: Sequence[str], journeys: list[dict[str, Any]],
@@ -141,11 +149,12 @@ def _make_walks(space: AppSpace, walks: Sequence[str], journeys: list[dict[str, 
 
 
 def _gather(space: AppSpace, walks: Sequence[str], journeys: list[dict[str, Any]],
-            asked: Asked, platform: PlatformProfile,
-            why_not: dict[Key, str]) -> dict[Key, Material | None]:
+            asked: Asked, platform: PlatformProfile, why_not: dict[Key, str],
+            unreached: set[Key]) -> dict[Key, Material | None]:
     """Each journey's material for each walk. Only looked up with every walk made: one
     second pass keeps every way of seeing at once, and the pass made for a later kind
-    (French) may also be the newest picture of an earlier one (dark mode)."""
+    (French) may also be the newest picture of an earlier one (dark mode). `unreached`
+    gets each walk asked for that did not reach its journey (stopped, or the phone failed)."""
     have: dict[Key, Material | None] = {}
     for walk in walks:
         for j in journeys:
@@ -155,6 +164,7 @@ def _gather(space: AppSpace, walks: Sequence[str], journeys: list[dict[str, Any]
             found = have[walk, j["id"]]          # that is judged: never an older one in its place
             if found is not None and found.run == before.get(j["id"]):
                 have[walk, j["id"]] = None
+                unreached.add((walk, j["id"]))
                 why_not.setdefault((walk, j["id"]), "the walk was made again but did not "
                                                     "reach this journey")
     for j in journeys:                           # the light walk, for whoever compares with it
@@ -162,16 +172,27 @@ def _gather(space: AppSpace, walks: Sequence[str], journeys: list[dict[str, Any]
     return have
 
 
-def _judge_all(space: AppSpace, journeys: list[dict[str, Any]], picked: Sequence[Picked],
-               rules: Rules, tools: Tools, have: dict[Key, Material | None],
-               why_not: dict[Key, str], could_walk: bool, say: Say,
-               watch: Watch, rejudge: bool) -> dict[str, Any]:
+def _judge_all(space: AppSpace, book: dict[str, Any], journeys: list[dict[str, Any]],
+               picked: Sequence[Picked], rules: Rules, tools: Tools,
+               have: dict[Key, Material | None], why_not: dict[Key, str],
+               unreached: set[Key], could_walk: bool, say: Say, watch: Watch, rejudge: bool,
+               should_stop: Callable[[], bool]) -> dict[str, Any]:
     """Hand each picked module its walk of each journey, and file what it says. A result
-    that is still current is kept as it is (unless `rejudge`)."""
+    that is still current is kept as it is (unless `rejudge`). So is one whose walk was
+    made again but did not reach the journey: a real verdict is never replaced with "not
+    checked" for that (it is out of date when its walk is, `results.mark_judged_on`)."""
     results = read_results(space)
+    if not results and space.results.exists():   # unreadable: kept aside, never written over
+        aside = space.results.with_name(space.results.name + ".bad")
+        space.results.replace(aside)
+        say(f"{space.results.name} could not be read: kept as {aside.name}; starting afresh")
     results.setdefault("journeys", {})
     judged = kept = 0
     for number, j in enumerate(journeys):
+        if should_stop():
+            say(f"stopped by a person (`journey stop`): {len(journeys) - number} journeys "
+                "not judged")
+            break
         watch.judging(number, len(journeys), j.get("name", j["id"]), tally(judged, kept))
         entry = results["journeys"].setdefault(j["id"], {})
         entry["name"] = j.get("name", j["id"])
@@ -180,8 +201,16 @@ def _judge_all(space: AppSpace, journeys: list[dict[str, Any]], picked: Sequence
             for p in picked:
                 found, plain = have.get((p.walk, j["id"])), have.get((LIGHT, j["id"]))
                 light_run = plain.run if plain is not None and p.walk != LIGHT else ""
-                if not rejudge and still_current(filed.get(p.key), p, found, light_run):
-                    filed[p.key]["label"] = p.label
+                old = filed.get(p.key)
+                missed = (p.walk, j["id"]) in unreached and _a_verdict(old, p)
+                if missed:
+                    say(f"{entry['name']}: {p.label}: kept as it was (the walk made again "
+                        "did not get to it)")
+                if missed or (not rejudge and still_current(old, p, found, light_run)):
+                    # judged before versions were recorded: as far as is known, the way
+                    # the module judges today; a later bump judges it again
+                    old.setdefault("version", p.module.version)
+                    old["label"] = p.label
                     kept += 1
                     continue
                 result = _judge(p, found, plain, tools, why_not.get((p.walk, j["id"]), ""),
@@ -193,8 +222,8 @@ def _judge_all(space: AppSpace, journeys: list[dict[str, Any]], picked: Sequence
                 judged += 1
                 say(f"{entry['name']}: {p.label}: {result.verdict}")
         finally:
-            save(space, results, rules)          # what is done is kept if a call fails
-    save(space, results, rules)
+            save(space, results, rules, book)    # what is done is kept if a call fails
+    save(space, results, rules, book)
     watch.judging(len(journeys), len(journeys), "", tally(judged, kept))
     if judged or kept:
         say(f"modules: {tally(judged, kept)}"
@@ -223,6 +252,12 @@ def still_current(filed: Any, p: Picked, found: Material | None, light_run: str)
             and filed.get("run") == found.run
             and filed.get("light_run", light_run) == light_run
             and filed.get("version", p.module.version) == p.module.version)
+
+
+def _a_verdict(filed: Any, p: Picked) -> bool:
+    """A result this module filed for this walk, that says something ("not checked" does not)."""
+    return (isinstance(filed, dict) and filed.get("verdict") != UNKNOWN
+            and filed.get("module") == p.module.key and filed.get("walk") == p.walk)
 
 
 def _judge(p: Picked, found: Material | None, plain: Material | None, tools: Tools,

@@ -287,6 +287,15 @@ def test_the_environment_is_scrubbed(monkeypatch: pytest.MonkeyPatch) -> None:
     assert env["CLAUDE_CODE_DISABLE_CLAUDE_MDS"] == "1"
 
 
+def test_no_key_token_or_secret_reaches_the_model_call(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("GITHUB_TOKEN", "AWS_SECRET_ACCESS_KEY", "OPENAI_API_KEY", "DB_PASSWORD"):
+        monkeypatch.setenv(name, "secret")
+    monkeypatch.setenv("PATH", "/usr/bin")
+    env = clean_env()
+    assert not any(v == "secret" for v in env.values())
+    assert env["PATH"] == "/usr/bin"
+
+
 @pytest.mark.parametrize("auth", [
     json.dumps({"loggedIn": False}),
     json.dumps({"loggedIn": True, "authMethod": "api_key"}),

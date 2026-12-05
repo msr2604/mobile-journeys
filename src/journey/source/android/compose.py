@@ -93,12 +93,19 @@ def key(name: str) -> str:
     return re.sub(r"[^a-z0-9]", "", name.lower())
 
 
-def _named(dotted: str) -> str:
-    """The destination a dotted name stands for: its last part, except that
-    `Screen.Detail.route` names `Detail`, not `route`."""
+def _parts(dotted: str) -> list[str]:
+    """A dotted name's parts, without a last part that only says "route":
+    `Screen.Detail.route` and `DetailScreen.ROUTE` are `Detail` and `DetailScreen`."""
     parts = [p for p in dotted.split(".") if p]
-    if len(parts) > 1 and parts[-1] == "route":
+    if len(parts) > 1 and parts[-1].lower() == "route":
         parts.pop()
+    return parts
+
+
+def _named(dotted: str) -> str:
+    """The destination a dotted name stands for: its last part, or the one before it when
+    the last only says "route" (`_parts`)."""
+    parts = _parts(dotted)
     return parts[-1] if parts else ""
 
 
@@ -134,15 +141,17 @@ def _route_name(type_arg: str | None, args: str) -> str:
 def _resolve(dotted: str, dests: dict[str, SourceScreen]) -> str:
     """The destination a route expression names, read from its last part back:
     `Routes.HOME`, `Screen.Detail.route` and `Screen.Detail.createRoute` all name one."""
-    for part in reversed([p for p in dotted.split(".") if p]):
+    for part in reversed(_parts(dotted)):
         if key(part) in dests:
             return key(part)
     return ""
 
 
-def find_destinations(rel: str, f: ComposeFile, dests: dict[str, SourceScreen]) -> None:
+def find_destinations(rel: str, f: ComposeFile, dests: dict[str, SourceScreen],
+                      twice: set[str] | None = None) -> None:
     """Add the destinations declared in a file to `dests` (by `key`) and their bodies to
-    the file's blocks."""
+    the file's blocks. `twice` collects the names declared in more than one place: each
+    is counted once."""
     text = f.text
     for m in _DESTINATION.finditer(text):
         opened = -1
@@ -157,7 +166,10 @@ def find_destinations(rel: str, f: ComposeFile, dests: dict[str, SourceScreen]) 
             opened = m.end() - 1
         if not name or name in ("route", "it"):
             continue
-        dests.setdefault(key(name), SourceScreen(name, "compose", rel, f.line(m.start())))
+        made = SourceScreen(name, "compose", rel, f.line(m.start()))
+        first = dests.setdefault(key(name), made)
+        if twice is not None and (first.file, first.line) != (made.file, made.line):
+            twice.add(first.name)
         if opened >= 0:
             f.blocks.append((opened, close_of(text, opened, "{", "}"), key(name)))
 
@@ -355,14 +367,18 @@ def compose(root: Path, notes: list[str] | None = None,
     files: dict[str, ComposeFile] = {}
     dests: dict[str, SourceScreen] = {}
     start_name = back_stack = ""
+    twice: set[str] = set()
     for path in scan.source_files(root, (".kt",)):
         text = read_code(path)
         rel = path.relative_to(root).as_posix()
         f = files[rel] = read_file(text)
-        find_destinations(rel, f, dests)
+        find_destinations(rel, f, dests, twice)
     routes = find_route_destinations(files, dests)
     if not dests:
         return [], [], ""
+    if twice and notes is not None:
+        notes.append(f"Compose: {len(twice)} destination names are declared in more than "
+                     f"one place and counted once each: {', '.join(sorted(twice)[:8])}")
     for f in files.values():
         for first in _START.finditer(f.text):
             if first.group(1) and not start_name:

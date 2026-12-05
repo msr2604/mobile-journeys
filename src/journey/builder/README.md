@@ -20,8 +20,8 @@ journey scorecard wikipedia
 from journey import builder, modules
 
 results = builder.build(space, book, modules.picks("colours"), rules, tools)
-stale = builder.mark_judged_on(space, results)       # judged on an older walk
-print(builder.out_of_date_line(stale, "wikipedia"))
+stale = builder.mark_judged_on(space, results)       # judged on an older walk (and only
+print(builder.out_of_date_line(results, "wikipedia"))  # completed journeys' results kept)
 ```
 
 The builder knows no module: it is handed picks, calls each one's `judge`, and stores what

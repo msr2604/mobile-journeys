@@ -17,6 +17,9 @@ journey watch wikipedia         # the same list, live, in the terminal
 journey report wikipedia        # report.html: the dashboard frozen, no server needed
 ```
 
+A report reads each journey's pictures from the folder of the run that last walked it,
+often not its own. To pass a report on, pass on the whole `runs/` folder with it.
+
 ![A journey's page: the walk with its screenshots, then what each module found](../../../docs/images/journey-page.png)
 
 ## What it shows

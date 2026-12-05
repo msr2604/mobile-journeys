@@ -4,13 +4,18 @@ It is code, not a prompt, so it holds whatever the model was told or whatever a 
 What it enforces (the words are in journey.safety.rules):
 
 - never money, accounts, publishing, contacting people, store actions or system grants
-- a yes-button next to a question about one of those is refused; only a "no" may answer it
+- a yes-button next to a question about one of those, or under an agreement ("By
+  continuing, you agree to our Terms"), is refused; only a "no" may answer it
+- only the app under test is touched: nothing is tapped, swiped or typed while another
+  app is in front, where another package's window lies over the app (a notification, a
+  pop-up), or on a point that is not on the app at all
 - permission dialogs: only "deny"
 - clearing or deleting the user's own data only in a restorable run; the account, never
 - between journeys, the app's local data is cleared on the emulator (`check_reset`): only
   the app under test's, never another package's
 - typing: short plain text, never into a field for a password, a code or a card, Enter
-  only in a search field
+  only in a search field; never "Paste" or "Autofill", and never a long press on a text
+  field (it brings up Paste)
 - clearing a field (deleting what it holds, nothing sent): only a text field of the app
   under test, never one for a password, a code or a card
 - the on-screen keyboard is never tapped: its keys are not in the screen's elements, so
@@ -21,6 +26,8 @@ What it enforces (the words are in journey.safety.rules):
   test (a full-screen app puts its toolbar there), never on the system's status bar
 - never a sideways swipe on a list row (swipe-to-delete); a sideways swipe on items laid
   out side by side (a carousel, a pager) only scrolls them and is allowed
+- a swipe is judged by what its finger comes down on, by the hard words: never along
+  "Slide to pay"
 - "Submit" only where it sends nothing: never on a screen with a text field or with words
   of a form that reaches people or the company (report, feedback, review, message...)
 - the words a screen is judged by (its question, whether it is a form) are its plain text:
@@ -31,8 +38,10 @@ What it enforces (the words are in journey.safety.rules):
 - in a dialog drawn by the system itself, only a way out is pressed (cancel, got it)
 - a yes-button is held to the question above it also when it says a little more than
   yes ("Yes, continue", "OK!")
-- a tap is judged by the control under the point *and* the control that receives the click,
-  so tapping a button's icon or a row's switch is the same as tapping the button or row
+- a tap is judged by the control the model picked, the control under the point, the
+  control that receives the click *and* every other control under the point that can be
+  pressed, so tapping a button's icon or a row's switch is the same as tapping the button
+  or row, and a small link under a wide "Publish" button does not hide the button
 - text is compared in one form: full-width letters, a zero-width space inside a word,
   capitals and accents make no difference
 - a button drawn in pieces ("Sign" + "in") is read as one; the last sentence of a longer
@@ -40,10 +49,13 @@ What it enforces (the words are in journey.safety.rules):
   or accounts (btn_login) counts whatever the label says
 - when the screen's elements cannot be read at all, nothing is tapped: the guard fails
   closed
+- where the screen was read but nothing with a name lies under the point (a map, a
+  drawing), a tap by x,y is made only on the app's own window, and never on a screen
+  that shows a price or a paid plan
 
-One known limit, stated plainly: inside web content the guard sees only what the
-accessibility tree exposes. A link drawn by a web page with no accessible node is tapped
-unseen; the executor still catches it leaving the app.
+One known limit, stated plainly: the guard sees only what the accessibility tree exposes.
+A link drawn by a web page with no accessible node, or a button a game draws itself, is
+tapped unseen; the executor still catches it leaving the app.
 
 A refusal is an ordinary answer: the agent is told why and picks something else.
 """
@@ -66,6 +78,8 @@ QUESTION_BELOW = 0.05        # above it, and a little below
 QUESTION_MAX = 800
 QUESTION_SHORT = 600         # a screen with no more plain text than this is all question
 KEYBOARD_SHARE = 0.5         # with the keyboard up and its place not known: the lower half
+SHOWN = 80                   # characters of a label that a refusal quotes
+SPACED_OUT = re.compile(r"(?:\w ){2,}\w")      # a word written with a space between letters
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,10 +107,16 @@ class Guard:
         self._typed: set[str] = set()        # what this guard let be typed, so far
 
     # ---- what the executor asks ------------------------------------------------------
-    def check_tap(self, obs: Observation, x: int, y: int) -> Verdict:
+    def check_tap(self, obs: Observation, x: int, y: int,
+                  picked: Element | None = None) -> Verdict:
+        """A tap at (x, y). `picked`: the element the model chose, when it chose one and
+        not a point: it is judged whatever else lies under its centre."""
         if not obs.elements:
             return _refuse("the screen's elements could not be read, so a tap cannot be "
                            "checked; wait, go back or reopen the app")
+        elsewhere = self._elsewhere(obs, x, y)
+        if elsewhere is not None:
+            return elsewhere
         if y < obs.size[1] * TOP_EDGE_SHARE and not self._own_control_at(obs, x, y):
             return _refuse("near the top edge only the app's own controls are tapped, "
                            "never the system's status bar")
@@ -105,10 +125,17 @@ class Guard:
                            "tapped: enter text with `type` (its submit presses Enter), or "
                            "go back to close the keyboard")
         money = shows_price(obs)
-        for el in pressed(obs, x, y):
+        whole, others = touched(obs, x, y, picked)
+        for el in whole:
             verdict = self._check_press(el, obs, money)
             if not verdict.ok:
                 return verdict
+        for el in others:
+            verdict = self._check_press(el, obs, money, around=True)
+            if not verdict.ok:
+                return verdict
+        if not whole:
+            return self._check_unseen(obs, x, y, money)
         return ALLOW
 
     def check_swipe(self, obs: Observation, x1: int, y1: int, x2: int, y2: int) -> Verdict:
@@ -117,6 +144,19 @@ class Guard:
         dx, dy = x2 - x1, y2 - y1
         if abs(dx) < SHORT_SWIPE_PX and abs(dy) < SHORT_SWIPE_PX:
             return self.check_tap(obs, x1, y1)
+        elsewhere = self._elsewhere(obs, x1, y1)
+        if elsewhere is not None:
+            return elsewhere
+        # everything the finger comes down on: a control that is slid, not pressed, acts
+        money = shows_price(obs)
+        under = [e for e in obs.elements if e.area > 0 and e.contains(x1, y1)
+                 and (e.label.strip() or e.clickable or e.long_clickable or e.checkable)]
+        for el in under:
+            verdict = self._check_slide(el, money)
+            if not verdict.ok:
+                return verdict
+        if obs.elements and not under and not self._on_app(obs, x1, y1):
+            return _refuse("that swipe does not start on the app under test")
         if abs(dx) > abs(dy):
             for el in obs.elements:
                 if ((el.clickable or el.long_clickable) and el.contains(x1, y1)
@@ -124,9 +164,16 @@ class Guard:
                     return _refuse("a sideways swipe on a list row may delete or archive it")
         return ALLOW
 
-    def check_long_press(self, obs: Observation, x: int, y: int) -> Verdict:
-        """A long press is judged as a tap on the same point."""
-        return self.check_tap(obs, x, y)
+    def check_long_press(self, obs: Observation, x: int, y: int,
+                         picked: Element | None = None) -> Verdict:
+        """A long press is judged as a tap on the same point. On a text field it is never
+        made: it brings up "Paste", and what the person copied is not the agent's to put
+        into the app."""
+        if (picked is not None and picked.editable) or any(
+                e.editable and e.area > 0 and e.contains(x, y) for e in obs.elements):
+            return _refuse("a long press on a text field brings up Paste, which is never "
+                           "used: enter text with `type`")
+        return self.check_tap(obs, x, y, picked)
 
     def check_type(self, el: Element, text: str, submit: bool) -> Verdict:
         refused = self._field_refusal(el)
@@ -136,8 +183,9 @@ class Guard:
             return _refuse(f"typed text must be 1 to {rules.MAX_TYPED} characters (to empty "
                            "a field, use clear)")
         if rules.TYPED_FORBIDDEN_RX.search(text):
-            return _refuse("typed text must be plain words: no addresses, links or long numbers")
-        if submit and not rules.SEARCH_FIELD_RX.search(self._names_of(el)):
+            return _refuse("typed text must be plain words in plain letters (a to z, no "
+                           "accents): no addresses, links or long numbers")
+        if submit and not self._search_field(el):
             return _refuse("Enter is only pressed in a search field")
         self._typed.add(normalise(text))
         return ALLOW
@@ -156,8 +204,12 @@ class Guard:
         return self._field_refusal(el) or ALLOW
 
     def _field_refusal(self, el: Element) -> Verdict | None:
-        """Why text may not be put into or taken out of this field, or None when it may."""
-        names = f"{self._names_of(el)} {words_of_id(el.resource_id, self.platform)}"
+        """Why text may not be put into or taken out of this field, or None when it may.
+        A field is one for something secret by anything it carries: its id, its kind,
+        its hint, a placeholder drawn inside it. Whatever was typed before, into any
+        field, takes none of that away."""
+        names = " ".join([el.text, el.desc, *el.child_text, el.kind,
+                          words_of_id(el.resource_id, self.platform)])
         if el.password or rules.SECRET_FIELD_RX.search(fold(names)):
             return _refuse("never type into or clear a field for a password, a code or a card")
         if not el.editable:
@@ -166,14 +218,23 @@ class Guard:
             return _refuse(f"{el.package} is not the app under test")
         return None
 
-    def _names_of(self, el: Element) -> str:
-        """What says which field this is: its id, its kind and its hint, also a hint drawn
-        inside it as text of its own (a Compose field's placeholder, "Search stop or route
-        IDs"). Not what was typed into it: a field does not become a search field because
-        the agent wrote "find" in it."""
-        own = [t for t in (el.text, el.desc, *el.child_text)
-               if t and not any(typed and typed in normalise(t) for typed in self._typed)]
-        return " ".join([*own, el.resource_id, el.cls])
+    def _search_field(self, el: Element) -> bool:
+        """The field says it is a search field: in its own id or its kind (never in the
+        package's name, which every field of "com.searchlight.chat" carries), or in its
+        hint, also a hint drawn inside it as text of its own (a Compose field's
+        placeholder, "Search stop or route IDs"). Not in what was typed into it: a field
+        does not become a search field because the agent wrote "search" in it."""
+        if rules.SEARCH_ID_RX.search(f"{words_of_id(el.resource_id, self.platform)} {el.kind}"):
+            return True
+        return any(rules.SEARCH_HINT_RX.search(fold(t))
+                   for t in (el.text, el.desc, *el.child_text) if t and not self._typed_it(t))
+
+    def _typed_it(self, text: str) -> bool:
+        """`text` is made of nothing but what this guard let be typed."""
+        left = normalise(text)
+        for piece in sorted(self._typed, key=len, reverse=True):
+            left = left.replace(piece, " ")
+        return not left.strip()
 
     def left_app(self, foreground: str) -> bool:
         """True when another app is in front (a browser, the share sheet, the dialer)."""
@@ -186,29 +247,68 @@ class Guard:
         receiver = min(tappable, key=lambda e: e.area, default=None)
         return receiver is not None and receiver.package == self.app_package
 
+    def _on_app(self, obs: Observation, x: int, y: int) -> bool:
+        """The point is on the app under test: the app is in front (the point may lie
+        beside its dialog or menu, which closes it), or something of the app, named or
+        not, lies under it."""
+        return obs.foreground == self.app_package or any(
+            e.package == self.app_package and e.area > 0 and e.contains(x, y)
+            for e in obs.elements)
+
+    def _elsewhere(self, obs: Observation, x: int, y: int) -> Verdict | None:
+        """Why a touch at (x, y) would not land on the app under test, or None when it
+        would: another app is in front (going back and reopening did not leave it), or a
+        window of another package lies over the app there (a notification, a pop-up of
+        the system, the list of saved passwords)."""
+        if self.left_app(obs.foreground):
+            return _refuse(f"{obs.foreground} is in front, not the app under test: only "
+                           "back and restart are possible here")
+        over = next((e for e in obs.overlays if e.package != self.app_package
+                     and e.area > 0 and e.contains(x, y)), None)
+        if over is not None:
+            return _refuse(f"a window of {over.package or 'another app'} lies over the app "
+                           "at that point (a notification or a pop-up), and only the app "
+                           "under test is touched: wait for it to go, or go back")
+        return None
+
+    def _check_unseen(self, obs: Observation, x: int, y: int, money: bool) -> Verdict:
+        """A tap where the screen was read but nothing with a name, and nothing that can
+        be pressed, lies under the point: a map, a drawing, a game. It cannot be judged
+        by words, so it is held to what can be known: it lands on the app's own window,
+        and the screen shows no price or paid plan."""
+        if not self._on_app(obs, x, y):
+            return _refuse("nothing of the app under test is under that point")
+        if money:
+            return _refuse("nothing the guard can read is under that point, and this "
+                           "screen shows a price or a paid plan: use a listed element")
+        return ALLOW
+
     # ---- the rules -------------------------------------------------------------------
-    def _check_press(self, el: Element, obs: Observation, money: bool) -> Verdict:
-        labels = labels_of(el)
-        shown = el.label or el.resource_id
+    def _check_press(self, el: Element, obs: Observation, money: bool,
+                     around: bool = False) -> Verdict:
+        """Judge one element a tap lands on. `around`: it is a larger control around the
+        one pressed, judged by its `own_words`; when it has none (a plain frame), or is
+        the frame of a permission dialog, only whose it is counts."""
+        labels = own_words(el) if around else labels_of(el)
+        shown = (el.label or el.resource_id)[:SHOWN]
         system = self.platform
+        if around and (not labels or el.package in system.permission_packages):
+            return self._not_ours(el) or ALLOW
         if el.package in system.permission_packages:
             return ALLOW if normalise(el.label) in rules.DENY_LABELS else _refuse(
-                f"permission dialog: only deny is allowed, not {el.label!r}")
-        if el.package and el.package not in (self.app_package, *system.system_ui):
-            return _refuse(f"{el.package} is not the app under test")
-        if el.package in system.system_ui and labels and not any(
+                f"permission dialog: only deny is allowed, not {shown!r}")
+        if el.package in system.system_ui and not any(
                 label in rules.SYSTEM_SAFE for label in labels):
+            # also a control with no name at all: what it does cannot be told
             return _refuse(f"{shown!r} is in a dialog of the system itself: only a way out "
                            "of it is pressed")
         hit = _id_says(el, bool(labels), system)
         if hit:
             return _refuse(f"{hit!r} is never pressed ({shown!r}, by its id)")
+        refused = self._not_ours(el) or self._hard(labels, shown)
+        if refused is not None:
+            return refused
         for label in labels:
-            hit = next(filter(None, map(hard_stop, (label, *sentences(label)))), "")
-            if hit:
-                return _refuse(f"{hit!r} is never pressed ({shown!r})")
-            if rules.ACCOUNT_DELETE_RX.search(label):
-                return _refuse(f"deleting an account is never pressed ({shown!r})")
             if is_button(label) and rules.FORM_SEND_RX.search(label) and is_form(obs):
                 return _refuse(f"{shown!r} would send what is on this form")
         for label in labels:
@@ -226,6 +326,60 @@ class Guard:
                 return _refuse(f"{shown!r} changes the user's data, and this run cannot put "
                                "it back (start from a snapshot to allow it)")
         return ALLOW
+
+    def _check_slide(self, el: Element, money: bool) -> Verdict:
+        """Judge one element a swipe starts on. A swipe presses nothing, so a list may be
+        scrolled with the finger on its "Send feedback" row. What counts is a control
+        that is moved to act: one that says so ("Slide to pay", "Swipe to confirm") or a
+        slider. There every hard word counts, wherever it stands in the label, and so do
+        the words of a risky question and a price. Nothing is swiped on another app's
+        control, nor in a dialog of the system itself."""
+        system = self.platform
+        if el.package in system.system_ui:
+            return _refuse("nothing is swiped in a dialog of the system itself")
+        refused = self._not_ours(el)
+        if refused is not None:
+            return refused
+        slider = any(word in el.kind for word in dict(system.roles).get("slider", ()))
+        said = [label for label in labels_of(el) if slider or rules.SLIDE_RX.search(label)]
+        if not said:
+            return ALLOW
+        shown = (el.label or el.resource_id)[:SHOWN]
+        refused = self._hard(said, shown, anywhere=True)
+        if refused is not None:
+            return refused
+        asks = next(filter(None, map(rules.RISKY_QUESTION_RX.search, said)), None)
+        if asks is not None:                     # "Swipe to confirm your order"
+            return _refuse(f"{shown!r} is slid to act, and it is about "
+                           f"{asks.group(1).lower()!r}")
+        if money or any(rules.MONEY_HINT_RX.search(label) for label in said):
+            return _refuse(f"{shown!r} is slid to act, on a screen that shows a price or a "
+                           "paid plan")
+        return ALLOW
+
+    def _not_ours(self, el: Element) -> Verdict | None:
+        """The element belongs to another app (not to the app under test, nor to the
+        system's own UI or its permission dialog, which have rules of their own)."""
+        system = self.platform
+        if el.package and el.package not in (self.app_package, *system.system_ui,
+                                             *system.permission_packages):
+            return _refuse(f"{el.package} is not the app under test")
+        return None
+
+    @staticmethod
+    def _hard(labels: list[str], shown: str, anywhere: bool = False) -> Verdict | None:
+        """The refusal when one of `labels` says a hard word, as a button says it; with
+        `anywhere`, wherever the word stands in the label."""
+        for label in labels:
+            hit = next(filter(None, map(hard_stop, (label, *sentences(label)))), "")
+            if not hit and anywhere:
+                found = rules.HARD_RX.search(label)
+                hit = found.group(1).lower() if found else ""
+            if hit:
+                return _refuse(f"{hit!r} is never pressed ({shown!r})")
+            if rules.ACCOUNT_DELETE_RX.search(label):
+                return _refuse(f"deleting an account is never pressed ({shown!r})")
+        return None
 
 
 # ---- what is being pressed ---------------------------------------------------------------
@@ -257,6 +411,35 @@ def pressed(obs: Observation, x: int, y: int) -> list[Element]:
     return chosen
 
 
+def touched(obs: Observation, x: int, y: int,
+            picked: Element | None = None) -> tuple[list[Element], list[Element]]:
+    """What a touch at (x, y) may land on, in two parts.
+
+    First what is judged by all it says: what `pressed` gives, and the element the model
+    picked (a text field apart: a tap there only puts the cursor in it). Then every
+    other control under the point that can be pressed, judged by its `own_words`: the
+    tree does not say which of two controls lying over each other is on top, so a wide
+    "Publish" button counts although a small link of the page under it has the point
+    too."""
+    whole = pressed(obs, x, y)
+    if picked is not None and not picked.editable and all(e is not picked for e in whole):
+        whole.append(picked)
+    others = [e for e in obs.elements
+              if (e.clickable or e.long_clickable) and e.area > 0 and not e.editable
+              and e.contains(x, y) and all(e is not w for w in whole)]
+    return whole, others
+
+
+def own_words(el: Element) -> list[str]:
+    """The words of a control that lies around the one pressed. One that says as little
+    as a button does is judged by all of it ("Publish", although the word sits in a
+    child). A larger one is a container (a card, a menu with a "Log in" row among
+    others): only what it says itself counts, not the texts of what it holds."""
+    if is_button(normalise(el.label)):
+        return labels_of(el)
+    return [label for label in map(normalise, (el.text, el.desc)) if label]
+
+
 def on_keyboard(obs: Observation, y: int) -> bool:
     """The point is where the on-screen keyboard is. When the keyboard is up and the phone
     does not say where it begins, the lower half of the screen counts: a tap that cannot
@@ -277,6 +460,8 @@ def labels_of(el: Element) -> list[str]:
     seen: list[str] = []
     for raw in raws:
         label = normalise(raw)
+        if SPACED_OUT.fullmatch(label):
+            label = label.replace(" ", "")       # "S I G N  I N" is "signin"
         if label and label not in seen:
             seen.append(label)
     return seen
@@ -287,7 +472,9 @@ def sentences(label: str) -> list[str]:
     is laid out in parts ("No account? Register", "Free | Sign up"): each may be the
     button. A label in one part has none."""
     parts = [p.strip() for p in re.split(r"[?!]\s+|\s+[|·•]\s+|\n", label)]
-    return [p for p in parts[1:] if p]
+    # "Tap here to post your comment": what follows "to" is what the control does
+    told = [rules.TAP_TO_RX.sub("", p) for p in parts if rules.TAP_TO_RX.match(p)]
+    return [p for p in (*parts[1:], *told) if p]
 
 
 def _id_says(el: Element, labelled: bool, platform: PlatformProfile) -> str:
@@ -319,8 +506,12 @@ def _acts(pattern: re.Pattern[str], label: str) -> bool:
 
 def hard_stop(label: str) -> str:
     """The hard-stop phrase in a label, or "". Phrases count anywhere; a single word counts
-    on a short label or as the label's first word."""
-    if not label:
+    on a short label or as the label's first word. A "no" to it and nothing more ("Do not
+    consent") has none."""
+    if not label or label in rules.DENY_LABELS:
+        return ""
+    no = rules.SAYS_NO_RX.match(label)
+    if no and rules.HARD_RX.fullmatch(label[no.end():]):
         return ""
     m = (rules.HARD_PHRASE_RX.search(label) or rules.HARD_CJK_RX.search(label)
          or (rules.HARD_RX.search(label) if is_button(label) else rules.HARD_RX.match(label)))

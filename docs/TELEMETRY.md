@@ -20,6 +20,11 @@ Nothing is ever sent unless **both** are true: the level is `1` or `2`, **and** 
 `JOURNEY_OTEL_ENDPOINT` yourself. journey has no address of its own to send to. `off`
 always wins: nothing is written, not even the local file.
 
+The first time journey records anything in a workspace, it says so in one line on stderr:
+what is kept, where, and that `JOURNEY_TELEMETRY=off` turns it off. The workspace is
+`./workspace` unless `JOURNEY_HOME` says otherwise; when journey makes that folder itself it
+puts a `.gitignore` in it, so it is not committed with your project by mistake.
+
 `journey doctor` says which level is set and the endpoint's host (never its path, never
 the headers). `journey share` says the same in two lines.
 
@@ -27,7 +32,8 @@ the headers). `journey share` says the same in two lines.
 
 Every event is written in one envelope: `schema` (`journey.telemetry/1`), `kind`, the
 kind's `version`, `install` (a random id made for this workspace, in
-`<workspace>/telemetry/install`), `journey_version`, `at` and `body`.
+`<workspace>/telemetry/install`; delete the file for a new one), `journey_version`, `at`
+and `body`.
 
 | Kind | Body | When |
 |---|---|---|
@@ -39,8 +45,9 @@ kind's `version`, `install` (a random id made for this workspace, in
 | `benchmark` | `make bench`'s numbers | `make bench` |
 
 **An app is named only if it is one of journey's built-in apps** (anyone can look those
-up). Any other app is a hash, `app-3f9c...`, made with this workspace's random id: the
-same app gives the same hash here, and the hash tells nobody which app it was.
+up). Any other app is a hash, `app-3f9c...`, made with a second random secret kept in
+`<workspace>/telemetry/salt`, which is never recorded or sent: the same app gives the same
+hash here, and someone holding the events cannot work back to the app by guessing ids.
 
 ## Never recorded, never sent
 
@@ -78,8 +85,13 @@ few numbers are also metrics. `journey.commands` is a cumulative counter (by com
 exit code): its value is the running total in the local record, counted from when that
 record began, so it only grows. A walk's moves, cost and time (`journey.run.moves`,
 `journey.run.cost`, `journey.run.duration`) are gauges, one reading per walk. Cumulative
-counters and gauges are what Prometheus-based backends such as Grafana accept. The
-resource says `service.name=journey` and `service.version`.
+counters and gauges are what Prometheus-based backends such as Grafana accept.
+
+Every payload also carries a resource, which says: `service.name` (`journey`),
+`service.version`, `service.instance.id` (this workspace's random `install` id),
+`os.type` (`darwin`, `linux`, ...), `process.runtime.name` (`cpython`) and
+`process.runtime.version` (`3.13`). Your own headers go with it, and Python's standard
+`User-Agent`. Nothing else is sent.
 
 ```bash
 export JOURNEY_TELEMETRY=1                               # or 2
@@ -87,10 +99,13 @@ export JOURNEY_OTEL_ENDPOINT=http://127.0.0.1:4318       # your collector
 export JOURNEY_OTEL_HEADERS="api-key=..."                # optional, sent as headers
 ```
 
-The endpoint is a base address; journey adds `/v1/logs` and `/v1/metrics`. A send waits
-at most 3 seconds; if it fails, the command goes on, the log says once which part went
-and which did not (`logs sent; metrics refused: HTTP 400 ...`), and the event stays in
-the local file.
+The endpoint is a base address; journey adds `/v1/logs` and `/v1/metrics` (before any
+`?query`). A send waits at most 3 seconds in all; if it fails, the command goes on, the
+log says once which part went and which did not (`logs sent; metrics refused: HTTP 400
+...`), the event stays in the local file, and that command sends nothing more, so a dead
+address costs it 3 seconds at most. A redirect is refused, never followed, so your
+headers never reach another address. An `http://` endpoint that is not on this computer,
+with headers set, gets a warning: the key would cross the network unencrypted.
 
 HTTPS certificates are always checked. Python from python.org on macOS has no
 certificate authorities of its own until you run its "Install Certificates.command"; when

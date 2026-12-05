@@ -494,6 +494,10 @@ def fake_git(monkeypatch: pytest.MonkeyPatch, here: str, remote: str) -> list[tu
             return here
         if args[0] == "ls-remote":
             return remote
+        if args[:2] == ("rev-parse", "--show-toplevel"):
+            return f"{cwd}\n"
+        if args[:2] == ("remote", "get-url"):
+            return "https://github.com/x/y.git\n"
         return "abc123\n" if args[0] == "rev-parse" else ""
 
     monkeypatch.setattr(checkout, "git", git)
@@ -749,3 +753,10 @@ def test_a_function_that_builds_part_of_the_graph_opens_nothing_by_itself(
         }"""})
     assert ("SETTINGS", "ABOUT") in paths
     assert ("HOME", "ABOUT") not in paths
+
+
+def test_a_version_is_not_matched_to_a_longer_one_or_a_beta_when_its_own_tag_is_there() -> None:
+    assert match_tag(["7.5.1", "7.5.10", "7.6"], "7.5") is None
+    assert match_tag(["7.5.1", "7.5", "7.5.10"], "7.5") == "7.5"
+    assert match_tag(["7.5-beta", "release/7.5"], "7.5") == "release/7.5"
+    assert match_tag(["app-7.5-fdroid"], "7.5") == "app-7.5-fdroid"

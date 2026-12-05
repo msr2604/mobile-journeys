@@ -56,6 +56,18 @@ def parse_density(out: str) -> float | None:
     return 160 / dpi if dpi else None
 
 
+def parse_accounts(out: str) -> tuple[str, ...]:
+    """The kind of each account in `dumpsys account`'s output ("Account {name=...,
+    type=com.google}"), one per account. Their names are left out on purpose: an e-mail
+    address is not journey's to keep. Accounts that are counted but not listed in a form
+    this knows come back as "unknown". An account named twice in the output counts once."""
+    found = set(re.findall(r"Account \{([^}\n]*)\btype=([\w.\-]+)\}", out))
+    if found:
+        return tuple(sorted(kind for _, kind in found))
+    counted = sum(int(n) for n in re.findall(r"(?m)^\s*Accounts: (\d+)", out))
+    return ("unknown",) * counted
+
+
 # Where a walk says "this emulator is mine": one file per emulator, locked while a walk
 # drives it. In the user's home, not in a workspace, because two workspaces (or two apps in
 # one) share the same emulators.
@@ -119,11 +131,16 @@ class AndroidDevice:
             if not png.startswith(b"\x89PNG"):
                 raise DeviceError("the device returned no screenshot")
         foreground = self.foreground()
-        elements = uitree.in_front(uitree.parse(xml), foreground) if xml else []
-        shown, top = self._keyboard()
+        everything = uitree.parse(xml) if xml else []
+        overlays = uitree.over(everything, foreground)
+        elements = uitree.in_front(everything, foreground)
+        # a keyboard that could not be read counts as up, its place not known: the guard
+        # then keeps off the lower half for this look
+        shown, top = self._keyboard() or (True, 0)
         return Observation(png=png, elements=tuple(elements), foreground=foreground,
                            size=self.screen_size(), keyboard=shown, keyboard_top=top,
-                           units_per_pixel=self.units_per_pixel())
+                           units_per_pixel=self.units_per_pixel(),
+                           overlays=tuple(overlays))
 
     def close(self) -> None:
         self.reader.close()
@@ -168,17 +185,19 @@ class AndroidDevice:
         return self._units
 
     def keyboard_shown(self) -> bool:
-        return self._keyboard()[0]
+        """The keyboard is known to be up (not: it could not be read)."""
+        return (self._keyboard() or (False, 0))[0]
 
-    def _keyboard(self) -> tuple[bool, int]:
+    def _keyboard(self) -> tuple[bool, int] | None:
         """Whether the on-screen keyboard is up, and where it begins: the top of the part
-        of its window that takes touches, in pixels (0 when the phone does not say)."""
+        of its window that takes touches, in pixels (0 when the phone does not say). None
+        when the phone did not answer."""
         try:
             out = self._adb.text("shell", "dumpsys window InputMethod | grep -m3 -E "
                                  "'touchable region=|isVisible=|isOnScreen=' || true",
                                  timeout=10)
         except DeviceError:
-            return False, 0
+            return None
         shown = "isVisible=true" in out or "isOnScreen=true" in out
         m = re.search(r"touchable region=SkRegion\(\((\d+),(\d+),(\d+),(\d+)\)", out)
         return shown, int(m.group(2)) if shown and m else 0
@@ -271,6 +290,11 @@ class AndroidDevice:
         grant it the runtime permissions `grant` again (`appdata.py`). Only the app under
         test, and only after the guard said so (journey.pipeline)."""
         appdata.clear(self._adb, package, grant)
+
+    def accounts(self) -> tuple[str, ...]:
+        """The kind of each account the phone is signed in to ("com.google"); () when it
+        has none. A walk is meant for a phone with none (`parse_accounts`)."""
+        return parse_accounts(self._adb.text("shell", "dumpsys", "account", timeout=20))
 
     def app_version(self, package: str) -> str:
         out = self._adb.text("shell", "dumpsys", "package", package)

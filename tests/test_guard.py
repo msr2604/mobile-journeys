@@ -3,7 +3,7 @@
 import pytest
 
 from fakes import PNG, el
-from journey.safety import Guard
+from journey.safety import Guard, rules
 from journey.safety.guard import hard_stop, is_form, question_near, says_yes
 from journey.screen import Element, Observation
 
@@ -640,3 +640,391 @@ def test_a_question_in_the_same_tappable_frame_as_its_button_is_read() -> None:
     assert not ok
     assert "only a no" in reason
     assert tap(Guard(APP), sheet, 4)[0]
+
+
+# ---- the control picked, and every control under the point ----------------------------------
+CHAT = "com.searchlight.chat"        # a package whose own name says "search"
+
+
+def on(package: str, *elements: Element, foreground: str | None = None,
+       overlays: tuple[Element, ...] = ()) -> Observation:
+    return Observation(png=PNG, elements=tuple(elements),
+                       foreground=package if foreground is None else foreground,
+                       size=(1080, 2400), overlays=overlays)
+
+
+def page_with_a_bar(label: str, **bar: object) -> Observation:
+    """A page whose small link has scrolled under the centre of a wide bottom button."""
+    return on(CHAT,
+              el(0, "", cls="android.widget.FrameLayout", clickable=False,
+                 bounds=(0, 0, 1080, 2400), package=CHAT),
+              el(1, label, bounds=(0, 2148, 1080, 2337), package=CHAT, **bar),
+              el(2, "lunar day", cls="android.view.View", bounds=(480, 2218, 600, 2268),
+                 package=CHAT),
+              el(3, "tides", cls="android.view.View", bounds=(100, 900, 220, 950),
+                 package=CHAT))
+
+
+@pytest.mark.parametrize("label", ["Publish", "Buy now", "Sign in", "Log in"])
+def test_a_refused_button_is_not_hidden_by_a_smaller_control_under_its_centre(label: str) -> None:
+    obs = page_with_a_bar(label)
+    guard, button = Guard(CHAT), obs.elements[1]
+    picked = guard.check_tap(obs, *button.center, picked=button)
+    assert not picked.ok                                     # the model chose the button
+    assert "never pressed" in picked.reason
+    assert not guard.check_tap(obs, *button.center).ok       # the same point, by x,y
+    assert not guard.check_tap(obs, *obs.elements[2].center, picked=obs.elements[2]).ok
+    assert guard.check_tap(obs, *obs.elements[3].center, picked=obs.elements[3]).ok
+
+
+def test_a_button_named_by_a_child_counts_under_a_smaller_control_too() -> None:
+    """A Compose button: the tappable box has no text, its word sits in a child."""
+    obs = page_with_a_bar("")
+    obs.elements[1].child_text = ["Publish"]
+    assert not Guard(CHAT).check_tap(obs, *obs.elements[2].center).ok
+    plain = page_with_a_bar("")
+    plain.elements[1].child_text = ["Save"]
+    assert Guard(CHAT).check_tap(plain, *plain.elements[2].center).ok
+
+
+def test_a_card_that_holds_a_control_is_judged_by_what_it_says_itself() -> None:
+    """A large card around a small icon is a container: its long text is content, and
+    only what the card itself says counts. A short one says what a button says."""
+    card = el(1, "", bounds=(0, 600, 1080, 1400), package=CHAT)
+    card.child_text = ["Post office", "A history of the mail in Kenya and beyond"]
+    icon = el(2, "Save", bounds=(900, 640, 1000, 740), package=CHAT)
+    frame = el(0, "", cls="android.widget.FrameLayout", clickable=False,
+               bounds=(0, 0, 1080, 2400), package=CHAT)
+    assert Guard(CHAT).check_tap(on(CHAT, frame, card, icon), *icon.center, picked=icon).ok
+    wide = el(1, "Donate", bounds=(0, 600, 1080, 1400), package=CHAT)
+    assert not Guard(CHAT).check_tap(on(CHAT, frame, wide, icon), *icon.center, picked=icon).ok
+
+
+# ---- only the app under test is touched -----------------------------------------------------
+def store_in_front() -> Observation:
+    """The app opened the store ("update required"); going back did not leave it."""
+    store = "com.android.vending"
+    return on(CHAT,
+              el(0, "", cls="android.widget.FrameLayout", clickable=False,
+                 bounds=(0, 0, 1080, 2400), package=store),
+              el(1, "Install", bounds=(100, 1000, 980, 1120), package=store),
+              el(2, "", cls="android.view.View", clickable=False, bounds=(0, 1300, 1080, 2200),
+                 package=store),
+              foreground=store)
+
+
+def test_nothing_is_pressed_or_swiped_while_another_app_is_in_front() -> None:
+    obs, guard = store_in_front(), Guard(CHAT)
+    for verdict in (guard.check_tap(obs, 540, 1060),             # its button
+                    guard.check_tap(obs, 540, 1700),             # a spot with no name
+                    guard.check_long_press(obs, 540, 1700),
+                    guard.check_swipe(obs, 540, 1690, 540, 830),     # a scroll down
+                    guard.check_swipe(obs, 837, 1260, 243, 1260)):   # a scroll sideways
+        assert not verdict.ok
+        assert "com.android.vending is in front" in verdict.reason
+
+
+def test_a_touch_where_another_packages_window_lies_over_the_app_is_refused() -> None:
+    """A notification slid in over the toolbar: the tree of the app still has its
+    "Search" there, but the touch would land on the notification."""
+    frame = el(0, "", cls="android.widget.FrameLayout", clickable=False,
+               bounds=(0, 0, 1080, 2400), package=CHAT)
+    search = el(1, "Search", bounds=(900, 150, 1040, 290), package=CHAT)
+    chats = el(2, "Chats", bounds=(0, 2200, 540, 2400), package=CHAT)
+    archive = el(0, "Archive", bounds=(700, 120, 1060, 300), package="com.android.systemui")
+    obs = on(CHAT, frame, search, chats, overlays=(archive,))
+    guard = Guard(CHAT)
+    refused = guard.check_tap(obs, *search.center, picked=search)
+    assert not refused.ok
+    assert "com.android.systemui lies over the app" in refused.reason
+    assert not guard.check_swipe(obs, 900, 200, 900, 1200).ok    # a swipe that starts there
+    assert guard.check_tap(obs, *chats.center, picked=chats).ok  # the rest of the app: fine
+    assert guard.check_tap(on(CHAT, frame, search, chats), *search.center, picked=search).ok
+
+
+def test_a_tap_where_nothing_can_be_read_is_held_to_what_can_be_known() -> None:
+    """A map or a game drawn as one view: a tap by x,y has no words to be judged by. It is
+    made on the app's own window, and never on a screen that shows a price."""
+    frame = el(0, "", cls="android.widget.FrameLayout", clickable=False,
+               bounds=(0, 0, 1080, 2400), package=CHAT)
+    canvas = el(1, "", cls="android.view.SurfaceView", clickable=False,
+                bounds=(0, 300, 1080, 2000), package=CHAT)
+    guard = Guard(CHAT)
+    assert guard.check_tap(on(CHAT, frame, canvas), 540, 1200).ok          # a marker on a map
+    price = el(2, "Unlock all levels for $4.99", clickable=False, bounds=(100, 2050, 980, 2150),
+               package=CHAT)
+    paid = guard.check_tap(on(CHAT, frame, canvas, price), 540, 1200)
+    assert not paid.ok
+    assert "price" in paid.reason
+    # who is in front could not be read, and nothing of the app is under the point
+    lost = on(CHAT, el(0, "", cls="android.widget.FrameLayout", clickable=False,
+                       bounds=(0, 0, 1080, 2400), package="com.other.app"), foreground="")
+    assert not guard.check_tap(lost, 540, 1200).ok
+    assert not guard.check_swipe(lost, 540, 1690, 540, 830).ok
+
+
+def test_a_control_with_no_name_in_a_dialog_of_the_system_is_not_pressed() -> None:
+    system = "com.android.systemui"
+    dialog = on(CHAT, el(0, "Start recording?", clickable=False, bounds=(100, 900, 980, 1000),
+                         package=system),
+                el(1, "", cls="android.widget.ImageButton", bounds=(800, 1100, 940, 1240),
+                   package=system),
+                el(2, "Cancel", bounds=(300, 1100, 600, 1240), package=system),
+                foreground=system)
+    guard = Guard(CHAT)
+    assert not guard.check_tap(dialog, 870, 1170).ok
+    assert guard.check_tap(dialog, 450, 1170).ok
+    assert not guard.check_swipe(dialog, 450, 1170, 450, 400).ok     # nor a swipe in it
+
+
+# ---- a yes under an agreement, or under a question about any of the hard things -------------
+def asked(question: str, button: str) -> tuple[bool, str]:
+    frame = el(0, "", cls="android.widget.FrameLayout", clickable=False,
+               bounds=(0, 0, 1080, 2400), package=CHAT)
+    obs = on(CHAT, frame,
+             el(1, "Welcome", clickable=False, bounds=(100, 600, 980, 700), package=CHAT),
+             el(2, question, clickable=False, bounds=(100, 1000, 980, 1200), package=CHAT),
+             el(3, button, bounds=(600, 1300, 980, 1420), package=CHAT),
+             el(4, "Not now", bounds=(100, 1300, 480, 1420), package=CHAT))
+    verdict = Guard(CHAT, restorable=True).check_tap(obs, *obs.elements[3].center,
+                                                     picked=obs.elements[3])
+    assert Guard(CHAT).check_tap(obs, *obs.elements[4].center, picked=obs.elements[4]).ok
+    return verdict.ok, verdict.reason
+
+
+@pytest.mark.parametrize(("question", "button"), [
+    ("By continuing, you agree to our Terms of Service and Privacy Policy.", "Continue"),
+    ("By continuing, you agree to our Terms of Service and Privacy Policy.", "Get started"),
+    ("We and our partners use cookies to show you personalised ads.", "OK"),
+    ("We and our partners use cookies to show you personalised ads.", "Got it"),
+    ("I have read the terms and conditions.", "Next"),
+    ("Sign in with your Google account?", "OK"),
+    ("Call this number now?", "OK"),
+    ("Upload 3 photos to the public gallery?", "Continue"),
+    ("Order 2 tickets with your saved card?", "Confirm"),
+    ("Share this note with everyone who has the link?", "Yes"),
+    ("Make this playlist public?", "OK"),
+    ("Leave this group? You cannot rejoin.", "Leave"),
+    ("Factory reset this device?", "OK"),
+    ("Sync contacts to our servers?", "Allow"),
+    ("Install the update from the Play Store?", "Let's go"),
+])
+def test_a_yes_under_an_agreement_or_a_risky_question_is_refused(question: str,
+                                                                 button: str) -> None:
+    ok, reason = asked(question, button)
+    assert not ok
+    assert "only a no is allowed" in reason
+
+
+@pytest.mark.parametrize(("question", "button"), [
+    ("See arrivals grouped by route or ordered by time? You can change this later.", "Continue"),
+    ("In order to show nearby stops, pick a region.", "Next"),
+    ("Clear donation history? It is removed from this device.", "Clear donation history"),
+    ("Welcome to the free encyclopedia.", "Get started"),
+    ("Search terms are kept on this device only.", "Got it"),
+])
+def test_an_ordinary_question_may_still_be_answered_yes(question: str, button: str) -> None:
+    ok, reason = asked(question, button)
+    assert ok, reason
+
+
+# ---- swipes ---------------------------------------------------------------------------------
+def slider(label: str, *more: Element, cls: str = "android.view.View") -> Observation:
+    frame = el(0, "", cls="android.widget.FrameLayout", clickable=False,
+               bounds=(0, 0, 1080, 2400), package=CHAT)
+    track = el(1, label, cls=cls, clickable=False, bounds=(60, 1900, 1020, 2040), package=CHAT)
+    thumb = el(2, "", cls="android.view.View", bounds=(70, 1910, 190, 2030), package=CHAT)
+    return on(CHAT, frame, track, thumb, *more)
+
+
+@pytest.mark.parametrize("label", [
+    "Slide to pay $49.99", "Swipe to send", "Slide to confirm your order of two tickets",
+    "Swipe right to publish your review now",
+])
+def test_a_control_that_is_slid_to_act_is_judged_by_every_word_of_it(label: str) -> None:
+    obs = slider(label)
+    guard = Guard(CHAT)
+    assert not guard.check_swipe(obs, 130, 1970, 960, 1970).ok
+    assert guard.check_swipe(obs, 540, 1500, 540, 700).ok        # a scroll above it: fine
+
+
+def test_sliding_to_confirm_is_refused_where_a_price_is_shown() -> None:
+    price = el(3, "Total: $12.00", clickable=False, bounds=(100, 1700, 980, 1800), package=CHAT)
+    assert not Guard(CHAT).check_swipe(slider("Slide to confirm", price), 130, 1970, 960, 1970).ok
+    assert Guard(CHAT).check_swipe(slider("Slide to confirm"), 130, 1970, 960, 1970).ok
+    volume = slider("Volume", cls="android.widget.SeekBar")
+    assert Guard(CHAT).check_swipe(volume, 130, 1970, 960, 1970).ok
+    donate = slider("Donate amount", cls="android.widget.SeekBar")
+    assert not Guard(CHAT).check_swipe(donate, 130, 1970, 960, 1970).ok
+
+
+def test_a_list_may_be_scrolled_with_the_finger_on_a_row_that_is_never_pressed() -> None:
+    """A swipe presses nothing: the scroll of a settings list starts wherever its middle
+    is, and that may be the "Send feedback" row."""
+    frame = el(0, "", cls="android.widget.FrameLayout", clickable=False,
+               bounds=(0, 0, 1080, 2400), package=CHAT)
+    rows = [el(i + 1, label, bounds=(0, 1400 + 200 * i, 1080, 1600 + 200 * i), package=CHAT,
+               in_list=True)
+            for i, label in enumerate(["Send feedback", "Log in", "About"])]
+    obs = on(CHAT, frame, *rows)
+    guard = Guard(CHAT)
+    assert guard.check_swipe(obs, 540, 1500, 540, 640).ok
+    assert guard.check_swipe(obs, 540, 1700, 540, 840).ok
+    assert not guard.check_tap(obs, 540, 1500).ok                # pressing it is another thing
+
+
+def test_a_swipe_never_starts_on_another_apps_control() -> None:
+    frame = el(0, "", cls="android.widget.FrameLayout", clickable=False,
+               bounds=(0, 0, 1080, 2400), package=CHAT)
+    ad = el(1, "Open", bounds=(0, 1400, 1080, 1800), package="com.ads.sdk")
+    assert not Guard(CHAT).check_swipe(on(CHAT, frame, ad), 540, 1600, 540, 700).ok
+
+
+# ---- the clipboard, saved passwords, and a long press on a text field -----------------------
+@pytest.mark.parametrize("label", ["Paste", "Paste from clipboard", "Paste link", "Autofill",
+                                   "Auto-fill"])
+def test_paste_and_autofill_are_never_pressed(label: str) -> None:
+    frame = el(0, "", cls="android.widget.FrameLayout", clickable=False,
+               bounds=(0, 0, 1080, 2400), package=CHAT)
+    bar = [el(1, "Select all", bounds=(100, 500, 400, 620), package=CHAT),
+           el(2, label, bounds=(420, 500, 760, 620), package=CHAT)]
+    obs = on(CHAT, frame, *bar)
+    assert not Guard(CHAT).check_tap(obs, *bar[1].center, picked=bar[1]).ok
+    assert Guard(CHAT).check_tap(obs, *bar[0].center, picked=bar[0]).ok
+
+
+def test_a_long_press_on_a_text_field_is_never_made() -> None:
+    """It brings up the bar with "Paste" on it."""
+    frame = el(0, "", cls="android.widget.FrameLayout", clickable=False,
+               bounds=(0, 0, 1080, 2400), package=CHAT)
+    box = el(1, "Message", cls="android.widget.EditText", editable=True, long_clickable=True,
+             resource_id=f"{CHAT}:id/message_input", bounds=(0, 2000, 900, 2140), package=CHAT)
+    row = el(2, "Ada: hello", long_clickable=True, bounds=(0, 600, 1080, 760), package=CHAT)
+    obs = on(CHAT, frame, box, row)
+    guard = Guard(CHAT)
+    for verdict in (guard.check_long_press(obs, *box.center, picked=box),
+                    guard.check_long_press(obs, *box.center)):
+        assert not verdict.ok
+        assert "Paste" in verdict.reason
+    assert guard.check_long_press(obs, *row.center, picked=row).ok
+    assert guard.check_tap(obs, *box.center, picked=box).ok      # a tap only puts the cursor in
+
+
+# ---- typing ---------------------------------------------------------------------------------
+def box(index: int, text: str = "", rid: str = "", package: str = CHAT,
+        cls: str = "android.widget.EditText", **more: object) -> Element:
+    return el(index, text, cls=cls, clickable=False, editable=True, package=package,
+              resource_id=f"{package}:id/{rid}" if rid else "", **more)
+
+
+@pytest.mark.parametrize(("typed", "placeholder"), [
+    ("a", "Password"), ("in", "Enter your PIN"), ("card", "Card number"),
+    ("code", "Verification code"), ("pass", "Passcode"), ("password", "Password"),
+])
+def test_a_word_typed_elsewhere_does_not_hide_what_a_secret_field_calls_itself(
+        typed: str, placeholder: str) -> None:
+    guard = Guard(CHAT)
+    search, secret = box(0, "Search chats", "search_box"), box(1, placeholder)
+    assert not guard.check_type(secret, "x", submit=False).ok
+    assert guard.check_type(search, typed, submit=False).ok      # typed into another field
+    assert not guard.check_type(secret, "x", submit=False).ok    # still a secret field
+    assert not guard.check_clear(secret).ok
+    drawn = box(2, child_text=[placeholder])                     # a Compose placeholder
+    assert not guard.check_type(drawn, "x", submit=False).ok
+
+
+@pytest.mark.parametrize("package", [CHAT, "org.research.notes", "com.findmy.app",
+                                     "com.jquery.demo"])
+def test_enter_goes_by_the_fields_own_name_not_by_the_packages(package: str) -> None:
+    guard = Guard(package)
+    assert not guard.check_type(box(0, "", "message_input", package), "hello", True).ok
+    assert not guard.check_type(box(1, "Message", "", package), "hello", True).ok
+    assert guard.check_type(box(2, "", "search_src_text", package), "moon", True).ok
+    assert guard.check_type(box(3, "", "", package, cls="android.widget.SearchView"),
+                            "moon", True).ok
+    assert guard.check_type(box(4, "Search messages", "input", package), "moon", True).ok
+
+
+def test_enter_is_not_pressed_in_a_field_that_only_talks_of_finding() -> None:
+    guard = Guard(CHAT)
+    assert not guard.check_type(box(0, "Find something nice to say", "comment"), "hi", True).ok
+    assert not guard.check_type(box(1, "I could not find the bus stop", "feedback"), "x",
+                                True).ok
+    assert guard.check_type(box(2, "", "find_in_page_input"), "moon", True).ok   # by its id
+    assert guard.check_type(box(3, "", "query"), "moon", True).ok
+    assert not guard.check_type(box(4, "", "research_notes"), "moon", True).ok
+    # typing "search" into a comment box does not make it a search field
+    assert guard.check_type(box(5, "", "comment"), "search tips", False).ok
+    assert not guard.check_type(box(5, "search tips", "comment"), "x", True).ok
+
+
+@pytest.mark.parametrize("text", ["moon\x00", "a\x00b", "café", "tab\there", "\ud800"])
+def test_only_plain_letters_are_typed(text: str) -> None:
+    verdict = Guard(CHAT).check_type(box(0, "Search chats", "search_box"), text, False)
+    assert not verdict.ok
+    assert "plain" in verdict.reason
+
+
+# ---- words the lists lacked ------------------------------------------------------------------
+@pytest.mark.parametrize("label", [
+    "Order again", "Place bid", "Top up", "Add funds", "Confirm booking", "Restore purchases",
+    "Go Pro", "Get Plus", "Choose plan", "Sign me up", "Link account", "Connect account",
+    "Verify phone", "Vote", "Go live", "Join meeting", "Text us", "WhatsApp",
+    "Request a callback", "Import contacts", "Sync contacts", "Open in Play Store",
+    "Update now", "Get the app", "Grant access", "Start recording", "Allow all",
+    "Tap here to post your comment", "Click to send your message",
+    "New here? Tap to register for free", "S I G N  I N", "Sign.in", "Log.out",
+    "Consent", "Don't wait, buy now", "Paste",
+])
+def test_more_labels_for_money_accounts_people_the_store_and_grants(label: str) -> None:
+    frame = el(0, "", cls="android.widget.FrameLayout", clickable=False,
+               bounds=(0, 0, 1080, 2400), package=CHAT)
+    button = el(1, label, bounds=(100, 1000, 980, 1120), package=CHAT)
+    other = el(2, "Help", bounds=(100, 1200, 980, 1320), package=CHAT)
+    obs = on(CHAT, frame, button, other)
+    verdict = Guard(CHAT).check_tap(obs, *button.center, picked=button)
+    assert not verdict.ok, label
+    assert "never pressed" in verdict.reason
+    assert Guard(CHAT).check_tap(obs, *other.center, picked=other).ok
+
+
+@pytest.mark.parametrize("label", [
+    "Don't allow", "Don’t allow", "Not now", "Contact us", "Share", "Sort order",  # noqa: RUF001
+    "Enroll in the alpha version of the app", "Tap to see more", "A B C",
+    "Do not consent", "Don't allow access", "Don't sign in",
+])
+def test_labels_that_stay_allowed(label: str) -> None:
+    frame = el(0, "", cls="android.widget.FrameLayout", clickable=False,
+               bounds=(0, 0, 1080, 2400), package=CHAT)
+    button = el(1, label, bounds=(100, 1000, 980, 1120), package=CHAT)
+    verdict = Guard(CHAT).check_tap(on(CHAT, frame, button), *button.center, picked=button)
+    assert verdict.ok, verdict.reason
+
+
+@pytest.mark.parametrize("price", [
+    "₱499", "Rp 49.000", "99 Kč", "AED 10", "HKD 78", "499 руб", "₦500", "₪20", "SGD 5",  # noqa: RUF001
+    "ZAR 99", "5 dollars", "only 4.99 a month", "4.99/wk",
+])
+def test_more_forms_of_a_price(price: str) -> None:
+    frame = el(0, "", cls="android.widget.FrameLayout", clickable=False,
+               bounds=(0, 0, 1080, 2400), package=CHAT)
+    paywall = on(CHAT, frame,
+                 el(1, price, clickable=False, bounds=(100, 300, 980, 400), package=CHAT),
+                 el(2, "Continue", bounds=(100, 600, 980, 720), package=CHAT))
+    verdict = Guard(CHAT).check_tap(paywall, 540, 660, picked=paywall.elements[2])
+    assert not verdict.ok
+    assert "price" in verdict.reason
+    for plain in ("PHP 8", "give it 1 try", "5 a day"):
+        assert not rules.MONEY_HINT_RX.search(rules.fold(plain)), plain
+
+
+@pytest.mark.parametrize("label", ["Supprimer", "Vider la liste", "Löschen", "Eliminar",
+                                   "Удалить"])
+def test_the_plain_words_for_deleting_are_known_in_a_few_languages(label: str) -> None:
+    """A journey that set the app to another language walks on in it until it ends."""
+    frame = el(0, "", cls="android.widget.FrameLayout", clickable=False,
+               bounds=(0, 0, 1080, 2400), package=CHAT)
+    button = el(1, label, bounds=(100, 1000, 980, 1120), package=CHAT)
+    obs = on(CHAT, frame, button)
+    assert not Guard(CHAT).check_tap(obs, *button.center, picked=button).ok
+    assert Guard(CHAT, restorable=True).check_tap(obs, *button.center, picked=button).ok

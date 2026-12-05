@@ -1,5 +1,6 @@
 """The same live picture as the dashboard, as plain text for a terminal."""
 
+import re
 import time
 from collections import Counter
 from collections.abc import Callable
@@ -53,6 +54,16 @@ def now_lines(activity: dict[str, Any] | None) -> list[str]:
 
 
 def render(state: dict[str, Any], width: int = 100) -> str:
+    """The picture as lines of text. Names and notes come from the web and the app, so no
+    control character in them reaches the terminal (none can set the title, move the
+    cursor or write the clipboard)."""
+    return CONTROL.sub("", _lines(state, width))
+
+
+CONTROL = re.compile(r"[\x00-\x09\x0b-\x1f\x7f-\x9f]")    # all but the line end
+
+
+def _lines(state: dict[str, Any], width: int) -> str:
     app, book = state["app"], state.get("book")
     lines = [f"{app['name']} ({app['platform']})"]
     if not book:

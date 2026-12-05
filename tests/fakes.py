@@ -108,6 +108,8 @@ class FakePhone:
         self.night = "no"
         self.language: str | None = ""       # the app's language; None: the phone cannot say
         self.locale = "en-US"                # the phone's own language; "": cannot be read
+        self.signed_in: tuple[str, ...] = ()  # the kind of each account on the phone
+        self.overlays: list[Element] = []    # what other packages' windows show over the app
         self.saved: list[str] = []           # the emulator's snapshots
         self.prefs: dict[str, str] = {}      # the app's own settings; survive a restart
         self.granted: set[str] = set()       # the app's runtime permissions
@@ -121,7 +123,8 @@ class FakePhone:
         return Observation(png=PNG if screenshot else b"", elements=tuple(screen.elements),
                            foreground=screen.foreground, size=(1080, 2400),
                            keyboard=self.keyboard,
-                           keyboard_top=KEYBOARD_TOP if self.keyboard else 0)
+                           keyboard_top=KEYBOARD_TOP if self.keyboard else 0,
+                           overlays=tuple(self.overlays))
 
     def units_per_pixel(self) -> float | None:
         return None                          # as a phone that cannot say its density
@@ -214,6 +217,9 @@ class FakePhone:
 
     def phone_language(self) -> str:
         return self.locale
+
+    def accounts(self) -> tuple[str, ...]:
+        return self.signed_in
 
     def app_language(self, package: str) -> str | None:
         return self.language

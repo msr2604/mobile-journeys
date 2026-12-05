@@ -151,7 +151,7 @@ def test_fill_asks_saves_each_answer_and_never_answers_for_the_person(
     key = read_key(space / "answer_key.json")
     assert key is not None
     assert key["journeys"]["search"] == {"name": "search", "real": True, "status": "completed",
-                                         "shown": False}
+                                         "shown": False, "shown_run": ""}
     assert key["journeys"]["save"]["real"] is None           # skipped: left open
     assert key["journeys"]["save"]["shown"] is None          # not an answer: left open
     assert key["journeys"]["gallery"]["real"] is None        # stopped before it
@@ -196,6 +196,47 @@ def test_a_second_look_that_could_not_look_is_not_graded() -> None:
                         "gallery": {"name": "Gallery", "real": True, "shown": True}}}
     s = score(key, book(("search", "unverified"), ("gallery", "unverified")), looks)
     assert (s.checks, s.shown_but_rejected) == (1, 1)    # only the one it really looked at
+
+
+def test_a_shown_answer_is_graded_only_against_the_walk_it_was_about(tmp_path: Path) -> None:
+    """The person judged one walk's screenshots; the journey was walked again since. Their
+    answer says nothing about the new walk, so it is asked again and not graded."""
+    path = tmp_path / "answer_key.json"
+    walked = {"journeys": [{"id": "search", "name": "Search", "status": "completed",
+                            "run_id": "run-1"}]}
+    init_key(path, walked)
+    for question in questions(read_key(path) or {}, walked):
+        answer(path, question, True)
+    key = read_key(path)
+    assert key is not None
+    assert key["journeys"]["search"]["shown_run"] == "run-1"
+    looks = {"search": True}
+    assert (score(key, walked, looks).checks, questions(key, walked)) == (1, [])
+    again = {"journeys": [{**walked["journeys"][0], "run_id": "run-2"}]}
+    s = score(key, again, looks)
+    assert (s.checks, s.to_judge) == (0, 1)
+    assert [(q.field, q.run_id) for q in questions(key, again)] == [("shown", "run-2")]
+    # an answer from before answers named their walk is about no known walk
+    del key["journeys"]["search"]["shown_run"]
+    assert score(key, walked, looks).checks == 0
+
+
+def test_a_journey_the_second_look_never_looked_at_is_not_graded() -> None:
+    key = {"journeys": {"search": {"name": "Search", "real": True, "shown": True}}}
+    assert score(key, BOOK, {}).checks == 0              # completed, with no second look
+
+
+def test_fill_does_not_show_the_second_looks_verdict_before_asking(
+        tmp_path: Path, capsys: Any, monkeypatch: Any) -> None:
+    monkeypatch.setenv("JOURNEY_HOME", str(tmp_path))
+    space = tmp_path / "apps" / "wikipedia" / "android"
+    space.mkdir(parents=True)
+    checked = {"journeys": [{"id": "search", "name": "Search", "status": "completed",
+                             "check": "the article is open"}]}
+    (space / "book.json").write_text(json.dumps(checked))
+    monkeypatch.setattr("builtins.input", answers("q"))
+    assert main(["score", "wikipedia", "--fill"]) == 0
+    assert "the article is open" not in capsys.readouterr().out
 
 
 def test_the_second_look_is_read_as_the_journey_list_really_writes_it() -> None:

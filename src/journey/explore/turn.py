@@ -101,7 +101,8 @@ class Action:
     direction: str = ""
 
     def describe(self, label: str = "") -> str:
-        target = f'"{label[:40]}"' if label else (
+        said = " ".join(label.split()).replace('"', "'")[:40]     # one line, its own quotes
+        target = f'"{said}"' if label else (
             f"element {self.element}" if self.element >= 0 else f"({self.x},{self.y})")
         match self.type:
             case ActionType.TAP:
@@ -182,7 +183,12 @@ def _reason(value: Any) -> str:
 
 
 def _text(value: Any, limit: int) -> str:
-    return " ".join(str(value).split())[:limit] if isinstance(value, str) else ""
+    """The model's text on one line. Characters that cannot be printed are dropped: a
+    NUL in typed text would end the command that types it, with an error."""
+    if not isinstance(value, str):
+        return ""
+    plain = "".join(c for c in value if c.isprintable() or c.isspace())
+    return " ".join(plain.split())[:limit]
 
 
 def _int(value: Any) -> int:
