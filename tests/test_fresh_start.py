@@ -365,3 +365,61 @@ def test_a_phone_that_cannot_be_put_back_walks_nothing_more(tmp_path: Path, rese
     assert result.stopped.startswith(f"failed: the phone could not be put back to the {where}")
     book = json.loads(ctx.space.book.read_text())
     assert {j["id"]: j["status"] for j in book["journeys"]}["search"] == "proposed"
+
+
+def test_a_phone_with_an_account_is_walked_with_one_warning_kept_with_the_run(
+        tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    ctx, device = context(tmp_path), phone()
+    set_up(device)
+    device.signed_in = ("com.google",)
+    with caplog.at_level("WARNING"):
+        result = pipeline.explore(ctx, rewalk=True, llm=model(device, {}), device=device)
+    assert not result.stopped.startswith("failed")          # it still walks
+    warned = [r.getMessage() for r in caplog.records if "account" in r.getMessage()]
+    assert len(warned) == 1
+    assert "an app that signs itself in" in warned[0]
+    accounts = run_extra(ctx)["accounts"]
+    assert accounts["count"] == 1
+    assert accounts["kinds"] == ["com.google"]
+    assert "@" not in json.dumps(accounts)                    # kinds only, never names
+    signed_out = context(tmp_path / "out")
+    pipeline.explore(signed_out, rewalk=True, llm=model(phone(), {}), device=phone())
+    assert "accounts" not in run_extra(signed_out)
+
+
+def french_by_the_phone(device: FakePhone, languages: list[str | None] | None = None) -> FakeLLM:
+    """Walks "french" by setting the app's language as Android keeps it (which clearing
+    the app's data leaves as it is), then says it is done. `languages`: the app's language
+    each time "search" is walked."""
+    plain = model(device, {})
+
+    def answer(request: Request) -> dict[str, Any]:
+        if WALKING + "[french]" in request.prompt:
+            device.language = "fr"
+        if WALKING + "[search]" in request.prompt and languages is not None:
+            languages.append(device.language)
+        return plain.ask(request).data
+
+    return FakeLLM(answer)
+
+
+def test_a_language_one_journey_set_is_set_back_before_the_next(tmp_path: Path) -> None:
+    ctx, device = context(tmp_path), phone()
+    set_up(device)
+    languages: list[str | None] = []
+    pipeline.explore(ctx, rewalk=True, llm=french_by_the_phone(device, languages),
+                     device=device)
+    assert languages
+    assert set(languages) == {""}                             # "search" was walked in English
+    assert ("language", OWN, "") in device.setting_log
+
+
+def test_a_language_that_cannot_be_set_back_ends_the_walk(tmp_path: Path) -> None:
+    ctx, device = context(tmp_path), phone()
+    set_up(device)
+    device.set_app_language = lambda package, tags: None      # type: ignore[method-assign]
+    result = pipeline.explore(ctx, rewalk=True, llm=french_by_the_phone(device), device=device)
+    assert "could not be put back" in result.stopped
+    assert "fr" in result.stopped
+    book = json.loads(ctx.space.book.read_text())
+    assert {j["id"]: j["status"] for j in book["journeys"]}["search"] == "proposed"

@@ -374,7 +374,9 @@ class Explorer:
         listed = len(self._book.journeys)
         history: list[str] = []
         notices: list[str] = []
-        self._start(notices, theme=False)
+        halt = self._start(notices, theme=False)
+        if halt:                                 # the app could not be put back: no look
+            return halt
         for move in range(self._inventory_moves):
             halt = self._halt_reason()
             if halt:

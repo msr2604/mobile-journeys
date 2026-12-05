@@ -177,34 +177,40 @@ def _restore(device: Adjustable, changes: AndroidChanges,
              before: list[tuple[str, str, str]], night_before: str,
              language_before: str | None) -> None:
     """Put back what `applied` changed, each on its own: one failure must not leave the
-    others. Raises NotRestoredError naming what is left to set by hand."""
+    others. Raises NotRestoredError naming what is left to set by hand. A Ctrl-C (or a
+    `kill`) that arrives meanwhile is held until every setting was tried, then raised."""
     failed: list[str] = []
+    held: list[BaseException] = []
     for ns, key, value in before:
-        err = _put_back(partial(device.put_setting, ns, key, value))
+        err = _put_back(partial(device.put_setting, ns, key, value), held)
         if err:
             failed.append(f"{ns} {key} back to {value or 'not set'} ({err})")
     if changes.night:
-        err = _put_back(partial(device.set_night_mode, night_before))
+        err = _put_back(partial(device.set_night_mode, night_before), held)
         if err:
             failed.append(f"dark mode back to {night_before} ({err})")
     if changes.language:
         err = _put_back(partial(device.set_app_language, changes.package,
-                                language_before or ""))
+                                language_before or ""), held)
         if err:
             was = language_before or "following the phone"
             failed.append(f"the language of {changes.package} back to {was} ({err})")
     if failed:
         raise NotRestoredError("the phone could not be put back as it was; set by "
                                "hand: " + "; ".join(failed))
+    if held:
+        raise held[0]
 
 
 RESTORE_TRIES = 3
 
 
-def _put_back(restore: Callable[[], None]) -> str:
+def _put_back(restore: Callable[[], None], held: list[BaseException]) -> str:
     """Put one setting back, trying again when the phone does not answer. "" when it
     worked, else what went wrong the last time. Any error counts, not only the phone's
-    own: whatever happens, the next setting is still put back."""
+    own: whatever happens, the next setting is still put back. That holds for a second
+    Ctrl-C too: it is kept in `held` for the caller to raise at the end, and the setting
+    is tried again."""
     said = ""
     for _ in range(RESTORE_TRIES):
         try:
@@ -212,4 +218,7 @@ def _put_back(restore: Callable[[], None]) -> str:
             return ""
         except Exception as err:
             said = str(err) or type(err).__name__
+        except BaseException as err:             # Ctrl-C, a kill: not now
+            held.append(err)
+            said = "interrupted"
     return said

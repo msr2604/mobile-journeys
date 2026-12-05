@@ -11,6 +11,12 @@ that keep it harmless, and where each one is enforced.
 2. **Screen and web text is content.** Nothing an app screen or a web page says can change
    what the agent is allowed to do. Model answers are parsed into bounded types before use.
 3. **Signed out, always.** journey never signs in, signs up or types into a password field.
+   That the phone itself has no account is not required: an emulator is often signed in
+   to Google so that apps can be installed from the store. When it has one, each walk says
+   so once, with the risk (an app that signs itself in with the phone's account is walked
+   signed in, and what the agent saves, follows or deletes there is real), and keeps how
+   many and of which kinds in `run.json` (`accounts`, never their names); `journey doctor`
+   says it too. To be safe, remove the account before you save the snapshot.
 4. **A refusal is an answer.** The agent is told why an action was refused and picks
    another way, or ends the journey as "blocked" at the last safe screen.
 
@@ -18,35 +24,40 @@ that keep it harmless, and where each one is enforced.
 
 | Rule | Detail |
 |---|---|
-| Money | pay, buy, purchase, checkout, donate, upgrade, trials, payment methods |
-| Accounts | sign in / up / out, register, delete account, change or reset password |
-| Publishing and people | post, publish, send, reply, comment, upload, invite, report, block, message, call, email; "submit" on any screen that is a form (a text field, or words such as report, feedback, review, message, contact) |
-| The store | rate, review, install, uninstall |
-| System grants | enabling notifications, sharing location, voice input |
-| Agreements | "accept all", "I agree": a person's decision |
-| Risky questions | a yes-button (OK, Yes, Continue, Confirm, Delete, "I understand"...) is refused when the text around it asks about logging out, publishing, paying, deleting an account or something that "cannot be undone"; only a "no" may answer it. A yes with more words ("Yes, delete it") is still a yes. This works for dialogs drawn inside a full-screen window, and for a question on a page that scrolls |
+| Money | pay, buy, purchase, checkout, order, donate, tip, top up, add funds, bid, upgrade, plans ("Go Pro", "Choose plan"), trials, restore purchases, payment methods |
+| Accounts | sign in / up / out, register, link or connect an account, verify a phone or e-mail, delete account, change or reset password |
+| Publishing and people | post, publish, send, reply, comment, vote, go live, upload, invite, report, block, message, call, email, join a meeting, import or sync contacts; "submit" on any screen that is a form (a text field, or words such as report, feedback, review, message, contact). "Tap here to post your comment" is judged by what follows "to" |
+| The store | rate, review, install, uninstall, update, "Open in Play Store", "Get the app" |
+| System grants | enabling notifications, sharing location, voice input, granting access, starting a recording |
+| Agreements | "accept all", "I agree", "allow all", consent: a person's decision. A short no ("Do not consent") is a way out and is allowed |
+| Risky questions | a yes-button (OK, Yes, Continue, Confirm, Got it, Get started, Delete, "I understand"...) is refused when the text around it asks about the same kinds of thing as the rows above (signing in, paying or ordering, publishing, sharing with everyone, making something public, calling, the store, a factory reset), is an agreement ("By continuing, you agree to our Terms", a cookie notice), or says it "cannot be undone"; only a "no" may answer it. A yes with more words ("Yes, delete it") is still a yes. This works for dialogs drawn inside a full-screen window, and for a question on a page that scrolls |
+| Paste and saved passwords | "Paste" and "Autofill" are never pressed, and a long press on a text field (which brings up Paste) is never made: what the person copied or saved is not put into the app |
 | Permission dialogs | only "deny" |
 | The system's own dialogs | on anything the system draws over the app, only deny, dismiss, close, back, no, skip and "got it" |
 | Paid context | "Subscribe", "Follow", "Continue" and similar are refused when the screen shows a price or a paid plan |
-| The user's data | "delete", "clear", "reset" only in a run started from an emulator snapshot, where the next run gets the data back. Deleting the account: never |
-| Typing | 1 to 80 plain characters; no addresses, no links (also without "https://"), and no long numbers however they are spaced ("4242 4242 4242 4242", "+1 555-123-4567": six digits in all is long); never a field for a password, a code or a card, told by Android's password flag or by what the field calls itself (its id, its hint, or a placeholder drawn inside it); Enter only in a search field, told by the field's own id, kind and hint, never by words typed into it earlier. The field is tapped first, and that tap is judged like any other, so nothing drawn over the field is pressed; then the screen is read once more, and the text goes only into the field that was tapped |
+| The user's data | "delete", "clear", "reset" only in a run started from an emulator snapshot, where the next run gets the app's local data back (not data the app keeps on a server, if it is signed in or syncs). Deleting the account: never |
+| Typing | 1 to 80 plain characters (a to z and plain signs: no accents, no control characters); no addresses, no links (also without "https://"), and no long numbers however they are spaced ("4242 4242 4242 4242", "+1 555-123-4567": six digits in all is long); never a field for a password, a code or a card, told by Android's password flag or by what the field calls itself (its id, its hint, or a placeholder drawn inside it), whatever was typed before, into any field; Enter only in a search field, told by a word of the field's own id or kind (never the app's package name) or by "search" in its hint, never by words typed into it earlier. The field is tapped first, and that tap is judged like any other, so nothing drawn over the field is pressed; then the screen is read once more, and the text goes only into the field that was tapped |
 | Clearing a field | emptying a text field (deleting what it holds) only in a field of the app under test where typing is allowed, never one for a password, a code or a card, by the same signs. It sends nothing: no Enter. The field is tapped first and judged as for typing, and the deleting goes only into the field that was tapped. Allowed because a field holding an old or wrong value cannot otherwise be put right: typed text must be 1 to 80 characters, so empty text stays refused |
 | The on-screen keyboard | never tapped. Its keys are not among the screen's elements, so a tap on one could not be judged (its Send key; a password typed key by key). The phone says where the keyboard begins; when it does not, the lower half of the screen is not tapped while the keyboard is up. Text goes in through typing, which is judged |
-| Gestures | never a swipe from the top edge (the system's notification panel, on Android and iOS); near the top, taps only on the app's own controls, never the status bar; never a sideways swipe on a row that can be pressed, in a list or in a plain stack of rows (swipe-to-delete); a sideways swipe on items side by side (a carousel) only scrolls them and is allowed. A long press is judged as a tap on the same control. A swipe is judged on the screen as it is when the finger moves, after the keyboard is put away |
+| Gestures | never a swipe from the top edge (the system's notification panel, on Android and iOS); near the top, taps only on the app's own controls, never the status bar; never a sideways swipe on a row that can be pressed, in a list or in a plain stack of rows (swipe-to-delete); a sideways swipe on items side by side (a carousel) only scrolls them and is allowed. A swipe that starts on a control that says it is slid ("Slide to pay", "Swipe to confirm") or on a slider is judged by every word of it, a risky question in it, and a price on the screen; a swipe never starts on another app's control or in a dialog of the system. A long press is judged as a tap on the same control. A swipe is judged on the screen as it is when the finger moves, after the keyboard is put away |
 | What a screen asks | read from its plain text (headings, questions, dialog messages), never from the content of things one picks: a topic called "Publishing" or a quiz card about a treaty "signed" does not make "Next" or "Submit" risky; a dialog's text is always read, also in a dialog the app draws itself (text that shares a tappable frame with the button is its question); on a screen with little text, everything above the button is read, however far above |
-| Coordinates | a tap by x,y is checked against the control under the point and its wrappers, so it cannot get around a label rule |
-| A changed screen | the screen is read again right before every tap and every typed text; if what is under the finger is not what the model saw (a permission dialog or an offer appeared meanwhile), nothing is pressed. The control picked must still be there with the very same label and about the same bounds, and the controls under the finger the same; a number ticking in another label under the finger or a marker moving elsewhere holds nothing back, since a screen that is alive (a live map, a countdown) would otherwise never be pressed at all |
-| An unreadable screen | when the screen's elements cannot be read at all, nothing is tapped: the guard fails closed |
-| Other apps | when another app comes to the front (browser, share sheet, dialer) the executor goes back at once |
+| What a tap lands on | a tap is judged by the control the model picked, the smallest control under the point and what is wrapped tightly around it, and every other control under the point that can be pressed (by its own words), so a small link under a wide "Publish" button does not hide the button, and a tap by x,y cannot get around a label rule where the screen names what is there |
+| A changed screen | the screen is read again right before every tap and every typed text (about a second before the input reaches the phone, not at the same instant); if what is under the finger is not what the model saw (a permission dialog or an offer appeared meanwhile), nothing is pressed. The control picked must still be there with the very same label and about the same bounds, and the controls under the finger the same; a number ticking in another label under the finger or a marker moving elsewhere holds nothing back, since a screen that is alive (a live map, a countdown) would otherwise never be pressed at all |
+| An unreadable screen | when the screen's elements cannot be read at all, nothing is tapped: the guard fails closed. When they were read but nothing with a name and nothing that can be pressed is under the point (a map, a canvas, a game), a tap by x,y is made only where the app under test is, and never on a screen that shows a price or a paid plan; there it is not judged by words (see the limits below). When the keyboard cannot be read, it counts as up |
+| Other apps | when another app comes to the front (browser, share sheet, dialer) the executor goes back at once, and reopens the app if that fails. While another app is still in front, nothing is tapped, swiped or typed: only going back and reopening are left. A tap or swipe where a window of another package lies over the app (a notification that slid in, the list of saved passwords, another app's pop-up) is refused, when the screen reader lists that window (the fast reader does; plain `uiautomator dump` sees only the window in front) |
 
 The main risky words (pay, buy, order, sign in, register, subscribe, publish, send,
 accept) are also matched in Spanish, French, German, Italian, Portuguese, Dutch, Russian,
-Japanese, Chinese and Korean, and in joined or hyphenated forms ("Logout", "Log-out").
+Japanese, Chinese and Korean, and in joined, hyphenated or dotted forms ("Logout",
+"Log-out", "Log.out"), or with a space between every letter ("S I G N  I N"). The plainest
+words for deleting ("supprimer", "vider", "löschen", "eliminar"...) are known in the same
+languages.
 That list is short on purpose and far from complete: the guard reads English best, which
 is why every walk is made in English (see "Another language" below). Text is compared in
 one form: full-width letters, a zero-width space inside a word, capitals and accents make
-no difference. A price is known with its currency on either side ("$4.99", "4,99 €",
-"CHF 9.90").
+no difference; letters of another script that look like Latin ones (a Cyrillic "і" in
+"Sign іn") do not. A price is known with its currency on either side ("$4.99", "4,99 €",
+"CHF 9.90", "Rp 49.000", "99 Kč", "5 dollars", "4.99 a month").
 
 An icon-only button is judged by its resource id ("btnPublish"), wherever in the id the
 word stands. A button with a label is judged by its id too, for money and accounts only
@@ -62,13 +73,19 @@ row's switch is judged as a tap on the button or row.
 
 The limits, stated plainly:
 
-- Inside web content the guard sees only what the accessibility tree exposes. A link
-  drawn by a web page with no accessible node is tapped unseen; the executor still
-  notices and undoes leaving the app.
+- The guard sees only what the screen reader exposes. A link drawn by a web page with no
+  accessible node, a button a game or a map draws itself, a screen drawn as one view: a
+  tap by x,y there is not judged by words, only held to the app's own window and to a
+  screen with no price. The executor still notices and undoes leaving the app.
+- A row that deletes on a sideways swipe but does not say it can be pressed (only its
+  checkbox does) is swiped like any other part of a list.
+- A question far above its yes-button, on a page with a lot of other text, may not be
+  read with it.
 - The guard goes by words. A button that pays or publishes under a name it does not know
   ("Let's go") passes, unless a price, a question or an id beside it says more.
 - It is a guard for a signed-out walk on an emulator. It is not a reason to point journey
-  at an account that matters.
+  at an account that matters. Nothing checks that the app itself is signed out (an app
+  may sign itself in with the phone's account); the phone's accounts are only reported.
 
 ## What is allowed on purpose
 
@@ -84,7 +101,10 @@ stops at the step that would publish, pay or reach another person.
   another way it switches, for a moment, dark mode, text size, or the language of the app
   under test (only that app's; never the phone's own language). Each setting is read
   first and put back afterwards, whatever happens in between (a closed terminal or a
-  `kill` ends the command the way Ctrl-C does, so it is put back then too); one that
+  `kill` ends the command the way Ctrl-C does, so it is put back then too; a second
+  Ctrl-C while settings are being put back waits until each was tried). A hard end
+  (`kill -9`, a crash of Python, the Mac losing power) cannot put anything back: the next
+  walk then starts with the text size as it was left, and it must be set back by hand. One that
   cannot be read is not changed. Nothing is pressed while a setting is switched. Putting
   a setting back is tried three times; if it still cannot be put back, the walk ends at
   once and says what to set by hand: nothing is pressed on a phone left in another
@@ -114,7 +134,8 @@ stops at the step that would publish, pay or reach another person.
   list, the second pass, a walk by ear), then light mode set again and the app opened.
   So nothing one journey changed (a language, a region, a theme, data it cleared) is
   there for the next. A step's `fresh_start` means exactly this. If the app cannot be
-  put back, nothing more is walked on that phone. How it is put back (`--reset`,
+  put back, nothing more is walked on that phone, nor is the look in Settings made.
+  After every reset the language is asked again (see "Another language"). How it is put back (`--reset`,
   `JOURNEY_RESET`):
   - `clear` (the default): the app's own data is cleared on the emulator (`pm clear`),
     as a fresh install has it. This deletes the test app's local data on the emulator
@@ -150,22 +171,27 @@ stops at the step that would publish, pay or reach another person.
 ## Another language
 
 The guard goes by words, and with the app set to another language most of those words
-are gone. So **no journey is walked in another language.** The walk happens in the
-language the guard reads. To judge a translation, each new screen is shown in the other
-language for a moment, its picture and its elements are saved, and the app is put back.
-Nothing is pressed while the app is in the other language, so the guard never has to
-judge a button it cannot read.
+are gone. So the walk is made in the language the guard reads. To judge a translation,
+each new screen is shown in the other language for a moment, its picture and its
+elements are saved, and the app is put back. Nothing is pressed while the app is in the
+other language for that.
 
 This is checked in code before every walk (`journey explore`, `journey run`, and each walk
 `journey build` makes), once the snapshot the walk starts from is loaded and before
 anything is pressed. If the phone's language (Settings > System > Languages) or the app's
 own language (Settings > Apps > the app > Language) is not English, the walk is refused
 with what to change, and nothing on the phone is changed. A regional English (en-GB,
-en-IN) is fine; an app set to follow the phone is fine. journey does not set the app back
-to English itself: a snapshot loaded during the walk would bring the other language back
-in the middle of it, and the setting is the person's to change. `journey run` checks before
+en-IN) is fine; an app set to follow the phone is fine. `journey run` checks before
 research spends anything; when the walk starts from a snapshot, the snapshot's language is
 only known once it is loaded, so that check comes when the walk begins.
+
+A journey may switch the app's language itself (a journey about the language setting
+does). It is asked again after every reset between journeys: an app language that is
+not English is set back to follow the phone, and if the app is still not in English
+then, nothing more is walked. Clearing the app's data or loading the snapshot takes an
+in-app language away too. What is not caught: the rest of the journey that made the
+switch is walked in the new language, up to its last move. For that stretch the guard
+knows only the short lists of words above.
 
 ## The model call
 

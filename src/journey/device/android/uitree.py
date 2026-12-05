@@ -114,3 +114,18 @@ def in_front(elements: list[Element], package: str) -> list[Element]:
         element.index = renumber[element.index]
         element.owner = renumber.get(element.owner, -1)
     return mine
+
+
+def over(elements: list[Element], package: str) -> list[Element]:
+    """What the windows of other packages show, when the reader returns them: a
+    notification that slid in, the list of saved passwords, the keyboard's keys, the
+    status bar's icons. Only what has a name or can be pressed, not a bare frame.
+
+    These are not the app and are never listed. But a touch at such a place lands on
+    them, not on the app's control underneath, so they are kept for the guard, which
+    refuses it. Ask before `in_front` re-numbers. Empty when nothing belongs to `package`
+    (then `in_front` returns every element, these among them)."""
+    if not package or not any(e.package == package for e in elements):
+        return []
+    return [e for e in elements if e.package != package and e.area > 0
+            and (e.label.strip() or e.clickable or e.long_clickable or e.checkable)]
