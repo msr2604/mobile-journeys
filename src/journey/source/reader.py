@@ -45,3 +45,8 @@ class ToolkitReader(Protocol):
         """For a screen the phone does not name: the words only it draws, by screen name.
         Empty for a toolkit whose screens the phone names."""
         ...
+
+    def same_screens(self, root: Path, everyone: list[SourceScreen]) -> dict[str, str]:
+        """Screens that are one page under two names (a SwiftUI view and the controller
+        that hosts it): the name to drop -> the name to keep. Empty for most toolkits."""
+        ...

@@ -552,3 +552,135 @@ def test_the_bench_reads_saved_source_maps_and_keys_and_changes_nothing(
     assert sorted(p.stat().st_mtime_ns for p in ctx.space.root.rglob("*")) == before
     kinds = [e["kind"] for e in telemetry.local.read(Workspace(tmp_path / "ws"))]
     assert kinds == ["benchmark", "command"]
+
+
+@pytest.fixture(autouse=True)
+def _fresh_sender(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Each test starts as a new process would: no failed send, no warning yet."""
+    monkeypatch.setattr(otel, "_warned", [])
+    monkeypatch.setattr(otel, "_said_http", [], raising=False)
+
+
+def test_damaged_bookkeeping_never_fails_a_command_and_bad_lines_are_skipped(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, collector: str,
+        capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.setenv("JOURNEY_HOME", str(tmp_path / "ws"))
+    monkeypatch.setenv("JOURNEY_TELEMETRY", "2")
+    monkeypatch.setenv("JOURNEY_OTEL_ENDPOINT", collector)
+    ws = Workspace(tmp_path / "ws")
+    ws.install.parent.mkdir(parents=True)
+    ws.install.write_bytes(b"\xff\xfe not an id\n")
+    good = telemetry.build(a_run(), "abc", __version__, AT)
+    bad = {**good, "body": {**good["body"], "moves": "many", "cost_usd": [1]}}
+    ws.telemetry.write_bytes(json.dumps(bad).encode() + b"\n\xff\xfe{\n")
+    assert cli.main(["apps"]) == 0
+    assert cli.main(["usage"]) == 0
+    assert cli.main(["share", "--preview", "--level", "2"]) == 0
+    assert telemetry.local.usage(telemetry.local.read(ws))["walks"]["moves"] == 0
+    assert len(telemetry.local.install_id(ws)) == 16
+
+    def broken(*args: object) -> None:
+        raise ValueError("bookkeeping broke")
+
+    monkeypatch.setattr(cli, "_record_use", broken)
+    capsys.readouterr()
+    assert cli.main(["apps"]) == 0
+
+
+def test_the_first_record_says_so_once_and_a_new_workspace_is_never_committed(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.setenv("JOURNEY_HOME", str(tmp_path / "ws"))
+    monkeypatch.setenv("JOURNEY_TELEMETRY", "local")
+    assert cli.main(["apps"]) == 0
+    said = capsys.readouterr().err
+    assert said.count("JOURNEY_TELEMETRY=off") == 1
+    assert str(tmp_path / "ws" / "telemetry") in said
+    assert (tmp_path / "ws" / ".gitignore").read_text(encoding="utf-8") == "*\n"
+    assert cli.main(["apps"]) == 0
+    assert "JOURNEY_TELEMETRY=off" not in capsys.readouterr().err
+
+
+def test_an_own_apps_hash_uses_a_secret_that_is_never_recorded(tmp_path: Path) -> None:
+    ws = workspace(tmp_path)
+    install, salt = telemetry.local.install_id(ws), telemetry.local.salt(ws)
+    assert salt == telemetry.local.salt(ws)
+    assert salt != install
+    telemetry.record(ws, Consent("local"), a_command(), __version__)
+    assert salt not in ws.telemetry.read_text(encoding="utf-8")
+    label = redact.app_label("acme-bank", False, salt)
+    assert label != redact.app_label("acme-bank", False, install)
+
+
+class Redirects(BaseHTTPRequestHandler):
+    """Answers every POST with "go to /elsewhere", and takes whatever comes there."""
+
+    landed: ClassVar[list[dict[str, str]]] = []
+
+    def do_POST(self) -> None:
+        self.send_response(302)
+        self.send_header("Location", "/elsewhere")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def do_GET(self) -> None:
+        Redirects.landed.append({k.lower(): v for k, v in self.headers.items()})
+        self.send_response(200)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def log_message(self, *args: object) -> None:
+        pass
+
+
+def test_a_redirect_is_refused_and_the_key_never_follows_it() -> None:
+    Redirects.landed = []
+    server = HTTPServer(("127.0.0.1", 0), Redirects)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        sent = otel.payloads([telemetry.build(a_command(), "abc", __version__, AT)], 1,
+                             __version__)
+        assert not otel.send(f"http://127.0.0.1:{server.server_address[1]}",
+                             "api-key=DUMMY", sent)
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert Redirects.landed == []
+
+
+def test_after_one_failed_send_nothing_more_is_tried_and_a_send_is_time_bound() -> None:
+    timeouts: list[float] = []
+
+    def slow(url: str, body: bytes, headers: dict[str, str], timeout: float) -> int:
+        timeouts.append(timeout)
+        threading.Event().wait(0.2)
+        return 200
+
+    assert otel.send("https://otlp.example.com", "", [("v1/logs", {}), ("v1/metrics", {})],
+                     slow, timeout=0.3)
+    assert timeouts[0] == pytest.approx(0.3, abs=0.05)
+    assert timeouts[1] < 0.15                  # what was left of the 0.3, not 0.3 again
+
+    def dead(*args: object) -> int:
+        raise TimeoutError
+
+    tried = Posts()
+    assert not otel.send("https://otlp.example.com", "", [("v1/logs", {})], dead)
+    assert not otel.send("https://otlp.example.com", "", [("v1/logs", {})], tried)
+    assert tried.calls == []
+
+
+def test_an_endpoint_with_a_query_keeps_it_last_and_plain_http_with_a_key_is_warned(
+        caplog: pytest.LogCaptureFixture) -> None:
+    assert otel.url_for("https://h/otlp?token=abc", "v1/logs") \
+        == "https://h/otlp/v1/logs?token=abc"
+    assert otel.url_for("https://h/otlp/v1/logs", "v1/metrics") == "https://h/otlp/v1/metrics"
+    assert otel.url_for("http://127.0.0.1:4318/", "v1/logs") == "http://127.0.0.1:4318/v1/logs"
+    with caplog.at_level("WARNING"):
+        otel.send("http://127.0.0.1:4318", "api-key=SECRET", [("v1/logs", {})], Posts())
+        assert "plain http" not in caplog.text
+        for _ in range(2):
+            otel.send("http://collector.example:4318", "api-key=SECRET", [("v1/logs", {})],
+                      Posts())
+    assert caplog.text.count("plain http") == 1
+    assert "SECRET" not in caplog.text

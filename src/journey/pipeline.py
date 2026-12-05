@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from journey import builder, modules, score, telemetry
-from journey.activity import FAILED, PAUSED, Activity, how_ended, running
+from journey.activity import DONE, FAILED, PAUSED, Activity, how_ended, running
 from journey.book import Book, BookStore, check_ids, read_book, read_events, write_json
 from journey.catalog import App, Platform, all_apps
 from journey.config import Settings
@@ -196,8 +196,10 @@ def explore(ctx: Context, serial: str = "", snapshot: str = "", rewalk: bool = F
                 if not phone.installed(package):
                     raise ConfigError(f"{package} is not installed on {phone.serial}")
                 _in_english(phone, package)
-                if rewalk or only:           # only now: nothing is thrown away for a phone
-                    book.reset_walks("journey", everything=True, only=only)  # that cannot walk
+                if rewalk and not only:      # only now: nothing is thrown away for a phone
+                    book.reset_walks("journey", everything=True)    # that cannot walk
+                # a journey named alone is put back only as its own walk starts: until then
+                # it keeps its walk and its verdict (journey.explore.agent)
                 run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
                 record = RunRecord(run_id=run_id, app=ctx.app.id, platform=ctx.platform.value,
                                    model=ctx.settings.model, effort=ctx.settings.explore_effort,
@@ -205,7 +207,9 @@ def explore(ctx: Context, serial: str = "", snapshot: str = "", rewalk: bool = F
                                    app_version=phone.app_version(package), snapshot=snapshot,
                                    extra={"screen_reader": phone.reader.name,
                                           "model_image_side": ctx.settings.model_image_side,
-                                          builder.CAPTURED: list(capture)})
+                                          builder.CAPTURED: list(capture),
+                                          # not a run of the whole list (journey.live)
+                                          **({"only": sorted(only)} if only else {})})
                 _warn_if_signed_in(phone, record)
                 variants, probes = _capturing(capture, phone, package)
                 guard = Guard(package, restorable=bool(snapshot), platform=ctx.profile)
@@ -447,6 +451,15 @@ def _capturing(names: Sequence[str], phone: AndroidDevice, package: str
 
 
 STOPPED = "stopped by a person (`journey stop`) before this walk began"
+# in what `build` returns, not in the file: how a walk for the modules gave up, when one did
+GAVE_UP = "walk_gave_up"
+
+
+def judged_on(space: AppSpace, results: dict[str, Any]) -> int:
+    """For the views: only the results that count are shown, each says which walk it was
+    judged on and whether that is out of date, and the scorecard is of them as the list
+    stands now (`builder.mark_judged_on`). Returns how many are out of date."""
+    return builder.mark_judged_on(space, results, rules=modules.rules())
 
 
 def build(ctx: Context, picked: Sequence[modules.Pick], journey_ids: Sequence[str] = (),
@@ -465,12 +478,23 @@ def build(ctx: Context, picked: Sequence[modules.Pick], journey_ids: Sequence[st
     written; the journey list and its runs are not touched. `warn`: told once, before the
     first walk, when there is no snapshot to start each journey from. `reset`: how the
     app is put back between journeys ("clear" or "snapshot"; default: the setting).
-    A result whose walk and module are unchanged is kept; `rejudge`: judge it again."""
+    A result whose walk and module are unchanged is kept; `rejudge`: judge it again.
+    A stop asked once the build began also stops the judging. When a walk gave up (the
+    model or the phone kept failing), the results returned say how, under `GAVE_UP`."""
     book = read_book(ctx.space)
     if book is None:
         raise ConfigError(f"no journeys yet: run `journey research {ctx.app.id}` first")
+    stop = ctx.space.root / "stop"
+    began = datetime.now(UTC).timestamp()
+
+    def stop_asked() -> bool:                    # one asked before this build is left over
+        try:
+            return stop.stat().st_mtime >= began
+        except OSError:
+            return False
 
     walks_made = 0
+    gave_up: list[str] = []
     tools = Tools(llm or ctx.llm(ctx.settings.access_effort), platform=ctx.profile)
     # every way of seeing that is captured, asked for by this command: all of them are
     # kept in one second pass along the route the light walk found
@@ -493,16 +517,21 @@ def build(ctx: Context, picked: Sequence[modules.Pick], journey_ids: Sequence[st
             if walks_made == 1 and ctx.snapshot_warning(snapshot):
                 warn(ctx.snapshot_warning(snapshot))
             activity.step(*walk_step(kind), total=len(ids))
-            left = walk_for_modules(ctx, kind, ids, plain, serial, llm, device, snapshot,
-                                    first=walks_made == 1,
-                                    capture=capture if second else (), reset=reset)
+            stopped, left = _walk_for_modules(ctx, kind, ids, plain, serial, llm, device,
+                                              snapshot, first=walks_made == 1,
+                                              capture=capture if second else (), reset=reset)
+            if how_ended(stopped) == FAILED:
+                gave_up.append(stopped)
             if left:
                 activity.note(next(iter(left.values())))
             return left
 
-        return builder.build(ctx.space, book, picked, modules.rules(), tools, journey_ids,
-                             walker if walk else None, rewalk, say, _BuildWatch(activity),
-                             rejudge)
+        results = builder.build(ctx.space, book, picked, modules.rules(), tools, journey_ids,
+                                walker if walk else None, rewalk, say, _BuildWatch(activity),
+                                rejudge, stop_asked)
+        if gave_up:
+            results[GAVE_UP] = "; ".join(gave_up)
+        return results
 
 
 def walk_for_modules(ctx: Context, kind: str, journey_ids: Sequence[str],
@@ -541,6 +570,16 @@ def walk_for_modules(ctx: Context, kind: str, journey_ids: Sequence[str],
     `first`: this is the first walk of the command. An old stop request is cleared for it;
     for a later walk, a stop request means the person asked during the walk before, and
     nothing more is walked."""
+    return _walk_for_modules(ctx, kind, journey_ids, plain, serial, llm, device, snapshot,
+                             first, capture, reset)[1]
+
+
+def _walk_for_modules(ctx: Context, kind: str, journey_ids: Sequence[str],
+                      plain: Mapping[str, Walked] | None = None, serial: str = "",
+                      llm: LLM | None = None, device: AndroidDevice | None = None,
+                      snapshot: str = "", first: bool = True,
+                      capture: Sequence[str] = (), reset: str = "") -> tuple[str, dict[str, str]]:
+    """`walk_for_modules`, and the walk's own account of how it ended."""
     if ctx.platform is not Platform.ANDROID:
         raise ConfigError("walks drive Android today; iOS is counted from source only")
     if captured_in_walk(kind):
@@ -556,7 +595,7 @@ def walk_for_modules(ctx: Context, kind: str, journey_ids: Sequence[str],
     chosen = builder.journeys_of(main, journey_ids)
     plain = plain or {}
     if not first and ctx.stop_requested():
-        return {j["id"]: STOPPED for j in chosen}
+        return "stopped by a person", {j["id"]: STOPPED for j in chosen}
     with BookStore(ctx.space) as real:           # one walk at a time on this app:
         real.open(ctx.app.id, ctx.platform.value)    # an ordinary run holds the same lock
         if first:
@@ -571,11 +610,13 @@ def walk_for_modules(ctx: Context, kind: str, journey_ids: Sequence[str],
         # nothing more can be asked of the model for now, so nothing can be judged
         # either: the command ends as paused, and what was walked is kept for next time
         raise PlanLimitError(stopped.removeprefix("paused: "))
-    if how_ended(stopped) == FAILED:
+    if how_ended(stopped) != DONE:               # it gave up, or a person stopped it
+        how = "gave up" if how_ended(stopped) == FAILED else "was stopped"
         walked = {j["id"]: j for j in (read_book(ctx.space.walk(kind)) or {}).get("journeys", [])}
-        return {j["id"]: f"the {kind} walk gave up before this journey ({stopped})"
-                for j in chosen if walked.get(j["id"], {}).get("status") in (None, "proposed")}
-    return {}
+        return stopped, {j["id"]: f"the {kind} walk {how} before this journey ({stopped})"
+                         for j in chosen
+                         if walked.get(j["id"], {}).get("status") in (None, "proposed")}
+    return stopped, {}
 
 
 def recipes(plain: Mapping[str, Walked]) -> dict[str, Script]:
@@ -776,7 +817,8 @@ def finish_run(ctx: Context, run_id: str) -> Coverage | None:
         coverage = measure(source, seen_from_steps(read_steps(run_space), source,
                                                    run_space.root))
         write_json(run_space.coverage, coverage.to_dict())
-    write_report(run_space.report, app_state(ctx.workspace, ctx.app, ctx.platform))
+    write_report(run_space.report, app_state(ctx.workspace, ctx.app, ctx.platform,
+                                             judged_on=judged_on))
     return coverage
 
 
@@ -788,8 +830,12 @@ def affected(ctx: Context, files: Sequence[str] = (), between: str = "") -> Affe
         raise ConfigError(f"no source map yet: `journey analyze {ctx.app.id}` first")
     source = SourceMap.from_dict(json.loads(ctx.space.source.read_text(encoding="utf-8")))
     prefix = ctx.app.source_subdir
+    if between and ".." not in between:          # one version alone: what would it differ from?
+        raise ConfigError(f"--diff needs two versions, A..B (or A...B), not {between!r}")
     if between:
         files, prefix = changed_files(_code_folder(ctx, source), between)
+    else:
+        files = _inside_code(ctx, source, files)
     runs = walk_runs(ctx.space)
     if not runs:
         raise ConfigError(f"no walk yet: `journey explore {ctx.app.id}` first")
@@ -800,6 +846,24 @@ def affected(ctx: Context, files: Sequence[str] = (), between: str = "") -> Affe
                 steps, seen_from_steps(steps, source, run.root)).items():
             walked.setdefault(journey_id, set()).update(screens)
     return affected_by(source, files, walked, prefix)
+
+
+def _inside_code(ctx: Context, source: SourceMap, files: Sequence[str]) -> list[str]:
+    """The files given, each full path (/home/.../app/src/X.kt) made relative to the code
+    the source map was read from, as the map writes its files. A path elsewhere, or one
+    given when the code is not on this machine, is left as it was."""
+    if not any(Path(f.strip()).is_absolute() for f in files):
+        return list(files)
+    try:
+        code = _code_folder(ctx, source).resolve()
+    except ConfigError:
+        return list(files)
+    out = []
+    for file in files:
+        path = Path(file.strip()).resolve() if Path(file.strip()).is_absolute() else None
+        inside = path is not None and path.is_relative_to(code)
+        out.append(path.relative_to(code).as_posix() if path is not None and inside else file)
+    return out
 
 
 def _code_folder(ctx: Context, source: SourceMap) -> Path:

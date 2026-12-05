@@ -8,9 +8,15 @@ dist/
 .ruff_cache/
 .pytest_cache/
 .DS_Store
+.coverage
+node_modules/
+
+# keys and settings that stay on one machine
+.env
+*.env
 
 # everything journey produces: research, source checkouts, runs, screenshots
 workspace/
 
-# git worktrees made by coding agents
-.claude/worktrees/
+# coding agents' own files and git worktrees
+.claude/

@@ -143,6 +143,10 @@ test("the step in hand, and roughly how long it still needs", () => {
   assert.equal(stepLeftMs({...step, done: 0}, now), 0);       // nothing counted yet: no guess
   assert.equal(stepLeftMs({...step, started_at: ""}, now), 0);
   assert.equal(stepLeftMs({...step, total: 0}, now), 0);
+  // a walk that went on from an earlier one: 40 of 58 were done before this step began
+  const resumed = {...step, done: 40, total: 58};
+  assert.equal(stepLeftMs({...resumed, ended_here: 0}, now), 0);          // none yet: no guess
+  assert.equal(stepLeftMs({...resumed, ended_here: 2}, now), 90 * 60_000); // 2 in 10 min: 18 take 90
 });
 
 test("the card is shown while a command runs and for an hour after it was last heard from", () => {

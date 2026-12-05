@@ -180,6 +180,16 @@ def test_every_action_a_workflow_uses_is_named_by_its_commit() -> None:
     assert len(used) >= 10
 
 
+def test_no_checkout_keeps_the_token_and_the_release_build_tools_are_pinned() -> None:
+    for workflow in sorted((ROOT / ".github/workflows").glob("*.yml")):
+        text = workflow.read_text(encoding="utf-8")
+        for found in re.finditer(r"uses: actions/checkout@.*\n((?:[ ]{8,}.*\n)*)", text):
+            assert "persist-credentials: false" in found.group(1), workflow.name
+    release = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+    assert re.search(r'pip install "build==[\d.]+(post\d+)?"', release)
+    assert re.search(r"setuptools==[\d.]+", release)
+
+
 def test_the_package_check_asks_for_every_file_of_the_dashboard_page() -> None:
     """The page is put together from all of them: one missing from the wheel breaks
     `journey serve`, and the tests (which run on the source tree) would not notice."""

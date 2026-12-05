@@ -9,6 +9,7 @@ import pytest
 
 from fakes import FakeClock, FakeLLM
 from journey import cli, doctor, pipeline
+from journey.activity import running
 from journey.catalog import Platform, all_apps, find_app
 from journey.config import Settings, load_settings
 from journey.errors import ConfigError
@@ -79,6 +80,13 @@ def test_status_and_stop_work_on_an_empty_workspace(
     assert cli.main(["status", "wikipedia"]) == 0
     assert "no journeys yet" in capsys.readouterr().out
     assert cli.main(["stop", "wikipedia"]) == 0
+    # nothing runs: no request is left lying, to stop the next command as it begins
+    assert "nothing is running" in capsys.readouterr().out
+    assert not (tmp_path / "apps/wikipedia/android/stop").exists()
+    space = Workspace(tmp_path).app(find_app("wikipedia"), Platform.ANDROID)
+    with running(space, "explore", "Walk of the app"):
+        assert cli.main(["stop", "wikipedia"]) == 0
+    assert "asked the running stage to stop" in capsys.readouterr().out
     assert (tmp_path / "apps/wikipedia/android/stop").exists()
 
 

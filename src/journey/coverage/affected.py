@@ -11,6 +11,7 @@ string file, a view model) can change any journey; this cannot see that, and say
 listing the file as one that matched no screen.
 """
 
+import posixpath
 from collections.abc import Iterable, Mapping
 from dataclasses import asdict, dataclass, field
 from typing import Any
@@ -78,8 +79,7 @@ def affected(source: SourceMap, files: Iterable[str],
 
 
 def _plain(path: str) -> str:
-    """A path written one way: forward slashes, no leading "./" or "/"."""
+    """A path written one way: forward slashes, no "." or "a/.." in it, no leading "/"."""
     path = path.replace("\\", "/").strip()
-    while path.startswith("./"):
-        path = path[2:]
-    return path.strip("/")
+    plain = posixpath.normpath(path).lstrip("/") if path else ""
+    return "" if plain == "." else plain

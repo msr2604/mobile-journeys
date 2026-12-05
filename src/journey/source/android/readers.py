@@ -29,6 +29,9 @@ class ViewsReader:
     def texts(self, root: Path, mine: list[SourceScreen]) -> dict[str, list[str]]:
         return {}
 
+    def same_screens(self, root: Path, everyone: list[SourceScreen]) -> dict[str, str]:
+        return {}
+
 
 class ComposeReader:
     """Navigation destinations, the navigate() calls between them, and each one's own
@@ -56,3 +59,6 @@ class ComposeReader:
 
     def texts(self, root: Path, mine: list[SourceScreen]) -> dict[str, list[str]]:
         return compose_texts.destination_texts(root) if mine else {}
+
+    def same_screens(self, root: Path, everyone: list[SourceScreen]) -> dict[str, str]:
+        return {}

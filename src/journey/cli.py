@@ -13,7 +13,8 @@ from pathlib import Path
 from typing import Any
 
 from journey import __version__, builder, modules, pipeline, score, scorecard, telemetry
-from journey.activity import DONE, FAILED, PAUSED, STOPPED, how_ended, running
+from journey.activity import DONE, FAILED, PAUSED, STOPPED, how_ended, live, running
+from journey.activity import read as read_activity
 from journey.book import read_book, read_events
 from journey.catalog import Platform, all_apps, find_app
 from journey.config import RESETS, TELEMETRY_LEVELS, Settings, load_settings
@@ -210,7 +211,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         failure = err
         raise
     finally:
-        _record_use(args, given, code, time.monotonic() - started, failure)
+        try:
+            _record_use(args, given, code, time.monotonic() - started, failure)
+        except Exception as err:             # bookkeeping never fails a command
+            logging.getLogger(__name__).debug("telemetry: %s", type(err).__name__)
     return code
 
 
@@ -277,7 +281,7 @@ def _doctor(settings: Settings, workspace: Workspace, args: argparse.Namespace) 
 
 def _serve(settings: Settings, workspace: Workspace, args: argparse.Namespace) -> int:
     serve(workspace, args.port, modules.catalogue(), pipeline.WALKS_ABOUT,
-          builder.mark_judged_on)
+          pipeline.judged_on)
     return 0
 
 
@@ -475,27 +479,34 @@ def _build(ctx: pipeline.Context, args: argparse.Namespace) -> int:
                                  walk=not args.no_walk, snapshot=args.snapshot,
                                  say=print, warn=lambda line: print(line, file=sys.stderr),
                                  reset=args.reset, rejudge=args.rejudge)
+    line = _out_of_date(ctx, results)                # only the results that count, from here
     counts = results["scorecard"]["counts"]
     print(f"build: {len(results['journeys'])} journeys have results; accessibility "
           f"scorecard: {counts['fails']} rules with evidence against them, "
           f"{counts.get('to look at', 0)} with something to look at, "
           f"{counts['no problem found']} with no problem found, "
           f"{counts['not checked']} not checked. Saved to {ctx.space.results}")
-    _say_out_of_date(ctx, results)
+    if line:
+        print(line, file=sys.stderr)
+    if results.get(pipeline.GAVE_UP):
+        print(f"build: a walk gave up ({results[pipeline.GAVE_UP]}); what it could not "
+              "walk is not checked", file=sys.stderr)
+        return 1
     return 0
 
 
-def _say_out_of_date(ctx: pipeline.Context, results: dict[str, Any]) -> None:
-    """One line on stderr when some result was judged on an older walk than the one a
-    build would now judge (it keeps `--json` output clean)."""
-    line = builder.out_of_date_line(
-        builder.mark_judged_on(ctx.space, results, platform=ctx.profile), ctx.app.id)
-    if line:
-        print(line, file=sys.stderr)
+def _out_of_date(ctx: pipeline.Context, results: dict[str, Any]) -> str:
+    """Leave out of `results` those of journeys that do not count, work the scorecard out
+    again from the rest, and return the line to end with when some of them were judged on
+    an older walk than the one a build would now judge ("" when none). It goes to stderr,
+    which keeps `--json` output clean."""
+    builder.mark_judged_on(ctx.space, results, platform=ctx.profile, rules=modules.rules())
+    return builder.out_of_date_line(results, ctx.app.id)
 
 
 def _scorecard(ctx: pipeline.Context, args: argparse.Namespace) -> None:
     results = builder.read_results(ctx.space)
+    line = _out_of_date(ctx, results)
     if not results.get("journeys"):
         raise JourneyError(f"no results yet: `journey build {ctx.app.id}` first")
     card = builder.scorecard(results, modules.rules())
@@ -505,7 +516,8 @@ def _scorecard(ctx: pipeline.Context, args: argparse.Namespace) -> None:
         print(f"scorecard: {args.save}")
     else:
         print(json.dumps(card.to_dict(), indent=2) if args.json else text)
-    _say_out_of_date(ctx, results)
+    if line:
+        print(line, file=sys.stderr)
 
 
 def _use(settings: Settings, workspace: Workspace, args: argparse.Namespace) -> int:
@@ -576,9 +588,9 @@ def _fill(ctx: pipeline.Context, path: Path, book: dict[str, Any],
             if question.journey_id != shown_for:
                 shown_for = question.journey_id
                 print(f"\n{question.name}")
+                # not what the second look said: the answer is what it is graded by
                 for label, value in (("goal", j.get("goal")), ("ended", j.get("status")),
-                                     ("the walk said", j.get("outcome")),
-                                     ("the second look said", j.get("check"))):
+                                     ("the walk said", j.get("outcome"))):
                     if value:
                         print(f"  {label}: {value}")
                 print(f"  page: http://127.0.0.1:8787/#journey/{question.journey_id}")
@@ -617,6 +629,10 @@ def _reflect(ctx: pipeline.Context, args: argparse.Namespace) -> None:
 
 
 def _stop(ctx: pipeline.Context, args: argparse.Namespace) -> None:
+    if not live(ctx.space.activity, read_activity(ctx.space.activity)):
+        # a request left lying would stop the next command the moment it began
+        print(f"nothing is running for {ctx.app.id}: there is nothing to stop")
+        return
     ctx.space.root.mkdir(parents=True, exist_ok=True)
     (ctx.space.root / "stop").write_text("stop\n", encoding="utf-8")
     print("asked the running stage to stop; it ends after its current step")
@@ -720,8 +736,7 @@ def _run_events(settings: Settings, workspace: Workspace,
                 args: argparse.Namespace) -> list[telemetry.Event]:
     app = find_app(args.app, workspace.catalog)
     ctx = pipeline.Context(settings, workspace, app, Platform(args.platform))
-    label = telemetry.redact.app_label(app.id, not app.own,
-                                       telemetry.local.install_id(workspace))
+    label = telemetry.redact.app_label(app.id, not app.own, telemetry.local.salt(workspace))
     found: list[telemetry.Event | None] = [
         pipeline.reader_gap(ctx) if getattr(args, "counted", False) else None]
     if getattr(args, "walked", False):

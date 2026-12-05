@@ -6,6 +6,7 @@
 docs/TELEMETRY.md says in plain words what is recorded at each level.
 """
 
+import logging
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -26,6 +27,7 @@ from journey.telemetry.schema import (
 )
 from journey.workspace import Workspace
 
+log = logging.getLogger(__name__)
 OFF, LOCAL = "off", "local"
 SENDING = {"1": 1, "2": 2}
 
@@ -68,19 +70,24 @@ def build(event: Event, install: str, version: str, at: str = "") -> dict[str, A
 def record(workspace: Workspace, consent: Consent, event: Event, version: str,
            post: Post | None = None) -> dict[str, Any] | None:
     """Keep `event` in the workspace and, when the person allowed it, send it. Returns
-    what was kept (None when telemetry is off). Never raises for a failed send."""
+    what was kept (None when telemetry is off or it could not be kept). Never raises:
+    journey's bookkeeping must not fail a command that worked."""
     if not consent.records:
         return None
     try:
         kept = build(event, local.install_id(workspace), version)
         local.append(workspace, kept)
-    except OSError:                       # a workspace that cannot be written: say nothing
+    except Exception as err:              # a workspace that cannot be written: say nothing
+        log.debug("telemetry: not kept: %s", type(err).__name__)
         return None
     if consent.sends:
-        # the counters are totals over the whole local record, so it is read back
-        otel.send(consent.endpoint, consent.headers,
-                  otel.payloads(local.read(workspace), consent.number, version, last=1),
-                  post)
+        try:
+            # the counters are totals over the whole local record, so it is read back
+            otel.send(consent.endpoint, consent.headers,
+                      otel.payloads(local.read(workspace), consent.number, version, last=1),
+                      post)
+        except Exception as err:          # a damaged record: the event stays kept
+            log.debug("telemetry: not sent: %s", type(err).__name__)
     return kept
 
 

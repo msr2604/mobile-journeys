@@ -42,6 +42,8 @@ TIMEOUT_S = 600.0           # one answer, start-up included
 WEB_TIMEOUT_S = 1500.0      # a research probe: many searches and page reads
 ISOLATE_ENV = {"CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
 HOOK_TIMEOUT_S = 30
+# names of variables that hold a secret; none of them goes to the `claude` process
+SECRET_NAME = re.compile(r"(?i)(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL)")
 GUARD = Path(__file__).with_name("search_guard.py")
 # `onFailure: "block"` (a hook that cannot run refuses the call) needs this version or later
 HOOKS_FAIL_SAFE = (2, 1, 295)
@@ -62,9 +64,12 @@ def find_claude() -> str:
 
 def clean_env() -> dict[str, str]:
     """The parent's environment without anything that changes how Claude Code signs in or
-    behaves (an API key would bill the API instead of the plan)."""
+    behaves (an API key would bill the API instead of the plan), and without any variable
+    whose name says it holds a key, token, secret or password (`GITHUB_TOKEN`,
+    `AWS_SECRET_ACCESS_KEY`): the model call needs none of them."""
     env = {k: v for k, v in os.environ.items()
-           if not k.startswith(("ANTHROPIC_", "CLAUDE_")) and k != "CLAUDECODE"}
+           if not k.startswith(("ANTHROPIC_", "CLAUDE_")) and k != "CLAUDECODE"
+           and not SECRET_NAME.search(k)}
     return env | ISOLATE_ENV
 
 
