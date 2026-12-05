@@ -51,9 +51,40 @@ and 90 of the 244 paths (37%). The latest walk alone saw 66 screens (58%) and 77
 
 ## 3. The accessibility scorecard
 
-Not shown yet. The modules were fixed after these walks were judged (they no longer count
-the tool's own mistakes, web content or one finding twice), so the old numbers are wrong.
-This part will be filled in once the saved walks are judged again with the fixed modules.
+The saved walks judged again with the current modules (December 2026) and laid against
+WCAG 2.2 by `journey scorecard wikipedia`. Findings are counted once each, however many
+screens show them; "journeys" is how many journeys they turned up in.
+
+| WCAG 2.2 | Result | Findings | Journeys |
+|---|---|---|---|
+| 1.1.1 Non-text Content | to look at | 1 | 20 |
+| 1.3.2 Meaningful Sequence | to look at | 18 | 36 |
+| 1.4.1 Use of Color | fails | 138 | 36 |
+| 1.4.3 Contrast (Minimum) | fails | 37 | 31 |
+| 1.4.4 Resize Text | fails | 169 | 42 |
+| 1.4.11 Non-text Contrast | fails | 35 | 39 |
+| 2.1.1 Keyboard | to look at | 1 | 4 |
+| 2.2.1 Timing Adjustable | to look at | 8 | 5 |
+| 2.2.2 Pause, Stop, Hide | no problem found | | |
+| 2.4.6 Headings and Labels | fails | 109 | 41 |
+| 2.5.1 Pointer Gestures | no problem found | | |
+| 2.5.8 Target Size (Minimum) | no problem found | | |
+| 3.3.3 Error Suggestion | no problem found | | |
+| 4.1.2 Name, Role, Value | fails | 7 | 26 |
+
+"Fails" means at least one finding breaks the rule; "to look at" means a person should
+judge it; "no problem found" does not show the rule is met. A few of the findings:
+
+- **1.4.3**: "Add Wikipedia languages" on the search screen is 4.32 to 1 (#72777d on
+  #f9fafb); the rule asks for 4.5.
+- **2.2.1**: "This change will apply the next time you open the app." was gone after about
+  2 seconds, with nobody dismissing it.
+- **4.1.2**: a button on an open article that a simulated screen reader reads only as
+  "unlabeled, button".
+
+Not redone: the by-ear pass and the French pass, which need the phone, keep their earlier
+judging. Some of the second-pass captures come from an earlier walk than the latest one,
+and the scorecard says so. Many WCAG rules need a person and are not on the card at all.
 
 ## Run it yourself
 
