@@ -3,8 +3,7 @@
 A sighted person reads a screen top to bottom, and each row from its start. A screen
 reader moves in the order the app lists its items. When the two differ, a blind person
 hears the screen out of order: the content before its title, a dialog's buttons before its
-question, the bottom bar in the middle of a form (WCAG 2.2: 1.3.2 Meaningful Sequence and
-2.4.3 Focus Order).
+question, the bottom bar in the middle of a form (WCAG 2.2: 1.3.2 Meaningful Sequence).
 
 This is code: it reports each place where the reader's next stop lies wholly above the
 one it just read, and either straight above it or more than a row away. Going sideways

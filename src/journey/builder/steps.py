@@ -8,19 +8,19 @@ language), each screen as that way showed it.
 
 import re
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
 from journey.builder.runs import read_json, steps_of, tree_of
 from journey.explore import missing_from, read_probe, read_steps, read_tree
-from journey.imaging import theme_of
+from journey.imaging import LIGHT, theme_of
 from journey.module import Step, Walked
 from journey.platform import ANDROID, PlatformProfile
-from journey.screen import Observation, kind_of, text_grew
+from journey.screen import Observation, kind_of
 from journey.workspace import RunSpace
 
-DARK, LARGE_TEXT = "dark", "large-text"      # captured ways of seeing that code can check
+DARK = "dark"                # a captured way of seeing whose pictures code can check
 # Ways of seeing that are kept by a probe and not as pictures: they are read on the walk's
 # own screens. Every other way has pictures of its own, and without them nothing to judge.
 NO_PICTURES = ("motion",)
@@ -53,7 +53,11 @@ def from_steps(run: RunSpace, walk: str, journey: dict[str, Any], ended: dict[st
     shown = _shown(run, variant, lean, platform) if own else {}
     out = [_as_shown(run, s, variant, shown, probed, lean, platform) if own
            else _as_walked(run, s, probed, lean) for s in steps]
-    wanted, seen = _theme(run, variant if own else "", out, lean)
+    wanted, seen = ("", "") if own else _theme(run)
+    if own and variant == DARK:
+        wanted = DARK
+        if not lean:
+            seen, out = _in_dark(out)
     walked = Walked(
         id=journey["id"], name=journey.get("name", journey["id"]),
         goal=journey.get("goal", ""), done_when=journey.get("done_when", ""),
@@ -76,9 +80,7 @@ def _as_walked(run: RunSpace, s: dict[str, Any], probed: dict[str, dict[str, Any
         kind=s.get("kind", ""), target=int(s.get("target", -1)),
         action=str(s.get("action", "")), done=bool(s.get("done")),
         text=typed(s), submit=submitted(s), direction=direction(s),
-        replayed=bool(s.get("replayed")),
-        probed=probed.get(kind_of(screen.elements), {})
-        if screen is not None and probed else {})
+        replayed=bool(s.get("replayed")), probed=_probes(run, s, screen, probed, lean))
 
 
 def _as_shown(run: RunSpace, s: dict[str, Any], variant: str,
@@ -88,27 +90,33 @@ def _as_shown(run: RunSpace, s: dict[str, Any], variant: str,
     way has nothing to judge here: the light screen is never put in its place."""
     light = tree_of(run, s.get("tree", ""), lean)
     files = shown.get(platform.frame_of(light.elements)) if light is not None else None
-    probes = probed.get(kind_of(light.elements), {}) if light is not None and probed else {}
     screen = tree_of(run, files["tree"], lean) if files else None
     shot = run.root / files["shot"] if files else None
     return Step(
         name=s.get("screen", ""), screen=screen,
         picture=shot.read_bytes if shot is not None and shot.exists() else None,
         kind=s.get("kind", ""), action=str(s.get("action", "")),
-        done=bool(s.get("done")), replayed=bool(s.get("replayed")), probed=probes,
-        missing="" if lean else _missing(light, screen, s, variant, platform),
-        grew=text_grew(light, screen)
-        if variant == LARGE_TEXT and light is not None and screen is not None
-        and not lean else None)
+        done=bool(s.get("done")), replayed=bool(s.get("replayed")),
+        probed=_probes(run, s, light, probed, lean),
+        missing="" if lean else _missing(light, screen, s, variant, platform))
 
 
-def _theme(run: RunSpace, variant: str, out: list[Step], lean: bool) -> tuple[str, str]:
-    """The theme the walk asked for and the one it saw. A captured way of seeing has its
-    own: for dark mode it is measured from the pictures, since an app that keeps a theme of
-    its own stays light when the phone goes dark, and light pictures must not be judged as
-    dark ones."""
-    if variant:
-        return (DARK, "" if lean else _theme_shown(out)) if variant == DARK else ("", "")
+def _probes(run: RunSpace, s: dict[str, Any], screen: Observation | None,
+            probed: dict[str, dict[str, Any]], lean: bool) -> dict[str, Any]:
+    """What the walk's probes found at this step. A step that was watched has its own
+    record, and keeps it: a message that came and went is of that moment. A step that was
+    not takes what was found the first time this kind of screen was watched, which may be
+    in an earlier journey."""
+    if lean:
+        return {}
+    own = read_probe(run, s.get("probe", ""))
+    if own or screen is None:
+        return own
+    return probed.get(kind_of(screen.elements), {})
+
+
+def _theme(run: RunSpace) -> tuple[str, str]:
+    """The theme a walk asked for and the one it saw, as the walk recorded them."""
     theme = (read_json(run.meta).get("extra") or {}).get("theme") or {}
     return str(theme.get("wanted", "")), str(theme.get("seen", ""))
 
@@ -131,12 +139,20 @@ def _shown(run: RunSpace, variant: str, lean: bool = False, platform: PlatformPr
     return found
 
 
-def _theme_shown(steps: list[Step]) -> str:
-    """The theme most of these pictures plainly show ("light" or "dark"; "" when none
-    plainly shows either)."""
-    themes = Counter(theme_of(step.picture()) for step in steps if step.picture is not None)
-    themes.pop("", None)
-    return themes.most_common(1)[0][0] if themes else ""
+def _in_dark(steps: list[Step]) -> tuple[str, list[Step]]:
+    """The theme most of the pictures kept in dark mode plainly show ("light" or "dark";
+    "" when none plainly shows either), and the steps to judge as dark. It is measured
+    from the pictures: an app that keeps a theme of its own stays light when the phone
+    goes dark, and light pictures must not be judged as dark ones. So where most went
+    dark, a screen that still came out light (a welcome screen that is light in every
+    theme) has no dark picture: it is left out, not judged again as if it were dark."""
+    themes = [theme_of(step.picture()) if step.picture is not None else "" for step in steps]
+    counted = Counter(theme for theme in themes if theme)
+    seen = counted.most_common(1)[0][0] if counted else ""
+    if seen == DARK:
+        steps = [replace(step, screen=None, picture=None) if theme == LIGHT else step
+                 for step, theme in zip(steps, themes, strict=True)]
+    return seen, steps
 
 
 def _missing(light: Observation | None, shown: Observation | None, step: dict[str, Any],
@@ -176,8 +192,9 @@ def direction(step: dict[str, Any]) -> str:
 
 
 def _probed(run: RunSpace) -> dict[str, dict[str, Any]]:
-    """What the walk's probes found, by kind of screen. A probe runs the first time a kind
-    of screen is seen, which may be before the journey that later shows it."""
+    """What the walk's probes found the first time each kind of screen was watched, for
+    the steps that were not watched themselves (`_probes`). A probe runs the first time a
+    kind of screen is seen, which may be before the journey that later shows it."""
     found: dict[str, dict[str, Any]] = {}
     for s in read_steps(run):
         data = read_probe(run, s.get("probe", ""))

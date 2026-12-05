@@ -14,7 +14,9 @@ measured without guessing what a designer meant:
 
 An icon below 3 to 1 fails. A text field whose edge is below it is one to look at, not a
 failure: the rule asks for an edge only when people need it to tell that it is a field, and
-a field's hint text or a search bar's place on the screen often does that.
+a field's hint text or a search bar's place on the screen often does that. A field that
+draws no edge of its own at all (a bare field inside a search bar's pill) is not measured:
+the rule does not ask a field to have an edge, and what shows it is the pill around it.
 
 A part with something drawn over it (a panel, a sheet, a menu) is not measured: what is in
 its box is the thing on top. The screen's elements come in the order they are drawn, so an
@@ -113,7 +115,7 @@ def _kind(e: Element, size: tuple[int, int]) -> str:
 
 def _name(e: Element) -> str:
     named = e.desc.strip() or e.text.strip() or e.short_id
-    return " ".join((named or e.kind).split())[:60]
+    return " ".join((named or f"no name ({e.kind})").split())[:60]
 
 
 def _box(image: Any, e: Element) -> Any | None:
@@ -145,7 +147,8 @@ def _field(image: Any, e: Element, underlined: bool = True) -> tuple[float, RGB,
     its edge, or by the line it draws under its text (`underlined`: on a platform whose
     fields draw one), whichever stands out more. The line is looked for where it is: a
     classic Android field draws it a few pixels above the bottom of its box, not on it,
-    where the ring along the edge would miss it."""
+    where the ring along the edge would miss it. None when none of the three stands out
+    at all: the field draws no edge of its own, and there is nothing to measure."""
     width, height = image.size
     x1, y1, x2, y2 = e.bounds
     outside = _merge([image.crop(r) for r in _ring(x1 - EDGE, y1 - EDGE, x2 + EDGE, y2 + EDGE,
@@ -164,7 +167,8 @@ def _field(image: Any, e: Element, underlined: bool = True) -> tuple[float, RGB,
     line = field_line(inside) if underlined else None
     underline = line[1] if line is not None else around
     best = max((fill, border, underline), key=lambda c: ratio(c, around))
-    return ratio(best, around), best, around
+    value = ratio(best, around)
+    return None if value < NOTHING_DRAWN else (value, best, around)
 
 
 def _ring(x1: int, y1: int, x2: int, y2: int, width: int, height: int

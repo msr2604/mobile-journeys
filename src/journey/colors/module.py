@@ -5,6 +5,13 @@ looking at the screen as people with other colour vision see it. It can be given
 light walk, or a walk made with the phone in dark mode ("colours:dark"): the judging is
 the same, the screens differ.
 It also judges one screenshot from anywhere.
+
+A review is kept for the rest of a command and used again only for the same screen with
+the same words on it. Two screens of one kind with other words (two articles) are two
+reviews: one's findings are never filed under the other's name.
+
+Its summary says how many of the texts had their contrast measured. The rest lie over a
+picture, or showed no contrast where they should be, and were left to the model's eye.
 """
 
 from journey.colors.contrast import can_measure
@@ -26,6 +33,7 @@ from journey.module import (
     unfinished,
     verdict_of,
 )
+from journey.screen import signature
 
 STUCK = "colours_stuck"
 NEEDS_PILLOW = ("colours measures contrast and makes the colour-vision views with Pillow, "
@@ -65,9 +73,11 @@ def _judge(tools: Tools, walked: Walked) -> Result:
                            "setting of its own that could not be switched. Set it to follow "
                            "the phone, then walk again")
     findings: list[Finding] = []
-    cost, reviewed, skipped, measured, parts = 0.0, 0, 0, 0, 0
+    cost, reviewed, skipped, texts, measured, parts = 0.0, 0, 0, 0, 0, 0
     for key, step in screens(walked):
-        memo = ("colours", walked.walk, key)     # a kind of screen is reviewed once a command
+        # a screen is reviewed once a command: the same kind of screen with the same words
+        memo = ("colours", walked.walk, key,
+                signature(step.screen.elements) if step.screen else "")
         if memo not in tools.memo and step.picture is not None:
             try:
                 found = review(tools.model(), step.picture(),
@@ -82,7 +92,8 @@ def _judge(tools: Tools, walked: Walked) -> Result:
             tools.memo[memo] = found
         found = tools.memo[memo]
         reviewed += 1
-        measured += len(found.measured)
+        texts += len(found.measured)
+        measured += sum(1 for m in found.measured if not (m.over_picture or m.hidden))
         parts += len(found.parts)
         findings += findings_of(found, step.name)
     halted = stuck(walked, STUCK)
@@ -96,11 +107,13 @@ def _judge(tools: Tools, walked: Walked) -> Result:
                else f"{reviewed} screens reviewed, none fail")
     if halted is not None:
         summary += "; and the walk could not be finished this way"
+    if texts:
+        summary += f"; contrast was measured on {measured} of {texts} texts"
     return Result(verdict_of(findings), summary
                   + (f"; {skipped} could not be reviewed" if skipped else "")
                   + cut_short(walked),
-                  tuple(findings), {"screens": reviewed, "texts_measured": measured,
-                                    "parts_measured": parts}, cost)
+                  tuple(findings), {"screens": reviewed, "texts": texts,
+                                    "texts_measured": measured, "parts_measured": parts}, cost)
 
 
 def _judge_shot(tools: Tools, shot: Shot) -> Result:
@@ -109,8 +122,9 @@ def _judge_shot(tools: Tools, shot: Shot) -> Result:
     found = review(tools.model(), shot.png, shot.screen.elements if shot.screen else (),
                    tools.platform, shot.screen.units_per_pixel if shot.screen else None)
     findings = findings_of(found, shot.name)
+    measured = sum(1 for m in found.measured if not (m.over_picture or m.hidden))
     return Result(verdict_of(findings), found.summary, tuple(findings),
-                  {"texts_measured": len(found.measured),
+                  {"texts": len(found.measured), "texts_measured": measured,
                    "parts_measured": len(found.parts), "views": list(found.views),
                    "notes": list(found.notes)}, found.cost_usd)
 
@@ -122,7 +136,9 @@ COLOURS = Module(
     who="people with low vision or who see colour differently",
     judge=_judge, judge_shot=_judge_shot, walks=("light", "dark"),
     # faint text is 1.4.3, a faint icon, outline or state mark 1.4.11. Something that
-    # vanishes once its colour is gone was set apart by colour alone: 1.4.1.
+    # "vanishes" for people who see colour differently is hard for them to see; that is a
+    # finding, but no A or AA rule asks for it (1.4.1 is about meaning told by colour
+    # alone, which is "colour_only"), so it is kept off the scorecard.
     # "low_contrast" is the one kind reviews made before colours-3 gave for both faint
     # text and faint parts; it stays under 1.4.11, where it always was, since which it
     # was is not saved and filing it under both rules would count it twice.
@@ -130,5 +146,5 @@ COLOURS = Module(
            "low_contrast_text": ("1.4.3",), "icon_contrast": ("1.4.11",),
            "field_contrast": ("1.4.11",), "low_contrast_part": ("1.4.11",),
            "colour_only": ("1.4.1",), "states_look_alike": ("1.4.1",),
-           "vanishes": ("1.4.1",), "low_contrast": ("1.4.11",)},
+           "low_contrast": ("1.4.11",)},
     version=VERSION)

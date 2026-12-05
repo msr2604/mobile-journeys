@@ -122,7 +122,7 @@ def test_only_the_picked_modules_run_for_each_journey_and_are_kept(tmp_path: Pat
     assert (reader["module"], reader["walk"], reader["run"]) == ("reader", "light", "run-1")
     assert builder.read_results(space)["journeys"] == results["journeys"]
     assert "Search and read: Screen reader, replayed: check" in said
-    assert "Open the menu: Keyboard and switch: fails" in said
+    assert "Open the menu: Keyboard: fails" in said
 
 
 def test_the_scorecard_is_rebuilt_with_every_result(tmp_path: Path) -> None:
@@ -162,7 +162,7 @@ def test_an_unchanged_result_is_kept_and_not_judged_again(tmp_path: Path) -> Non
     space, _ = app_with_run(tmp_path)
     first = run_modules(space, "words", journey_ids=("search",))
     filed = of(first, "search", "words")
-    assert (filed["run"], filed["light_run"], filed["version"]) == ("run-1", "", "words-1")
+    assert (filed["run"], filed["light_run"], filed["version"]) == ("run-1", "", "words-2")
     llm, said = model(), []
     again = run_modules(space, "words", llm, ("search",), say=said.append)
     assert llm.requests == []                                # the model is not called
@@ -864,7 +864,7 @@ def test_the_build_and_scorecard_commands(tmp_path: Path, monkeypatch: Any,
     capsys.readouterr()
     assert main(["build", "wikipedia", "--with", "keys", "--no-walk"]) == 0   # no model, no phone
     out = capsys.readouterr().out
-    assert "Open the menu: Keyboard and switch: fails" in out
+    assert "Open the menu: Keyboard: fails" in out
     assert "build: 2 journeys have results" in out
     assert main(["scorecard", "wikipedia", "--save", str(tmp_path / "card.md")]) == 0
     text = (tmp_path / "card.md").read_text()

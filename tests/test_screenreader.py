@@ -7,12 +7,13 @@ from types import SimpleNamespace
 from typing import Any
 
 from fakes import PNG, FakeLLM, FakePhone, FakeScreen, el
-from journey import pipeline
+from journey import modules, pipeline
 from journey.book import write_json
 from journey.catalog import Platform, find_app
 from journey.config import Settings
 from journey.device.android import uitree
 from journey.llm import Request
+from journey.module import Shot, Tools
 from journey.platform import IOS
 from journey.screen import Element, Observation, screen_from_dict, screen_to_dict
 from journey.screenreader import StepView, announce, audit, find, stop_for, walk
@@ -57,7 +58,7 @@ def test_a_control_with_no_name_blocks_and_vague_names_hinder() -> None:
         el(3, "Share", bounds=(0, 300, 200, 500)),
         el(4, "", cls="android.widget.ImageButton", enabled=False, bounds=(0, 600, 200, 800))))
     kinds = {(f.kind, f.severity, f.index) for f in report.findings}
-    assert ("unlabeled", "blocks", 0) in kinds
+    assert ("unlabeled_image", "blocks", 0) in kinds       # an icon: no text alternative either
     assert ("vague_label", "hinders", 1) in kinds          # a bare number says nothing
     assert ("vague_label", "hinders", 2) in kinds          # a resource name leaked through
     assert not [f for f in report.findings if f.index in (3, 4)]   # fine; disabled is skipped
@@ -74,8 +75,8 @@ def test_controls_with_the_same_name_cannot_be_told_apart() -> None:
 
 def test_a_small_target_is_measured_in_points() -> None:
     # at 480 dpi a point is 3 pixels: 60 pixels are 20 points, 90 pixels 30
-    report = audit(screen(el(0, "Close", bounds=(0, 0, 60, 60)),
-                          el(1, "Help", bounds=(62, 0, 152, 90)),      # right beside it
+    report = audit(screen(el(0, "Close", bounds=(100, 100, 160, 160)),
+                          el(1, "Help", bounds=(162, 100, 252, 190)),  # right beside it
                           el(2, "Open", bounds=(0, 200, 400, 400)), units=XXHDPI))
     small = [f for f in report.findings if f.kind == "small_target"]
     tight = [f for f in report.findings if f.kind == "tight_target"]
@@ -167,14 +168,33 @@ def test_a_needed_control_with_no_name_blocks_without_asking_the_model() -> None
     assert seen == []
 
 
-def test_picking_another_control_is_misled_and_picking_none_is_lost() -> None:
+def test_picking_another_control_is_misled_and_picking_none_is_not_checked() -> None:
+    """One listen that picks nothing ("I'm already on the target screen") does not show
+    the control cannot be found by ear: the control is there, with a name. That step is
+    not checked, never a block."""
     misled = walk(listener([1], []), "Saved", "", [
         StepView(HOME, "tap", target=4, name="Home", leads_to="Saved list")])
     assert (misled.verdict, misled.steps[0].outcome) == ("hard", "misled")
     assert misled.steps[0].picked == "Search Wikipedia, button"
-    lost = walk(listener([-1], []), "Saved", "", [
+    none = walk(listener([-1], []), "Saved", "", [
         StepView(HOME, "tap", target=4, name="Home", leads_to="Saved list")])
+    assert (none.verdict, none.steps[0].outcome) == ("not checked", "not checked")
+    assert "the listener picked nothing" in none.summary
+    # lost is for a control that is not among the screen reader's stops at all
+    lost = walk(listener([], []), "Saved", "", [
+        StepView(HOME, "tap", target=0, name="Home", leads_to="Saved list")])
     assert (lost.verdict, lost.steps[0].outcome) == ("blocked", "lost")
+
+
+def test_a_pick_the_listener_was_not_sure_of_is_not_checked() -> None:
+    """"The task does not say which length": a pick the listener was unsure of shows an
+    unclear task, not a misleading name."""
+    def unsure(request: Request) -> dict[str, Any]:
+        return {"pick": 1, "sure": False, "trouble": "the task does not say which"}
+
+    result = walk(FakeLLM(unsure), "Saved", "", [
+        StepView(HOME, "tap", target=4, name="Home", leads_to="Saved list")])
+    assert (result.verdict, result.steps[0].outcome) == ("not checked", "not checked")
 
 
 def test_a_journey_with_nothing_to_check_says_so() -> None:
@@ -210,6 +230,102 @@ def test_a_switch_inside_its_row_is_read_with_the_row() -> None:
     alone = screen(el(0, "", cls="android.widget.Switch", checkable=True,
                       bounds=(900, 440, 1040, 580)))
     assert [f.kind for f in audit(alone).findings] == ["unlabeled"]    # a switch with no row
+
+
+def test_a_switch_that_is_its_own_stop_in_a_named_row_is_found_by_its_row() -> None:
+    """A settings row whose switch is a stop of its own: the row is read out with its name
+    and pressing it flips the switch. Nobody is blocked, and a switch is not a picture
+    (1.1.1): a switch with no name and no row is filed as unlabeled, under 4.1.2 only."""
+    row = el(0, "Show link previews", cls="android.widget.LinearLayout",
+             bounds=(0, 400, 1080, 560))
+    switch = el(1, "", cls="androidx.appcompat.widget.SwitchCompat", checkable=True,
+                checked=True, bounds=(900, 440, 1040, 520))
+    settings = screen(row, switch)
+    assert [s.text for s in announce(settings.elements)][1] == "unlabeled, switch, checked"
+    assert [f.kind for f in audit(settings).findings if f.severity == "blocks"] == []
+    replay = walk(listener([1], []), "Turn off previews", "", [
+        StepView(settings, "tap", target=1, name="Settings", leads_to="Previews off")])
+    assert (replay.verdict, replay.steps[0].outcome) == ("can be done", "found")
+    rules = modules.rules()["reader"]
+    assert rules["unlabeled"] == ("4.1.2",)
+    assert rules["unlabeled_image"] == ("1.1.1", "4.1.2")      # an icon with no name
+    icon = audit(screen(el(0, "", cls="android.widget.ImageButton", bounds=(400, 400, 560, 560))))
+    assert [f.kind for f in icon.findings] == ["unlabeled_image"]
+
+
+def test_a_reading_order_that_jumps_is_filed_once() -> None:
+    assert modules.rules()["reader"]["order_jump"] == ("1.3.2",)
+
+
+def test_a_row_cut_off_by_its_list_is_neither_small_nor_unlabeled() -> None:
+    """A row scrolled almost out of its list shows a strip 14 points tall, and its label
+    has scrolled away: that is how a list looks, not a small or a nameless control."""
+    listed = el(0, "", cls="androidx.recyclerview.widget.RecyclerView", clickable=False,
+                scrollable=True, bounds=(0, 300, 1080, 2000))
+    above = el(1, "Moon", bounds=(42, 1800, 1038, 1963))
+    cut = el(2, "Earth", bounds=(42, 1963, 1038, 2000))           # 14 points showing
+    nameless = el(3, "", cls="android.widget.LinearLayout", bounds=(0, 300, 1080, 330))
+    report = audit(screen(listed, above, cut, nameless))
+    assert [(f.kind, f.index) for f in report.findings
+            if f.kind in ("small_target", "unlabeled")] == []
+
+
+def test_web_content_is_not_judged_and_the_result_says_so() -> None:
+    """The simulated reader does not model a web page inside the app (TalkBack hands it to
+    the browser engine): nothing in it is a finding, and a step that used it is not
+    checked. What the app draws over the page is judged as before."""
+    page = screen(
+        el(0, "", cls="android.webkit.WebView", clickable=False, bounds=(0, 200, 1080, 2200)),
+        el(1, "", cls="android.view.View", bounds=(910, 1252, 1039, 1380)),     # no name
+        el(2, "tidal forces", cls="android.view.View", bounds=(391, 1974, 593, 2026)),
+        el(3, "", cls="android.widget.ImageButton", resource_id="com.example:id/up",
+           bounds=(0, 60, 140, 190)))                                           # the app's own
+    report = audit(page)
+    assert report.embedded == frozenset({1, 2})
+    assert [(f.kind, f.index) for f in report.findings if f.severity == "blocks"] == [
+        ("unlabeled_image", 3)]
+    assert not [f for f in report.findings if f.index in (1, 2)]
+    assert report.to_dict()["not_judged"] == 2
+    replay = walk(listener([], []), "Read", "", [
+        StepView(page, "tap", target=2, name="Article", leads_to="Tides")])
+    assert replay.steps[0].outcome == "not checked"
+    assert "web page" in replay.steps[0].why
+    reader = modules.find("reader")
+    assert reader.judge_shot is not None
+    shot = reader.judge_shot(Tools(None), Shot(PNG, page, "Article"))
+    assert "2 items are web content and were not judged" in shot.summary
+
+
+def test_map_pins_are_not_held_to_the_target_size() -> None:
+    """A pin is where it is because of what it marks (2.5.8's essential exception), so
+    hundreds of small pins are not small targets. Their names are still heard."""
+    pins = [el(i, "Map Marker", cls="android.view.View",
+               bounds=(100 + 40 * i, 500, 130 + 40 * i, 530)) for i in range(1, 6)]
+    shown = screen(el(0, "", desc="Google Map", cls="android.view.TextureView",
+                      clickable=False, bounds=(0, 0, 1080, 2400)), *pins)
+    kinds = {f.kind for f in audit(shown).findings}
+    assert "small_target" not in kinds
+    assert "same_label" in kinds
+
+
+def test_a_control_past_the_stops_the_listener_hears_is_not_checked() -> None:
+    """The listener hears the first 120 stops. A control after them cannot be picked, and
+    that is the tool's limit, not the app's: not checked, and no model is asked."""
+    seen: list[Request] = []
+    elements = marker_map(300)
+    replay = walk(listener([-1], seen), "Stop details", "", [
+        StepView(screen(*elements), "tap", target=300, name="Map", leads_to="Stop")])
+    assert replay.steps[0].outcome == "not checked"
+    assert seen == []
+
+
+def test_a_tap_on_a_point_with_no_element_is_said_not_checked() -> None:
+    replay = walk(listener([4], []), "Saved", "", [
+        StepView(HOME, "tap", target=4, name="Home", leads_to="Saved list"),
+        StepView(HOME, "tap", target=-1, name="Home", leads_to="Saved list")])
+    assert replay.verdict == "can be done"
+    assert [s.outcome for s in replay.steps] == ["found", "not checked"]
+    assert "1 steps were not checked" in replay.summary
 
 
 def test_a_nameless_frame_around_other_items_is_not_a_stop() -> None:
@@ -400,7 +516,8 @@ def test_a_screen_saved_without_its_density_is_measured_by_a_guess_that_says_so(
     # on iOS the same pixels are fewer points: 390 across instead of 412
     on_ios = [f for f in audit(old, platform=IOS).findings if f.kind == "tight_target"]
     assert [f.index for f in on_ios] == [1]  # 126 px is 45.5 points: over iOS's 44
-    assert "is about 38 by 38 points (a guess" in on_ios[0].detail
+    # 37.9 points: a size is cut to a whole point, never rounded up to look bigger
+    assert "is about 37 by 37 points (a guess" in on_ios[0].detail
 
 
 # ---- a long screen, read in parts -------------------------------------------------------------

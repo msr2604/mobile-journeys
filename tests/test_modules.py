@@ -14,7 +14,8 @@ from journey import builder, modules
 from journey.builder.steps import from_steps
 from journey.errors import ConfigError
 from journey.explore import Recorder, missing_from
-from journey.layout.module import pushed_off, same_size
+from journey.layout import LAYOUT
+from journey.layout.module import pushed_off
 from journey.llm import Request
 from journey.localization import leftovers, maybe_keys, right_to_left, same_as
 from journey.localization import review as review_language
@@ -43,7 +44,7 @@ from journey.module import (
 )
 from journey.platform import ANDROID
 from journey.safety.identity import SCREEN_ONLY, identity, receiver
-from journey.screen import Element, Observation, kind_of, text_grew
+from journey.screen import Element, Observation, kind_of, texts_of
 from journey.workspace import RunSpace
 
 APP = "com.example"
@@ -290,6 +291,11 @@ def test_the_localization_module_judges_a_walk_in_a_language_or_one_shot() -> No
 def test_localization_is_not_on_the_accessibility_scorecard() -> None:
     assert "localization" not in modules.rules()
     assert modules.find("localization").rules == {}
+    filed = {"journeys": {"a": {"name": "A", "results": {"localization:fr": {
+        "module": "localization", "verdict": "fails",
+        "findings": [{"kind": "untranslated", "severity": "serious", "detail": "Home"}]}}}}}
+    card = builder.scorecard(filed, modules.rules())
+    assert "localization" not in card.checks_run          # not a check of the WCAG card
 
 
 # ---- the guard for a walk in another language ---------------------------------------------------
@@ -461,10 +467,18 @@ def test_a_walk_by_ear_that_something_else_stopped_is_not_a_failure() -> None:
             "a", "A", ended="blocked", stopped_by=stopped_by, walk="by-ear",
             outcome="could not go on", reference=reference))
 
-    assert ended("other").verdict == FAILS                   # plain got through, by ear did not
+    # plain got through and by ear found no way on: a place to look, not a failure. A model
+    # that could not finish with no picture does not show that a person could not
+    stuck = ended("stuck")
+    assert (stuck.verdict, [(f.kind, f.severity) for f in stuck.findings]) == (
+        CHECK, [("blind_stuck", MINOR)])
+    assert ended("not_offered").verdict == CHECK
+    # "I ran out of moves" and other stops say nothing about doing it by ear
+    assert ended("other").verdict == UNKNOWN
+    assert ended("app_error").verdict == UNKNOWN
     assert ended("guard").verdict == UNKNOWN                 # journey's own guard stopped it
     assert ended("sign_in").verdict == UNKNOWN               # it needs an account either way
-    assert ended("other", reference=None).verdict == UNKNOWN # nothing to compare with
+    assert ended("stuck", reference=None).verdict == UNKNOWN # nothing to compare with
 
 
 def test_words_with_no_words_to_read_are_not_called_plain() -> None:
@@ -546,22 +560,29 @@ def test_a_control_the_journey_used_that_the_largest_text_pushed_off_is_a_place_
     assert '"Save", which this step uses, is not on the screen' in found[0].detail
 
 
-def test_text_that_did_not_grow_at_the_largest_size_is_measured_not_guessed() -> None:
-    """A model shown one picture cannot see that nothing grew: with nothing bigger, nothing
-    looks small. The two saved screens say it: the same texts, in boxes no taller."""
-    def page(scale: float) -> Observation:
-        return screen(*(el(i, name, clickable=False, resource_id=f"com.example:id/t{i}",
-                           bounds=(40, 200 * i, 900, 200 * i + int(60 * scale)))
-                        for i, name in enumerate(("Title", "Subtitle", "Body text"))))
+def test_boxes_that_stayed_as_tall_do_not_say_the_text_did_not_grow() -> None:
+    """An article under fixed bars: the only texts found again with the largest text are
+    the bars' own, in boxes of a fixed height. That was once filed as "no text on this
+    screen is bigger", which the picture plainly denied. Box heights cannot say it, so
+    code no longer does; text that stayed small is the model's to see, and is one to
+    look at."""
+    def bars(shot: int) -> Observation:
+        return screen(*(el(i, name, resource_id=f"com.example:id/t{i}",
+                           bounds=(216 * i, 2148, 216 * i + 216, 2337))
+                        for i, name in enumerate(("Save", "Language", "Find in article"))))
 
-    assert text_grew(page(1), page(2)) is True
-    assert text_grew(page(1), page(1)) is False
-    assert text_grew(page(1), screen(el(0, "Other"))) is None    # too little in common to say
-    same = Walked("a", "A", steps=(Step("Home", grew=False), Step("Home", grew=False),
-                                   Step("Settings", grew=True), Step("About")))
-    found = same_size(same)
-    assert [(f.kind, f.severity, f.where) for f in found] == [("same_size", "serious", "Home")]
-    assert modules.rules()["layout"]["same_size"] == ("1.4.4",)
+    large = Walked("a", "A", walk="large-text", ended="completed",
+                   steps=(step(bars(2), "Article"),))
+    nothing = FakeLLM(lambda r: {"findings": [], "summary": "fine"})
+    assert LAYOUT.judge is not None
+    assert LAYOUT.judge(Tools(nothing), large).findings == ()
+    assert "same_size" not in modules.rules()["layout"]
+    small = FakeLLM(lambda r: {"summary": "one", "findings": [
+        {"kind": "did_not_grow", "where": "bottom bar", "what": "labels stayed small",
+         "severity": "serious"}]})
+    found = LAYOUT.judge(Tools(small), large)
+    assert [(f.kind, f.severity) for f in found.findings] == [("did_not_grow", MINOR)]
+    assert found.verdict == CHECK
 
 
 def test_dark_pictures_that_are_light_are_not_judged_as_dark(tmp_path: Path) -> None:
@@ -590,6 +611,86 @@ def test_dark_pictures_that_are_light_are_not_judged_as_dark(tmp_path: Path) -> 
                            variant="dark")
         assert (found.walked.theme, found.walked.theme_seen) == ("dark", shown)
         assert found.walked.wrong_theme == ("light" if shown == "light" else "")
+
+
+def test_in_a_dark_walk_a_screen_that_stayed_light_is_not_judged_as_dark(tmp_path: Path) -> None:
+    """Most screens went dark, but a welcome screen is light in every theme: it has no
+    dark picture, and judging its light one again would file the light findings twice."""
+    image = pytest.importorskip("PIL.Image")
+
+    def flat(shade: int) -> bytes:
+        out = io.BytesIO()
+        image.new("RGB", (48, 96), (shade, shade, shade)).save(out, format="PNG")
+        return out.getvalue()
+
+    run = RunSpace(tmp_path / "run")
+    (run.root / "shots").mkdir(parents=True)
+    recorder = Recorder(run)
+    steps = []
+    for n, (name, shade) in enumerate((("Welcome", 245), ("Home", 18), ("Search", 18)), 1):
+        shown = screen(el(0, name, resource_id=f"com.example:id/{name.lower()}"),
+                       el(1, "Menu", resource_id="com.example:id/menu"))
+        tree = recorder.save_tree(n, shown)
+        dark = recorder.save_variant(n, "dark", replace(shown, png=flat(shade)), True,
+                                     frame_of(shown.elements))
+        steps.append({"journey_id": "a", "screen": name, "tree": tree, "shot": "",
+                      "done": True, "kind": "tap", "target": 0, "variants": {"dark": dark}})
+    run.steps.write_text("".join(json.dumps(s) + "\n" for s in steps))
+    found = from_steps(run, "dark", {"id": "a"}, {"status": "completed"}, steps,
+                       variant="dark")
+    assert found.walked.theme_seen == "dark"
+    assert [s.picture is not None for s in found.walked.steps] == [False, True, True]
+
+
+def test_every_watched_step_keeps_what_its_watch_found(tmp_path: Path) -> None:
+    """A screen of one kind is watched again later: a message that came and went is of
+    that moment, so a later watch is not shadowed by the first. The same finding seen on
+    two steps of a journey is one finding."""
+    run = RunSpace(tmp_path / "run")
+    (run.root / "shots").mkdir(parents=True)
+    recorder = Recorder(run)
+    home = screen(el(0, "Search", resource_id="com.example:id/search"),
+                  el(1, "Menu", resource_id="com.example:id/menu"))
+    tree = recorder.save_tree(1, home)
+    gone = {"kind": "vanishing_message", "detail": "\"Undo\" was shown for 6 s"}
+    probes = [recorder.save_probe(1, {"motion": {"findings": []}}),
+              recorder.save_probe(2, {"motion": {"findings": [gone]}}),
+              recorder.save_probe(3, {"motion": {"findings": [gone]}})]
+    steps = [{"journey_id": "a", "screen": name, "tree": tree, "shot": "", "done": True,
+              "kind": "tap", "target": 0, "probe": probe}
+             for name, probe in zip(("Home", "Home after saving", "Home again"), probes,
+                                    strict=True)]
+    run.steps.write_text("".join(json.dumps(s) + "\n" for s in steps))
+    found = from_steps(run, "motion", {"id": "a"}, {"status": "completed"}, steps,
+                       variant="motion")
+    motion = modules.find("motion")
+    assert motion.judge is not None
+    result = motion.judge(Tools(None), found.walked)
+    assert [(f.kind, f.where) for f in result.findings] == [
+        ("vanishing_message", "Home after saving")]
+    assert result.verdict == CHECK
+
+
+def test_words_read_only_what_the_screen_shows() -> None:
+    """A content description is read out, not shown ("Open navigation drawer" on a menu
+    icon): it is not the app's wording on screen. A screen that gives its words only as
+    descriptions (Flutter) is the exception."""
+    native = screen(el(0, "Saved articles", clickable=False),
+                    el(1, "Reading lists", clickable=False),
+                    el(2, "", desc="Open navigation drawer"))
+    seen: list[Request] = []
+    words = modules.find("words")
+    assert words.judge is not None
+    words.judge(Tools(quiet(seen)), Walked("a", "A", ended="completed", steps=(step(native),)))
+    assert "Saved articles" in seen[0].prompt
+    assert "Open navigation drawer" not in seen[0].prompt
+    flutter = screen(el(0, "", desc="Search a product"), el(1, "", desc="Scan"))
+    assert texts_of(flutter.elements, spoken=False) == ["Search a product", "Scan"]
+
+
+def test_walking_by_ear_is_said_to_use_a_model() -> None:
+    """Judging the walk is code, but every move of the walk was the model's."""
+    assert modules.find("by-ear").uses_model
 
 
 def test_a_row_under_two_panels_of_one_size_has_one_name_whichever_is_on_top() -> None:

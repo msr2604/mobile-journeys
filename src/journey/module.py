@@ -116,8 +116,6 @@ class Step:
     probed: Mapping[str, Any] = field(default_factory=dict)  # what the walk's probes found here
     missing: str = ""                            # the control this move used, by name, when
     #                                              this way of seeing its screen lacks it
-    grew: bool | None = None                     # with the largest text: did any text on
-    #                                              this screen get bigger (None: not known)
 
 
 @dataclass(frozen=True, slots=True)

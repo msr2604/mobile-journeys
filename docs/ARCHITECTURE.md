@@ -272,7 +272,7 @@ So any part can be lifted into a repository of its own with exactly the parts it
 | Layout | `layout/` | does a screen still fit with the largest text | `screen`, `llm`, `module` | **yes**, with those |
 | Words | `words/` | a model's review of the app's own words | `screen`, `llm`, `module` | **yes**, with those |
 | Localization | `localization/` | is a screen properly shown in another language | `screen`, `llm`, `module` | **yes**, with those |
-| Keys | `keys/` | can each step be done with a keyboard or a switch | `screen`, `module` | **yes**, with those |
+| Keys | `keys/` | can each step be done with a keyboard | `screen`, `module` | **yes**, with those |
 | Motion | `motion/` | does a screen move by itself or show messages that vanish | `screen`, `module` | **yes**, with those |
 | Scorecard | `scorecard/` | findings laid against the WCAG 2.2 rules | nothing | **yes**, alone |
 | Module list | `modules.py` | every module, and how one is picked by name | the modules | no: it is the list |

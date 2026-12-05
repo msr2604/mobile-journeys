@@ -5,12 +5,17 @@ judges one screenshot, given the screen's elements: what is read out and what is
 
 BY_EAR brings its own walk: the agent walks the journey with no picture, only what a
 screen reader says (`ByEar`). Its verdict is how that walk ended; the walk's own second
-look, made from the screenshots, is what confirms it.
+look, made from the screenshots, is what confirms it. A walk by ear that found no way on
+is something to look at, never a failure by itself: a model that could not finish with no
+picture does not show that a person could not. One that only ran out of moves, or was
+stopped by something else, is not checked.
 
 READER is the default: it needs no phone and costs one small call a step. BY_EAR is
 opt-in: the agent finds its own way with every move decided by the model, so it costs a
 full walk. It runs only when it is named.
 """
+
+from dataclasses import replace
 
 from journey.module import (
     BLOCKS,
@@ -31,13 +36,28 @@ from journey.module import (
 )
 from journey.screenreader.audit import audit
 from journey.screenreader.view import ByEar
-from journey.screenreader.walk import BLOCKED, CAN, HARD, VERSION, StepView, find, walk
+from journey.screenreader.walk import (
+    BLOCKED,
+    CAN,
+    HARD,
+    SKIPPED,
+    UNSURE,
+    VERSION,
+    StepView,
+    find,
+    walk,
+)
 
 NO_SCREENS = ("the walk did not save its screens, so nothing can be read out: walk the "
               "journey again")
 VERDICT = {CAN: PASSES, HARD: CHECK, BLOCKED: FAILS}
 SEVERITY = {"unlabeled": BLOCKS, "lost": BLOCKS, "misled": MINOR}
 HINTS = ("tight_target",)        # smaller than the platforms advise, but within the rule
+EMBEDDED = "web content"
+# The ways a walk by ear can end that say the way was not found by ear: no progress, or
+# the feature was not found ("" is a walk from before the reason was kept). Any other
+# stop (the agent's own "other", an app error, another app in front) says nothing of it.
+NO_WAY_BY_EAR = ("", "stuck", "not_offered")
 
 
 def _judge(tools: Tools, walked: Walked) -> Result:
@@ -71,10 +91,14 @@ def _judge(tools: Tools, walked: Walked) -> Result:
                 findings.append(Finding(f.kind, HINT if f.kind in HINTS else MINOR,
                                         r.screen, f.detail))
     verdict = VERDICT[replay.verdict]
-    if verdict == PASSES and any(f.severity != HINT for f in findings):
-        verdict = CHECK                          # it can be done, and there is something to fix
-    judged = [r for r in replay.steps if r.outcome != "skipped"]
-    return Result(verdict, replay.summary, tuple(findings),
+    unsure = any(r.outcome == UNSURE for r in replay.steps)
+    if verdict == PASSES and (unsure or any(f.severity != HINT for f in findings)):
+        verdict = CHECK              # it can be done, and there is something to fix or to check
+    judged = [r for r in replay.steps if r.outcome not in (SKIPPED, UNSURE)]
+    web = len({r.screen for r in replay.steps if r.not_judged})
+    summary = replay.summary + (f"; {EMBEDDED} on {web} of its screens was not judged"
+                                if web else "")
+    return Result(verdict, summary, tuple(findings),
                   {"steps": len(judged), "found": sum(r.outcome == "found" for r in judged)},
                   replay.cost_usd)
 
@@ -87,16 +111,19 @@ def _judge_shot(tools: Tools, shot: Shot) -> Result:
     findings = [Finding(f.kind, BLOCKS if f.severity == "blocks" else
                         HINT if f.kind in HINTS else MINOR, shot.name, f.detail)
                 for f in report.findings]
-    summary = (f"the screen reader stops on {len(report.stops)} items; "
-               f"{len(findings)} problems")
+    summary = (f"a simulated screen reader stops on {len(report.stops)} items; "
+               f"{len(findings)} problems"
+               + (f"; {len(report.embedded)} items are {EMBEDDED} and were not judged"
+                  if report.embedded else ""))
     cost = 0.0
     want = shot.options.get("want", "")
     if want:
         pick = find(tools.model(), shot.screen, want, platform=tools.platform)
         cost = pick.cost_usd
-        if pick.index < 0:
-            findings.append(Finding("lost", BLOCKS, shot.name,
-                                    f"by ear, nothing leads to “{want}”"
+        if pick.index < 0:                       # one listen: a place to look, not a block
+            findings.append(Finding("lost", MINOR, shot.name,
+                                    f"by ear, the listener found nothing that leads to "
+                                    f"“{want}”"
                                     + (f": {pick.trouble}" if pick.trouble else "")))
         summary += f". By ear, to get to “{want}”: " + (f"“{pick.heard}”" if pick.heard
                                                        else "nothing fits")
@@ -118,7 +145,7 @@ def _judge_by_ear(tools: Tools, walked: Walked) -> Result:
     if walked.ended == "unverified":
         return Result(CHECK, "the agent says it got there by ear, but the second look could "
                              f"not confirm it: {walked.outcome}"[:300], (), moves)
-    halted = stuck(walked, "blind_stuck")
+    halted = stuck(walked, "blind_stuck") if walked.stopped_by in NO_WAY_BY_EAR else None
     if halted is None:                           # stopped, but not by having no picture
         if walked.stopped_by == "precondition":
             return not_checked("the journey needs something first that the walk could not "
@@ -127,19 +154,27 @@ def _judge_by_ear(tools: Tools, walked: Walked) -> Result:
         why = walked.stopped_by.replace("_", " ") or "there is no light walk to compare with"
         return not_checked(f"the walk by ear ended early ({why}): that says nothing about "
                            "doing it by ear")
-    return Result(FAILS, f"by ear the walk got stuck: {walked.outcome}"[:300], (halted,), moves)
+    return Result(CHECK, f"by ear the walk found no way on: {walked.outcome}"[:300],
+                  (replace(halted, severity=MINOR),), moves)
 
 
 READER = Module(
     key="reader", label="Screen reader, replayed",
     about="Each step of the walk, judged by ear: only what a screen reader says.",
     who="blind people", judge=_judge, judge_shot=_judge_shot,
-    rules={"unlabeled": ("1.1.1", "4.1.2"), "lost": ("4.1.2",), "misled": ("2.4.6",),
+    # a control with no name has no name to be told (4.1.2); only a picture or an icon
+    # with none also lacks a text alternative (1.1.1): a switch or a text field is not
+    # non-text content. A reading order that jumps is filed once, under 1.3.2: whether it
+    # also breaks the focus order (2.4.3) is not tested.
+    rules={"unlabeled": ("4.1.2",), "unlabeled_image": ("1.1.1", "4.1.2"),
+           "lost": ("4.1.2",), "misled": ("2.4.6",),
            "vague_label": ("2.4.6",), "same_label": ("2.4.6",), "small_target": ("2.5.8",),
-           "order_jump": ("1.3.2", "2.4.3")}, version=VERSION)
+           "order_jump": ("1.3.2",)}, version=VERSION)
 
 BY_EAR = Module(
     key="by-ear", label="Walked by ear",
     about="The agent walks it again with no picture, only what a screen reader says.",
     who="blind people", judge=_judge_by_ear, walk="by-ear", walks=("by-ear",),
-    uses_model=False, opt_in=True, view=ByEar(), rules={"blind_stuck": ("4.1.2",)})
+    # judging its walk is code, but the walk asks the model at every move
+    uses_model=True, opt_in=True, view=ByEar(), rules={"blind_stuck": ("4.1.2",)},
+    version="2")

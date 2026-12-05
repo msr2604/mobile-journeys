@@ -32,7 +32,7 @@ from journey.module import parse_seen
 from journey.platform import ANDROID, PlatformProfile
 from journey.screen import Element
 
-VERSION = "colours-3"
+VERSION = "colours-4"
 PASSES, CHECK, FAILS = "passes", "check", "fails"
 KIND = ("colour_only", "states_look_alike", "low_contrast_text", "low_contrast_part",
         "text_over_picture", "vanishes", "other")

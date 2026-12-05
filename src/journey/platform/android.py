@@ -52,4 +52,6 @@ ANDROID = PlatformProfile(
     # a 48 dp control there is 126 px, which 411 would measure as 47.95, under 48.
     typical_width=412,
     toolkits=(VIEWS, COMPOSE),
+    map_names=("Google Map",),                   # Google's map is a TextureView named so
+    not_text_kinds=("ProgressBar", "SeekBar", "Image", "ImageView", "ImageButton"),
 )

@@ -9,7 +9,9 @@ The scorecard takes findings from any modules, each tagged with a kind ("unlabel
 ({"contrast": ("1.4.3",)}); the scorecard knows the rules themselves, and nothing about
 any module. For each rule that some module can speak to it says:
 
-- fails: a module found something that breaks it, with how much and where
+- fails: a module found something that breaks it, with how much and where. "How much"
+  is how many different findings there are: one that many journeys show (the same faint
+  text on a screen they all pass) is one finding, seen in that many journeys
 - to look at: a module found something a person should look at, which does not by
   itself show the rule is broken (a control that may only need scrolling to, a text
   field whose edge is faint). The modules say which of their findings are which.
@@ -55,13 +57,11 @@ CRITERIA = (
     Criterion("1.4.11", "Non-text Contrast", "AA",
               "icons, outlines and the marks that show a state stand out too"),
     Criterion("2.1.1", "Keyboard", "A",
-              "everything can be done with a keyboard or a switch"),
+              "everything can be done with a keyboard"),
     Criterion("2.2.1", "Timing Adjustable", "A",
               "nothing important disappears before a person can read it"),
     Criterion("2.2.2", "Pause, Stop, Hide", "A",
               "what moves by itself for more than 5 seconds can be paused"),
-    Criterion("2.4.3", "Focus Order", "A",
-              "moving through the screen follows its layout"),
     Criterion("2.4.6", "Headings and Labels", "AA",
               "names say what a thing is or does"),
     Criterion("2.5.1", "Pointer Gestures", "A",
@@ -69,10 +69,8 @@ CRITERIA = (
               "way"),
     Criterion("2.5.8", "Target Size (Minimum)", "AA",
               "controls are big enough to hit"),
-    Criterion("3.2.4", "Consistent Identification", "AA",
-              "the same thing has the same name everywhere"),
     Criterion("3.3.3", "Error Suggestion", "AA",
-              "an error says how to put it right, when that is known"),
+              "an error about what was typed or chosen says how to put it right"),
     Criterion("4.1.2", "Name, Role, Value", "A",
               "a screen reader can tell what every control is, and reach what a journey needs"),
 )
@@ -97,8 +95,8 @@ class Row:
     level: str
     means: str
     status: str                      # fails, to look at, no problem found, not checked
-    findings: int = 0
-    journeys: int = 0                # how many journeys it shows up in
+    findings: int = 0                # how many different findings, each counted once
+    journeys: int = 0                # how many journeys they show up in
     examples: list[str] = field(default_factory=list)
     covered_by: tuple[str, ...] = ()
 
@@ -145,7 +143,7 @@ def build(evidence: list[Evidence], rules: Rules,
                   else CLEAR if any(m in ran for m in covers) else UNCHECKED)
         examples = list(dict.fromkeys(_example(e) for e in against))[:MAX_EXAMPLES]
         rows.append(Row(id=c.id, name=c.name, level=c.level, means=c.means, status=status,
-                        findings=len(against),
+                        findings=len({(e.check, e.kind, e.detail) for e in against}),
                         journeys=len({e.journey for e in against if e.journey}),
                         examples=examples, covered_by=covers))
     return Scorecard(rows=rows, checks_run=tuple(sorted(ran)))

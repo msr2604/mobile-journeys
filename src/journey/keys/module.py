@@ -1,4 +1,4 @@
-"""The keyboard-and-switch check as a module (journey.module): `KEYS`.
+"""The keyboard check as a module (journey.module): `KEYS`.
 
 It judges a walked journey: can every control the walk used take focus, and did any step
 need a gesture a key cannot make? Given one screen's elements, it lists the controls on
@@ -65,19 +65,22 @@ def _judge_shot(tools: Tools, shot: Shot) -> Result:
         return not_checked("this screen does not say which controls can take focus")
     names = out_of_reach(shot.screen)
     findings = [Finding(UNREACHABLE, BLOCKS, shot.name,
-                        f"“{name}” cannot take focus, so a keyboard or a switch cannot get "
-                        "to it") for name in names]
+                        f"“{name}” does not say it can take focus, so a keyboard cannot "
+                        "get to it") for name in names]
     return Result(FAILS if findings else PASSES,
-                  f"{len(names)} controls on this screen cannot take focus" if names
-                  else "every named control on this screen can take focus", tuple(findings))
+                  f"{len(names)} controls on this screen do not say they can take focus"
+                  if names else "every named control on this screen says it can take focus",
+                  tuple(findings))
 
 
 KEYS = Module(
-    key="keys", label="Keyboard and switch",
-    about="Can every control it needs take focus, with no gesture a key cannot make?",
+    key="keys", label="Keyboard",
+    about="Does every control it needs say it can take focus, with no gesture a key "
+          "cannot make?",
     who="people who cannot use a touch screen", judge=_judge, judge_shot=_judge_shot,
     uses_model=False,
     # a swipe only a finger can make is a pointer gesture (2.5.1) and, like a long press
     # only a finger can make, something a keyboard cannot do (2.1.1): the two rules ask
     # for different ways round it, so a swipe counts on both
-    rules={UNREACHABLE: ("2.1.1",), GESTURE: ("2.5.1", "2.1.1"), HELD: ("2.1.1",)})
+    rules={UNREACHABLE: ("2.1.1",), GESTURE: ("2.5.1", "2.1.1"), HELD: ("2.1.1",)},
+    version="2")

@@ -39,7 +39,7 @@ class Element:
     checked: bool = False
     enabled: bool = True
     focused: bool = False
-    focusable: bool = False                     # a keyboard or a switch can move to it
+    focusable: bool = False                     # it says it can take keyboard focus
     password: bool = False
     selected: bool = False
     editable: bool = False
@@ -129,34 +129,6 @@ def _positive(value: object) -> float | None:
     return float(value)
 
 
-GREW = 1.1                   # a text box this much taller than before has grown
-MIN_TEXTS = 3                # fewer texts than this found on both screens: cannot be told
-
-
-def text_grew(before: Observation, after: Observation) -> bool | None:
-    """Did text get bigger from `before` to `after`, two looks at the same screen (the
-    second with a larger text size)? Measured on the texts both have: the same words in
-    an element of the same id. True when any of them stands in a taller box, False when
-    none does, None when too few texts can be found on both to say."""
-    def texts(obs: Observation) -> dict[tuple[str, str], int]:
-        found: dict[tuple[str, str], int] = {}
-        twice: set[tuple[str, str]] = set()
-        for e in obs.elements:
-            key = (e.resource_id, " ".join(e.text.split()))
-            if not key[1] or e.area <= 0:
-                continue
-            if key in found:
-                twice.add(key)                   # which one is which cannot be told
-            found[key] = e.bounds[3] - e.bounds[1]
-        return {key: height for key, height in found.items() if key not in twice}
-
-    was, now = texts(before), texts(after)
-    both = [key for key in was if key in now]
-    if len(both) < MIN_TEXTS:
-        return None
-    return any(now[key] >= was[key] * GREW for key in both)
-
-
 MIN_IDS = 2                  # with fewer distinct ids than this, ids cannot tell screens apart
 GRID = (4, 8)                # where a control sits, coarsely: columns across, rows down
 
@@ -222,13 +194,23 @@ def same_frame(a: list[Element] | tuple[Element, ...],
 
 MAX_TEXTS = 150
 MAX_TEXT_CHARS = 200
+FEW_TEXTS = 2                # a screen with fewer texts than this says its words another way
 
 
-def texts_of(elements: tuple[Element, ...] | list[Element]) -> list[str]:
-    """The distinct texts a screen shows, in order, each cut to a readable length."""
+def texts_of(elements: tuple[Element, ...] | list[Element], spoken: bool = True) -> list[str]:
+    """The distinct texts of a screen, in order, each cut to a readable length: what it
+    shows (each element's text) and what it has read out (each content description).
+
+    `spoken=False`: only the words the screen shows. A content description is read out by
+    a screen reader and is not on the screen ("Open navigation drawer" on a menu icon).
+    One kind of screen is the exception: a toolkit that gives its shown words as
+    descriptions and next to no text at all (Flutter). There the descriptions are what
+    the screen shows, and they are kept."""
+    if not spoken and sum(1 for e in elements if e.text.strip()) < FEW_TEXTS:
+        spoken = True
     seen: dict[str, None] = {}
     for e in elements:
-        for raw in (e.text, e.desc):
+        for raw in (e.text, e.desc) if spoken else (e.text,):
             words = " ".join(raw.split())[:MAX_TEXT_CHARS]
             if words:
                 seen.setdefault(words)

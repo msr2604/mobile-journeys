@@ -6,7 +6,11 @@ Four things real apps do that a naive reader gets wrong are handled here:
   item, and a focusable child inside a row is its own item, not part of the row's name)
 - menu and list items say clickable="false" although tapping them works (AdapterView)
 - Jetpack Compose puts a button's text beside the tappable box, not inside it: a nameless
-  tappable box takes the text that lies inside its area
+  tappable box takes the text that lies inside its area (but never text of another layer:
+  an article under a drawer's rows is not part of their names)
+- a text field's hint ("Search") is what an empty field shows and what TalkBack reads. A
+  native field gives it as its text; Flutter gives it apart (`hint`): it is read as the
+  empty field's text too
 """
 
 import re
@@ -40,7 +44,8 @@ def parse(xml: str) -> list[Element]:
             a = node.attrib
             cls = a.get("class", "")
             el = Element(
-                index=len(out), cls=cls, text=a.get("text", ""),
+                index=len(out), cls=cls,
+                text=a.get("text", "") or (a.get("hint", "") if _EDITABLE.search(cls) else ""),
                 desc=a.get("content-desc", ""), resource_id=a.get("resource-id", ""),
                 package=a.get("package", ""), bounds=_bounds(a.get("bounds", "")),
                 clickable=a.get("clickable") == "true",
@@ -80,10 +85,24 @@ def _reads_itself(el: Element) -> bool:
 
 
 def _name_by_area(elements: list[Element], owned: set[int]) -> None:
-    """Give a nameless tappable box the text of plain elements lying inside it (Compose)."""
+    """Give a nameless tappable box the text of plain elements lying inside it (Compose).
+
+    Text is part of a box's name only when the two are on one layer. So a box that has a
+    name from its own children takes no more (a drawer's row lying over an article), and
+    a box takes no text listed before the layer the box is in: something listed between
+    the two that holds the box and lies over the text (the drawer, or the page under a
+    tooltip's window)."""
     tappable = [e for e in elements if (e.clickable or e.long_clickable) and e.area > 0]
     if not tappable:
         return
+    nameless = {b.index for b in tappable if not b.label.strip()}
+
+    def under_its_layer(t: Element, box: Element) -> bool:
+        x1, y1, x2, y2 = box.bounds
+        return any(d.contains(*t.center) and d.bounds[0] <= x1 and d.bounds[1] <= y1
+                   and x2 <= d.bounds[2] and y2 <= d.bounds[3]
+                   for d in elements[t.index + 1:box.index])
+
     too_big = max(e.area for e in elements) * 0.6     # a dialog's outside is not a button
     for t in elements:
         text = (t.text or t.desc).strip()
@@ -94,7 +113,7 @@ def _name_by_area(elements: list[Element], owned: set[int]) -> None:
                  if b.package == t.package and b.area < too_big and b.contains(cx, cy)]
         if boxes:
             box = min(boxes, key=lambda b: b.area)
-            if not (box.text or box.desc).strip():
+            if box.index in nameless and not under_its_layer(t, box):
                 box.child_text.append(text)
                 t.owner = box.index
 

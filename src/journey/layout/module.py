@@ -2,6 +2,10 @@
 
 It judges the screens of a walk made with the phone's text at its largest: is anything
 cut off, overlapping or out of reach? It also judges one screenshot taken that way.
+
+Text that stayed small where the rest grew ("did_not_grow") is always one to look at,
+never a failure by itself: whether the rule is broken there turns on whether the phone's
+own magnifier counts, which people who know the rule read both ways.
 """
 
 from journey.layout.review import VERSION, LayoutReview, review
@@ -22,15 +26,18 @@ from journey.module import (
     unfinished,
     verdict_of,
 )
+from journey.screen import signature
 
 KINDS = ("cut_off", "clipped", "overlap", "out_of_reach", "did_not_grow", "off_screen",
-         "large_text_stuck", "pushed_off", "same_size")
+         "large_text_stuck", "pushed_off")
+LOOK = ("did_not_grow",)         # kinds that are never more than a place to look
 
 
 def findings_of(found: LayoutReview, where: str) -> list[Finding]:
     out = [Finding(p.kind, SERIOUS, where, p.detail) for p in found.problems]
-    out += [Finding(s.kind, SERIOUS if s.severity == "serious" else MINOR, where,
-                    f"{s.where}: {s.what}".strip(": ")) for s in found.seen]
+    out += [Finding(s.kind, SERIOUS if s.severity == "serious" and s.kind not in LOOK
+                    else MINOR, where, f"{s.where}: {s.what}".strip(": "))
+            for s in found.seen]
     return out
 
 
@@ -44,22 +51,6 @@ def pushed_off(walked: Walked) -> list[Finding]:
             for step in walked.steps if step.missing]
 
 
-def same_size(walked: Walked) -> list[Finding]:
-    """What code alone can say: a screen where no text got bigger when the phone's text
-    size was set to its largest. The app does not follow the person's setting there. The
-    model cannot see this in one picture: with nothing bigger, nothing looks small."""
-    seen: set[str] = set()
-    out = []
-    for step in walked.steps:
-        if step.grew is False and step.name not in seen:
-            seen.add(step.name)
-            out.append(Finding("same_size", SERIOUS, step.name,
-                               "no text on this screen is bigger with the phone's text "
-                               "size at its largest: the app does not follow that setting "
-                               "here"))
-    return out
-
-
 def _judge(tools: Tools, walked: Walked) -> Result:
     early = unfinished(walked)
     if early is not None:
@@ -67,7 +58,9 @@ def _judge(tools: Tools, walked: Walked) -> Result:
     findings: list[Finding] = []
     cost, reviewed, skipped = 0.0, 0, 0
     for key, step in screens(walked):
-        memo = ("layout", walked.walk, key)
+        # reviewed once a command: the same kind of screen with the same words on it
+        memo = ("layout", walked.walk, key,
+                signature(step.screen.elements) if step.screen else "")
         if memo not in tools.memo and step.picture is not None:
             try:
                 found = review(tools.model(), step.picture(), step.screen)
@@ -80,7 +73,7 @@ def _judge(tools: Tools, walked: Walked) -> Result:
             tools.memo[memo] = found
         reviewed += 1
         findings += findings_of(tools.memo[memo], step.name)
-    findings += pushed_off(walked) + same_size(walked)
+    findings += pushed_off(walked)
     halted = stuck(walked, "large_text_stuck")
     if halted is not None:
         findings.append(halted)

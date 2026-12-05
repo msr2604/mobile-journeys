@@ -10,16 +10,21 @@ colours, so it is measured here by code, not judged by a model:
    (the middle of the letters; no single shade of their soft edges covers much). Similar
    shades are counted together, but the ratio is worked out from their true colour.
 4. The ratio of the two is compared with the rule, as measured, not after rounding:
-   4.498 to 1 is under 4.5. Text counts as large when its font is about 18 points or
-   more. The font's size is worked out from how tall the ink is and from which letters
-   are there: "SETTINGS" has no letter that hangs below the line and "see more now" none
-   that rises above it, so the same font leaves less ink for them than for "Typography".
+   4.498 to 1 is under 4.5. Text counts as large when its font is about 18 points (dp
+   on Android) or more, the size Android's own tools call large. That is a choice: read
+   strictly, WCAG's 18 pt is 24 dp, so text between 18 and 24 dp is held here to 3 to 1
+   where the strict reading asks 4.5. The font's size is worked out from how tall the ink
+   is and from which letters are there: "SETTINGS" has no letter that hangs below the line
+   and "see more now" none that rises above it, so the same font leaves less ink for them
+   than for "Typography".
    Bold text counts as large from 14 points, but whether text is bold cannot be read
    from the screen, so text between 14 and 18 points is held to 4.5 to 1, the stricter.
 
-Four things are left out, and said so:
+Five things are left out, and said so:
 
 - Text of a control that is switched off: the rule does not apply to inactive controls.
+- The "text" of a progress bar, a slider or a picture: it is the bar's value or the
+  picture's description, not letters on the screen (the platform says which classes).
 - Text with something drawn over its middle (a sheet or a dialog opened on top of it):
   its pixels are the cover's, not its own. Handed on like the next one. So is the page
   beneath an open drawer, bottom sheet or dialog: the shade that darkens it is often
@@ -67,7 +72,8 @@ from journey.platform import ANDROID, PlatformProfile
 from journey.screen import Element
 
 NORMAL, LARGE = 4.5, 3.0
-LARGE_TEXT_POINTS = 18       # a font this size is large text (WCAG: 18 pt, or 14 pt bold)
+LARGE_TEXT_POINTS = 18       # a font this size is large text: 18 dp, as Android's tools
+#                              have it (WCAG's 18 pt, read strictly, is 24 dp)
 # How much of a font's size the ink of a line spans, for common fonts: from the line up to
 # the top of a capital, a digit or a tall letter, or only to the top of a small one; plus
 # what hangs below the line.
@@ -121,7 +127,8 @@ def measure(png: bytes, elements: tuple[Element, ...] | list[Element],
     listed = list(elements)
     place = {id(e): n for n, e in enumerate(listed)}
     under = beneath(listed, image.size, platform)
-    texts = [e for e in listed if e.text.strip() and not e.password and e.enabled]
+    texts = [e for e in listed if e.text.strip() and not e.password and e.enabled
+             and not e.kind.endswith(platform.not_text_kinds)]
     for e in texts[:MAX_BOXES]:
         x1, y1, x2, y2 = (max(0, e.bounds[0]), max(0, e.bounds[1]),
                           min(width, e.bounds[2]), min(height, e.bounds[3]))

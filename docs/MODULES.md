@@ -7,13 +7,13 @@ run one, several or all of them, and adding a module changes nothing else.
 
 | Pick it as | What it finds out | Who it is for | The walk it judges |
 |---|---|---|---|
-| `reader` (default) | **Screen reader, replayed.** Code builds what a screen reader says on each screen. At each step the model hears only that and picks; code compares its pick with the control the walk used. Also flags unnamed controls, vague names, small targets and a reading order that jumps | blind people | light |
+| `reader` (default) | **Screen reader, replayed.** Code builds what a screen reader says on each screen. At each step the model hears only that and picks; code compares its pick with the control the walk used. Also flags unnamed controls, vague names, small targets and a reading order that jumps. Web content inside the app is not judged, and the result says so | blind people | light |
 | `by-ear` (opt-in) | **Walked by ear.** The agent walks the journey again with no picture at all, only what a screen reader says, finding its own way. Every move is decided by the model, so it costs a full walk; it runs only when you name it | blind people | a walk of its own: `by-ear` |
-| `keys` (default) | **Keyboard and switch.** Can each control a step used take focus? Flags a long press or a sideways swipe that only a finger can make (on a control that does not say it takes one). Code only | people who cannot use touch | light |
+| `keys` (default) | **Keyboard.** Does each control a step used say it can take focus? Flags a long press or a sideways swipe that only a finger can make (on a control that does not say it takes one). Code only: it presses no key, so focus order, visible focus and focus traps are not looked at, and on Flutter "can take focus" is about the screen reader's focus | people who cannot use touch | light |
 | `colours` (default) | **Colour and contrast.** Code measures the contrast of each text, each icon and each text field's edge from the pixels, and renders the screen for red-weak, green-weak, blue-weak and no-colour vision; the model reports what stops working | colour-blind and low-vision people | light; also `colours:dark` |
 | `layout` | **Largest text.** With text at 200%: is anything cut off, clipped, overlapping or out of reach? | low-vision people | `large-text` |
 | `motion` | **Motion and time.** Each new screen is watched without touching it: content that keeps moving with no pause, messages that vanish. Code only | slow readers, magnifier and screen-reader users | `motion` |
-| `words` (default) | **Plain words.** The model judges only the app's own words for jargon, unclear buttons and errors | people with cognitive disabilities, second-language readers | light |
+| `words` (default) | **Plain words.** The model judges only the app's own words, as the screen shows them, for jargon, unclear buttons and errors. Only an unclear error about what was typed or chosen counts against a rule (3.3.3) | people with cognitive disabilities, second-language readers | light |
 | `localization:CODE` (opt-in) | **Localization.** With the app set to another language (`localization:fr`, `localization:ar`): is everything translated, does it fit, are dates and numbers right, is the screen mirrored for right-to-left languages? Code finds placeholders shown raw and texts that did not change | people who use the app in another language | `language=CODE` |
 
 `journey modules` prints this list from the code, so it is always current.
@@ -21,7 +21,8 @@ run one, several or all of them, and adding a module changes nothing else.
 Two things worth knowing before reading a result:
 
 - **Touch targets** come in two sizes. Smaller than 24 dp breaks a WCAG rule and is a
-  finding; between 24 and 44 dp is only a hint, a place to look.
+  finding; between 24 and 44 dp is only a hint, a place to look. A link inside a
+  sentence, a row cut off by the edge of its list and a map's pins are not held to it.
 - **`colours` measures pictures with Pillow** (`pip install "mobile-journeys[fast]"`).
   Without it the module says "not checked" and tells you why; it never guesses.
 
@@ -184,7 +185,9 @@ serious it is. Code does the rest: it compares the pick with what the walk did, 
 the contrast, and sets the verdict. A walk that was stopped, ran out of moves or never
 started is "not checked", never a failure: it says nothing about the app. That holds for
 every walk, the light one too, and for a walk by ear that stopped where the light walk
-had not got through either. Pictures kept along the light route (dark mode, the largest
+had not got through either. A walk by ear that found no way on where the light walk got
+through is only something to look at: a model that could not finish with no picture does
+not show that a person could not. Pictures kept along the light route (dark mode, the largest
 text, another language) are not walks: where the pass that took them ended says nothing
 about the setting, and a way of seeing with no picture is "not checked".
 
@@ -206,8 +209,10 @@ on the dashboard.
 
 What the screen reader says is simulated in code, from the screen's tree, not heard from a
 real one. Measured against TalkBack on 20 native Wikipedia screens it makes 249 of
-TalkBack's 250 stops, in the same order, and no stop TalkBack does not make; it does not
-read web content, headings or the hints TalkBack adds
+TalkBack's 250 stops, in the same order, and no stop TalkBack does not make. That says
+nothing of Flutter screens, screens drawn mostly by Compose, or web content; it does not
+read web content (so nothing inside a web page is judged), headings or the hints TalkBack
+adds
 ([how close it is](../src/journey/screenreader/README.md#how-close-it-is-to-talkback)).
 
 What this is not: a replacement for testing with people who use these tools every day, or
