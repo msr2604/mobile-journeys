@@ -1,6 +1,6 @@
 # Writing a module
 
-A module is one capability: "could a blind person do this journey", "does this screen
+A module is one capability: "does what a screen reader says lead through this journey", "does this screen
 work in dark mode", "is it translated". This page is for someone who wants to use a module
 from code, write a new one, or lift one into a project of its own.
 

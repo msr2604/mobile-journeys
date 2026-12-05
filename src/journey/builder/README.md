@@ -2,7 +2,7 @@
 
 Runs the modules a person picked on the journeys they picked, and files what each says.
 
-| | |
+| Item | What |
 |---|---|
 | **Takes in** | the journey list, the picks (a module and the walk it judges), every module's rules, the tools a module may use, and optionally a `Walker` that makes a walk that is missing |
 | **Gives back** | `results.json`: each module's result for each journey, with the run it was judged on, and the scorecard worked out from them; for each result, whether its walk is still the one to judge |

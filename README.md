@@ -10,23 +10,29 @@ you type is `journey`*
 
 ![The journey dashboard after a walk of the Wikipedia app. Three tabs: Now, Runs, Issues. Now shows what ran last, then the latest full run: journeys walked and how each ended, screens covered, time, model cost, rules with issues, and the list of journeys](https://raw.githubusercontent.com/msr2604/mobile-journeys/main/docs/images/dashboard.png)
 
+*The picture is an earlier, shorter walk of Wikipedia (42 journeys, 34 minutes) than the
+one in the [example](https://github.com/msr2604/mobile-journeys/blob/main/docs/EXAMPLE.md).*
+
 ## What you get
 
 - **The app's user journeys, found for you.** From public information only (store listing,
-  help pages, release notes), each with the pages that back it.
+  help pages, release notes), each with the pages it cites. Code checks each cited quote
+  on its page; few are found word for word, and the walk is what confirms a journey.
 - **A screenshot strip for every journey.** An AI agent walks each one on an Android
   emulator, the way a person would, and keeps the list true to what the app really does.
 - **An honest coverage number.** Screens reached and paths taken, measured by the phone
   against the app's source code, never by the model.
-- **Answers to the questions you pick.** Could a blind person do this journey? Does it
-  work in dark mode, with the largest text, in French? Each question is a
+- **Answers to the questions you pick.** Does what a screen reader would say (simulated in
+  code, web content not judged) lead through this journey? Does it work in dark mode,
+  with the largest text, in French? Each question is a
   [module](#modules) that stands alone; most also work on a single screenshot.
 - **Safety written in code.** Every action passes a guard before it reaches the phone. It
-  is built to refuse paying, signing in, publishing and contacting anyone, and to fail
-  closed where it cannot read the screen. [What it covers, and its limits](https://github.com/msr2604/mobile-journeys/blob/main/docs/SAFETY.md).
-- **Results that check themselves.** Cited quotes are looked up, every "done" gets a
-  second look from the screenshots alone, and you can score a run against your own
-  answer key.
+  is built to refuse paying, signing in, publishing and contacting anyone. It goes by the
+  words on screen: where nothing under a tap can be read (a map, a game), the tap is only
+  held to the app's own window and to a screen with no price. [What it covers, and its limits](https://github.com/msr2604/mobile-journeys/blob/main/docs/SAFETY.md).
+- **Some checks of its own results.** Every "done" gets a second look from the
+  screenshots alone (the same model, without the agent's notes), and you can mark the
+  journeys yourself in an answer key. Neither is an independent benchmark.
 
 ## Quick start
 
@@ -37,10 +43,12 @@ installed), and a Claude plan or an Anthropic API key.
 git clone https://github.com/msr2604/mobile-journeys && cd mobile-journeys
 make setup && source .venv/bin/activate
 journey doctor              # is this machine ready? says what to fix
-journey serve               # the live dashboard at http://127.0.0.1:8787
 journey run wikipedia       # find the journeys, count the source, walk the app
 journey build wikipedia     # then ask the default questions about each journey
 ```
+
+To watch, run `journey serve` in a second terminal from the same folder (the workspace is
+`./workspace` of the folder you run in) and open http://127.0.0.1:8787.
 
 The full walk-through, including the emulator and its snapshot, is in
 [Getting started](https://github.com/msr2604/mobile-journeys/blob/main/docs/GETTING_STARTED.md).
@@ -64,8 +72,8 @@ A module is one question about a walked journey. You pick the ones you want.
 
 | Pick | The question |
 |---|---|
-| `reader` | Can it be done by ear, with only what a screen reader says? |
-| `keys` | Can it be done with a keyboard or a switch? |
+| `reader` | Does what a screen reader would say lead through it? (simulated; web content not judged) |
+| `keys` | Does every control it needs say it can take focus, with no gesture a key cannot make? |
 | `colours`, `colours:dark` | Does it work for people who see colour and contrast differently? |
 | `words` | Are the app's own words plain? |
 | `layout` | Does it still fit with the largest text? |
@@ -107,26 +115,41 @@ The design and its decisions: [Architecture](https://github.com/msr2604/mobile-j
 
 ## What works today
 
-| | Android | iOS |
+| Stage | Android | iOS |
 |---|---|---|
 | Research | yes | yes |
-| Counting screens and paths from source | native, Compose, Flutter | native, SwiftUI, Flutter |
+| Counting screens and paths from source | native, Compose, Flutter, React Native | native, SwiftUI, Flutter, React Native |
 | Walking the app, coverage, modules | yes | no: iOS is counted from source only |
 
-Ten open-source apps are built in, and any other app works too, including a private one:
+Six open-source apps are built in, and any other app works too, including a private one:
 [Apps](https://github.com/msr2604/mobile-journeys/blob/main/docs/APPS.md).
+
+## What it does not do
+
+- **Walks on an Android emulator only.** No physical phone, no iOS walks.
+- **Signed out only.** It never signs in, so journeys behind an account are out of scope.
+- **Walks in English only.** A phone or app set to another language is refused.
+- **macOS and Linux only.** It does not start on Windows (it needs `fcntl`).
+- **Needs Claude:** a Claude Code login (a Pro or Max plan) or an Anthropic API key.
+- **Costs real time and money.** The walk alone of the Wikipedia example: 64 journeys,
+  1,281 moves, 3 h 03 min, $53.60 at API prices, before research, the second look and
+  the modules. A full run plus modules costs more. The default model is the dearest one
+  (`JOURNEY_MODEL` changes it); on a plan, a run uses up plan limits instead.
+- **Not an audit.** Findings are machine evidence from one walk. Walks are real traffic to
+  the app's servers. Before using it on someone else's app, read
+  [Using it on someone else's app](https://github.com/msr2604/mobile-journeys/blob/main/docs/SAFETY.md#using-it-on-someone-elses-app).
 
 ## Documentation
 
-| | |
+| Page | What it covers |
 |---|---|
-| [Example: Wikipedia](https://github.com/msr2604/mobile-journeys/blob/main/docs/EXAMPLE.md) | what one full run gave for a real app: journeys, coverage, the scorecard |
+| [Example: Wikipedia](https://github.com/msr2604/mobile-journeys/blob/main/docs/EXAMPLE.md) | what walks of a real app gave: journeys, coverage, time and cost |
 | [Getting started](https://github.com/msr2604/mobile-journeys/blob/main/docs/GETTING_STARTED.md) | install, set up the emulator, first run, troubleshooting |
-| [How it works](https://github.com/msr2604/mobile-journeys/blob/main/docs/HOW_IT_WORKS.md) | the stages, one move, how a journey ends, how results are checked |
+| [How it works](https://github.com/msr2604/mobile-journeys/blob/main/docs/HOW_IT_WORKS.md) | the stages, one move, how a journey ends, what is checked and what is not |
 | [Commands, settings and files](https://github.com/msr2604/mobile-journeys/blob/main/docs/COMMANDS.md) | every command, every setting, what is written where |
 | [Modules](https://github.com/msr2604/mobile-journeys/blob/main/docs/MODULES.md) · [Writing a module](https://github.com/msr2604/mobile-journeys/blob/main/docs/WRITING_A_MODULE.md) | using them; adding one |
 | [Apps](https://github.com/msr2604/mobile-journeys/blob/main/docs/APPS.md) | the built-in apps, adding your own, private repositories |
-| [Safety](https://github.com/msr2604/mobile-journeys/blob/main/docs/SAFETY.md) | what the guard refuses, and why it is code |
+| [Safety](https://github.com/msr2604/mobile-journeys/blob/main/docs/SAFETY.md) | what the guard refuses, its limits, using it on someone else's app |
 | [Telemetry](https://github.com/msr2604/mobile-journeys/blob/main/docs/TELEMETRY.md) | what journey records of its own use; off, local (default) or sent to your own OpenTelemetry endpoint |
 | [Coverage](https://github.com/msr2604/mobile-journeys/blob/main/docs/COVERAGE.md) | how the coverage number is measured |
 | [Architecture](https://github.com/msr2604/mobile-journeys/blob/main/docs/ARCHITECTURE.md) | how the parts fit, and how to split one out |

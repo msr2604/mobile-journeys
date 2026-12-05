@@ -3,7 +3,7 @@
 What differs from one phone platform to the next, as plain data, so the rest of journey
 reasons about screens in general and never spells out one platform's names.
 
-| | |
+| Item | What |
 |---|---|
 | **Takes in** | the name of a platform ("android", "ios"), and a screen's elements to ask about |
 | **Gives back** | a `PlatformProfile`: how the app's own ids are written and read, the system's own packages, a dialog's ids, which classes scroll and what kind of control each class is, the touch target, a typical phone's width (to size a screen saved without its density), whether there is a system back button and how to tell the agent about it |

@@ -4,7 +4,7 @@ The React Native reader: screens, paths, the start screen and each screen's own 
 read from the app's JavaScript and TypeScript. Code only, regex-level, nothing built or
 run. One code base serves Android and iOS, so both read the same.
 
-| | |
+| Item | What |
 |---|---|
 | **Takes in** | a folder with the app's `.js`, `.jsx`, `.ts`, `.tsx` code and its English locale file |
 | **Gives back** | React Native screens (`kind = "react_native"`), the paths between them, the start screen, the words only each screen draws, and notes on what it could not read |

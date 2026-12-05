@@ -4,7 +4,7 @@ Empty on purpose. An adapter that drives an iOS simulator would go here, next to
 [`android/`](../android/README.md), behind the same interface
 ([`port.py`](../port.py)).
 
-| | |
+| Item | What |
 |---|---|
 | **Takes in** | (would) a booted iOS simulator |
 | **Gives back** | (would) what `Device` promises: the screen as elements, the code screens in front, the few inputs a walk needs |

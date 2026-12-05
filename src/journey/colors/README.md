@@ -2,7 +2,7 @@
 
 Does a screen work for people who see colour and contrast differently?
 
-| | |
+| Item | What |
 |---|---|
 | **Takes in** | one screenshot, the screen's elements when there are any, and the platform's profile (`module.Tools.platform`: its names for sheets, dialogs, drawers, web views; whether its fields draw an underline) |
 | **Gives back** | the measured contrast of each text, each icon and each text field's edge, the screen as four kinds of colour vision see it, and what stops working |

@@ -93,7 +93,10 @@ def _adb() -> Check:
         adb = Adb(exe=find_adb())
         return Check("phone (adb)", True, f"emulator {pick_serial(adb)} is connected")
     except JourneyError as err:
-        return Check("phone (adb)", False, str(err))
+        # doctor has no --serial: point at the commands that do
+        why = str(err).replace("or pass --serial",
+                               "(with more than one, pass --serial to run, explore or build)")
+        return Check("phone (adb)", False, why)
 
 
 def _signed_out() -> Check:

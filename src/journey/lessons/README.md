@@ -3,7 +3,7 @@
 What a run says about journey itself: counted facts turned into suggested changes, for a
 person to decide.
 
-| | |
+| Item | What |
 |---|---|
 | **Takes in** | a run's own records: the step log, the journey list, the change log |
 | **Gives back** | lessons: a problem, a proposed change to journey, how to tell it worked, and the facts behind it |

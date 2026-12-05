@@ -3,7 +3,7 @@
 The phone, behind a small interface: read the screen, touch it. One port, and one adapter
 a platform beside it.
 
-| | |
+| Item | What |
 |---|---|
 | **Takes in** | an emulator (today: Android, through `adb`) |
 | **Gives back** | plain data: the screen (a screenshot and its elements), the names of the app's code screens in front, and the few inputs a walk needs |

@@ -3,7 +3,7 @@
 Stage 1: what do people use this app for? Journeys are found from public information
 only, never from the app's source and never from the app itself.
 
-| | |
+| Item | What |
 |---|---|
 | **Takes in** | an app's name and its public pages: store listing, help pages, release notes, reviews |
 | **Gives back** | a ranked list of journeys, each with a goal, a guessed entry point, steps, the conditions it depends on and the quotes that back it |

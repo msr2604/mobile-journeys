@@ -2,7 +2,7 @@
 
 Does a screen still work with the text at its largest size?
 
-| | |
+| Item | What |
 |---|---|
 | **Takes in** | one screenshot taken with large text, and the screen's elements when there are any |
 | **Gives back** | text cut off, clipped or overlapping, controls out of reach, text that did not grow; and, from code alone, a control the journey used that is no longer on the screen |

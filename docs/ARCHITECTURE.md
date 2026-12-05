@@ -107,8 +107,9 @@ make the list checkable: every source carries the exact words that support the j
 and code fetches the page and looks for them; and every probe reports which listed
 journeys it found, which gives "found N of an estimated M" (Chao1). Research is kept off
 source-code and translation hosts (an app's strings are its code too): the model may not fetch a page there, the quote check never opens one,
-and on the Anthropic API they are left out of search results too (on the Claude plan a
-search cannot be limited by site). How people use a product is a different question from
+and they are left out of search results too: on the Anthropic API through the search
+tool's `blocked_domains`, on the Claude plan through a hook of journey's own
+([SAFETY.md](SAFETY.md#the-model-call)). How people use a product is a different question from
 how it is built.
 
 **Source** ([README](../src/journey/source/README.md)). Code is read without building it:

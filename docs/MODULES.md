@@ -9,11 +9,11 @@ run one, several or all of them, and adding a module changes nothing else.
 |---|---|---|---|
 | `reader` (default) | **Screen reader, replayed.** Code builds what a screen reader says on each screen. At each step the model hears only that and picks; code compares its pick with the control the walk used. Also flags unnamed controls, vague names, small targets and a reading order that jumps. Web content inside the app is not judged, and the result says so | blind people | light |
 | `by-ear` (opt-in) | **Walked by ear.** The agent walks the journey again with no picture at all, only what a screen reader says, finding its own way. Every move is decided by the model, so it costs a full walk; it runs only when you name it | blind people | a walk of its own: `by-ear` |
-| `keys` (default) | **Keyboard.** Does each control a step used say it can take focus? Flags a long press or a sideways swipe that only a finger can make (on a control that does not say it takes one). Code only: it presses no key, so focus order, visible focus and focus traps are not looked at, and on Flutter "can take focus" is about the screen reader's focus | people who cannot use touch | light |
-| `colours` (default) | **Colour and contrast.** Code measures the contrast of each text, each icon and each text field's edge from the pixels, and renders the screen for red-weak, green-weak, blue-weak and no-colour vision; the model reports what stops working | colour-blind and low-vision people | light; also `colours:dark` |
-| `layout` | **Largest text.** With text at 200%: is anything cut off, clipped, overlapping or out of reach? | low-vision people | `large-text` |
-| `motion` | **Motion and time.** Each new screen is watched without touching it: content that keeps moving with no pause, messages that vanish. Code only | slow readers, magnifier and screen-reader users | `motion` |
-| `words` (default) | **Plain words.** The model judges only the app's own words, as the screen shows them, for jargon, unclear buttons and errors. Only an unclear error about what was typed or chosen counts against a rule (3.3.3) | people with cognitive disabilities, second-language readers | light |
+| `keys` (default) | **Keyboard.** Does each control a step used say it can take focus? Flags a long press or a sideways swipe that only a finger can make (on a control that does not say it takes one). Code only: it presses no key, so focus order, visible focus and focus traps are not looked at, and on Flutter "can take focus" is about the screen reader's focus | people who cannot use a touch screen | light |
+| `colours` (default) | **Colour and contrast.** Code measures the contrast of each text, each icon and each text field's edge from the pixels, and renders the screen for red-weak, green-weak, blue-weak and no-colour vision; the model reports what stops working | people with low vision or who see colour differently | light; also `colours:dark` |
+| `layout` | **Largest text.** With text at 200%: is anything cut off, clipped, overlapping or out of reach? | people with low vision | `large-text` |
+| `motion` | **Motion and time.** Each new screen is watched without touching it: content that keeps moving with no pause, messages that vanish. Code only | people who read slowly, use a magnifier or are distracted by movement | `motion` |
+| `words` (default) | **Plain words.** The model judges only the app's own words, as the screen shows them, for jargon, unclear buttons and errors. Only an unclear error about what was typed or chosen counts against a rule (3.3.3) | people with cognitive or learning disabilities, and second-language readers | light |
 | `localization:CODE` (opt-in) | **Localization.** With the app set to another language (`localization:fr`, `localization:ar`): is everything translated, does it fit, are dates and numbers right, is the screen mirrored for right-to-left languages? Code finds placeholders shown raw and texts that did not change | people who use the app in another language | `language=CODE` |
 
 `journey modules` prints this list from the code, so it is always current.
@@ -127,8 +127,9 @@ than the journey's light walk (the route every other way of seeing is compared w
 when a newer walk of its own kind is now saved. Nothing is wrong with the file then, but the
 result no longer describes the journey as last walked: the journey page and Issues say "out of
 date: build again", and `journey build` and `journey scorecard` end with a one-line warning
-("3 results were judged on an older walk: run `journey build wikipedia` again"). This is
-worked out each time the file is read, never saved into it.
+that names the modules to build again ("3 results were judged on an older walk: run
+`journey build wikipedia --with colours:dark,layout,motion` again"). This is worked out
+each time the file is read, never saved into it.
 
 Walks made for modules run on a scratch copy of the journey list under `walks/<walk>/`, so
 your real list, its statuses and its runs are never touched. Phone settings (text size,
@@ -204,8 +205,9 @@ large-text review about $0.04. A light walk of one six-move journey took about t
 minutes and $0.45 (a model call for every move). The second pass along the same journey,
 keeping dark mode, the largest text, French and motion, took about three minutes and
 $0.21: five of its moves were replayed, and the model made six (confirming the app is
-ready, where a picture had closed a panel, and judging the end). Every run's own cost is
-on the dashboard.
+ready, where a picture had closed a panel, and judging the end). A whole walk adds up: the
+walk of all 64 Wikipedia journeys took 3 h 03 min and $53.60. Every run's own cost is on
+the dashboard.
 
 What the screen reader says is simulated in code, from the screen's tree, not heard from a
 real one. Measured against TalkBack on 20 native Wikipedia screens it makes 249 of

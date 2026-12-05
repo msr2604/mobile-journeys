@@ -3,7 +3,7 @@
 The Flutter reader: screens, paths, the start screen and each screen's own words, read
 from the app's Dart code. Code only, regex-level, nothing built or run.
 
-| | |
+| Item | What |
 |---|---|
 | **Takes in** | a folder with the app's Dart code (`lib/`) and its `l10n.yaml` / ARB files |
 | **Gives back** | Flutter screens (`kind = "flutter"`), the paths between them, the start screen, the words only each screen draws, and notes on what it could not read |

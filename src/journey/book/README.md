@@ -2,7 +2,7 @@
 
 The journey list ("book"): the one piece of state every stage shares.
 
-| | |
+| Item | What |
 |---|---|
 | **Holds** | every journey of one app: its goal, where it starts, steps, the conditions it depends on, sources, status, screenshots |
 | **Takes in** | small operations (add, update, remove) and status changes, from research and the walk |

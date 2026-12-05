@@ -10,7 +10,7 @@ const MODULES = [
    walk: "light", walks: ["light"], uses_model: true, journeys: true, screenshots: true, rules: ["4.1.2"]},
   {key: "colours", label: "Colour and contrast", about: "Contrast, and other colour vision.", who: "people with low vision",
    walk: "light", walks: ["light", "dark"], uses_model: true, journeys: true, screenshots: true, rules: ["1.4.3"]},
-  {key: "keys", label: "Keyboard and switch", about: "Can every control take focus?", who: "people who cannot touch",
+  {key: "keys", label: "Keyboard", about: "Can every control take focus?", who: "people who cannot touch",
    walk: "light", walks: ["light"], uses_model: false, journeys: true, screenshots: true, rules: ["2.1.1"]},
   {key: "localization", label: "Localization", about: "Is it translated?", who: "people in another language",
    walk: "language=", walks: ["language="], uses_model: true, opt_in: true, journeys: true, screenshots: true, rules: []},
@@ -28,7 +28,7 @@ const RESULTS = {
                      findings: [{kind: "may_look", severity: "hint", where: "Home", detail: "a place to look"}]},
     "a_new_module": {module: "a_new_module", label: "Something new", walk: "light", run: "run-1", at: "",
                      verdict: "passes", summary: "all good", cost_usd: 0, facts: {}, findings: []},
-    keys: {module: "keys", label: "Keyboard and switch", walk: "light", run: "", at: "", verdict: "not checked",
+    keys: {module: "keys", label: "Keyboard", walk: "light", run: "", at: "", verdict: "not checked",
            summary: "the walk did not save its screens", cost_usd: 0, facts: {}, findings: []},
   }}},
   scorecard: {
@@ -54,7 +54,7 @@ test("a journey's page gives the short answer first and folds the rest", () => {
   const glance = html.slice(html.indexOf('class="chips glance"'), html.indexOf("</div>", html.indexOf('class="chips glance"')));
   assert.ok(glance.indexOf("Screen reader, replayed: fails") < glance.indexOf("Colour and contrast (dark): check"));
   assert.ok(glance.indexOf("Colour and contrast (dark): check") < glance.indexOf("Something new: passes"));
-  assert.ok(glance.indexOf("Something new: passes") < glance.indexOf("Keyboard and switch: not checked"));
+  assert.ok(glance.indexOf("Something new: passes") < glance.indexOf("Keyboard: not checked"));
   // findings are counted in the line that opens them, and closed until asked for
   assert.match(html, /<details data-key="result:a:reader"><summary>lost \(1\) · small target \(1\)<\/summary>/);
   assert.match(html, /<h4>lost <small>blocks<\/small><\/h4>.*<b>step 2 · Home<\/b>: nothing mentions &lt;b&gt;tabs&lt;\/b&gt;/s);

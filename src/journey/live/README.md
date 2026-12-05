@@ -2,7 +2,7 @@
 
 The views: a local dashboard, a terminal view, and the one-file report. All read-only.
 
-| | |
+| Item | What |
 |---|---|
 | **Takes in** | the files the other parts wrote: the journey list, the event log, the run's steps, results |
 | **Gives back** | one picture of an app (`app_state`), shown as a web page, in the terminal, or frozen in `report.html` |
@@ -45,7 +45,7 @@ again" on the journey page and in Issues. The server works this out (`out_of_dat
 `out_of_date_why` on each result, `judged_on` naming its kind of walk, and a count in
 `results.out_of_date`); the page only shows it. Only the builder knows which walk a build
 would judge, and the dashboard knows no builder: `journey serve` hands it
-`builder.mark_judged_on`, as it hands it the list of modules.
+`pipeline.judged_on`, as it hands it the list of modules.
 
 It starts nothing and changes nothing: it binds to 127.0.0.1, answers only to a local
 host name, handles only GET, and serves only the page, the state and screenshots from

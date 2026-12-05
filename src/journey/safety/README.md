@@ -3,7 +3,7 @@
 The guard: may this action touch the phone? It is code, not a prompt, so it holds
 whatever the model was told and whatever a screen says.
 
-| | |
+| Item | What |
 |---|---|
 | **Takes in** | the screen as it is, the action about to happen (a tap at a point, a swipe, text into a field, emptying a field), and the phone's platform profile (which packages are the system's own, how ids and dialogs are named; Android unless told) |
 | **Gives back** | allowed, or refused with the reason |

@@ -2,7 +2,7 @@
 
 Are the app's own words plain enough to follow?
 
-| | |
+| Item | What |
 |---|---|
 | **Takes in** | the texts on one screen, or on the screens of a walked journey |
 | **Gives back** | jargon, buttons that do not say what happens, unclear errors, one thing under two names |

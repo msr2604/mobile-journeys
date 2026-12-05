@@ -23,8 +23,8 @@ counted from source, and every command that walks an app is Android only.
 | `journey affected APP (--files PATH... \| --diff A..B) [--json]` | after a fix: which walked journeys it can touch, so only those are walked again. Changed files (relative to the top of the app's repository, or full paths inside its code; or from `git diff --name-only A..B` in the app's source, read only: one version alone is refused) are matched to the screens the source map says they define, and screens to the journeys whose walks showed them. It prints each journey with those screens, the changed screens no walk showed, every file that defines no known screen, and the `journey explore APP --journey ...` command to run. Only screens are followed: a change in shared code, networking, layouts or strings can touch journeys this cannot see. Needs `journey analyze` and a walk first; reads nothing else and touches no phone |
 | `journey status APP` / `journey watch APP` | the journey list in the terminal, once or live; each line ends with the journey's id, for `--journey` |
 | `journey stop APP` | ask the running stage to stop after its current step (while modules judge: after the journey being judged; what is judged is kept). When nothing is running it says so and asks nothing. Run the command again later and it carries on: a journey a stop cut short is walked again |
-| `journey report APP` | rebuild coverage and the report of the latest run |
-| `journey score APP [--fill] [--init] [--json]` | how right the run was, against an answer key you fill in; `--fill` asks you the open questions one at a time |
+| `journey report APP` | rebuild coverage and the report of the latest run. The report shows screenshots from other runs too, so pass on the whole `runs/` folder with it |
+| `journey score APP [--fill] [--init] [--json]` | your own check of the run, from an answer key you fill in: which journeys are real, and whether a "done" was shown. One person's check, not a benchmark ([How it works](HOW_IT_WORKS.md#what-journey-checks-of-itself)); `--fill` asks you the open questions one at a time |
 | `journey modules [--json]` | list the modules: what each finds out and how to pick it |
 | `journey build APP [--with LIST] [--journey ID] [--rewalk] [--rejudge] [--no-walk] [--snapshot NAME] [--reset clear\|snapshot] [--serial ID]` | run modules on the walked journeys. `LIST` is module names separated by commas (`reader,colours:dark,localization:fr`, or `all`); with no list, the modules that judge the light walk, so the phone is not needed again. A result whose walk and module have not changed since it was judged is kept, not judged again ("not checked" is always tried again); the build says how many it judged and kept. `--rejudge` judges every one again. A walk made again that did not reach a journey keeps its result as it was. Only the results of journeys that are completed count in the scorecard; those of a journey walked again since that ended another way stay in the file. A result judged on an older walk ends the build with a line naming the `--with` list that clears it |
 | `journey use MODULE --png FILE [--tree JSON] [--want TEXT] [--language CODE] [--json]` | one module on one screenshot from anywhere: no app, no walk, no phone |
@@ -51,7 +51,7 @@ All optional, as environment variables:
 
 | Variable | Default | What it sets |
 |---|---|---|
-| `JOURNEY_HOME` | `workspace` | where everything is written |
+| `JOURNEY_HOME` | `workspace` | where everything is written (relative to the folder you run in) |
 | `JOURNEY_BACKEND` | `plan` | `plan` (Claude Code) or `api` (Anthropic API, billed per call) |
 | `JOURNEY_MODEL` | `claude-opus-5-5` | the model for every call |
 | `JOURNEY_EFFORT` | `high` | effort for research, lessons and the second look |
@@ -72,7 +72,9 @@ All optional, as environment variables:
 
 ## What journey writes
 
-Everything journey writes goes under `workspace/` (set `JOURNEY_HOME` to move it):
+Everything journey writes goes under `workspace/` in the folder you run `journey` from (set
+`JOURNEY_HOME` to move it). Run it from another folder and you get a new, empty workspace.
+It grows to gigabytes after a few runs (screenshots and source checkouts):
 
 ```
 workspace/apps/wikipedia/android/
@@ -87,7 +89,9 @@ workspace/apps/wikipedia/android/
   walks/<walk>/        walks made for modules (light, capture: the second pass, by-ear):
                        their own copy of the list and their own runs
   runs/<run>/
-    report.html        the dashboard frozen at the end of the run: open it, no server needed
+    report.html        the dashboard frozen at the end of the run: open it, no server needed.
+                       Its pictures come from other runs too: to pass it on, pass on the
+                       whole runs/ folder
     shots/  thumbs/    every screenshot, full size and small; shots/0001.json is the same
                        screen as a screen reader gets it; shots/0001.dark.png (and .json)
                        the same screen in dark mode, and so on for what was kept

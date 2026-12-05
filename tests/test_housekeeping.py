@@ -134,7 +134,7 @@ def test_the_version_is_the_same_everywhere_it_is_written() -> None:
     cff = (ROOT / "CITATION.cff").read_text(encoding="utf-8")
     assert re.search(r"^version: (.+)$", cff, re.MULTILINE).group(1) == version  # type: ignore[union-attr]
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    newest = re.search(r"^## (\S+)", changelog, re.MULTILINE)
+    newest = re.search(r"^## (?!Unreleased)(\S+)", changelog, re.MULTILINE)  # may sit under it
     assert newest is not None
     assert newest.group(1) == version                        # the newest section is this version
     assert "release.yml" in (ROOT / "RELEASING.md").read_text(encoding="utf-8")
