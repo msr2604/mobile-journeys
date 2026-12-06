@@ -3,6 +3,9 @@
 ## Unreleased
 
 ### Safety guard
+- In an app with no account (`account: none`), "Save changes" may be pressed: the edit
+  stays on the phone and the app's data is cleared between journeys. Everywhere else it
+  is still never pressed.
 - The guard judges the control the model picked and every tappable control under the
   point, so a small link cannot hide a "Publish" button.
 - Nothing is tapped, swiped or typed while another app is in front, or where a

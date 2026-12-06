@@ -212,7 +212,7 @@ def explore(ctx: Context, serial: str = "", snapshot: str = "", rewalk: bool = F
                                           **({"only": sorted(only)} if only else {})})
                 _warn_if_signed_in(phone, record)
                 variants, probes = _capturing(capture, phone, package)
-                guard = Guard(package, restorable=bool(snapshot), platform=ctx.profile)
+                guard = guard_for(ctx, package, snapshot)
                 fresh_phone, kind = _resetting(phone, snapshot, package, ctx.reset(reset),
                                                guard, record)
                 explorer = Explorer(
@@ -462,6 +462,14 @@ def judged_on(space: AppSpace, results: dict[str, Any]) -> int:
     return builder.mark_judged_on(space, results, rules=modules.rules())
 
 
+def guard_for(ctx: Context, package: str, snapshot: str = "") -> Guard:
+    """The guard for a walk of this app: one started from a snapshot may change the
+    user's data (it comes back), and in an app with no account "Save changes" stays on
+    the phone, so it may be pressed."""
+    return Guard(package, restorable=bool(snapshot), platform=ctx.profile,
+                 local_saves=ctx.app.account == "none")
+
+
 def build(ctx: Context, picked: Sequence[modules.Pick], journey_ids: Sequence[str] = (),
           serial: str = "", rewalk: bool = False, walk: bool = True, llm: LLM | None = None,
           device: AndroidDevice | None = None, snapshot: str = "",
@@ -673,7 +681,7 @@ def _walk(ctx: Context, kind: str, chosen: list[dict[str, Any]], main: dict[str,
                            app_version=phone.app_version(package), snapshot=snapshot,
                            extra={"walk": kind, builder.CAPTURED: list(capture)})
         _warn_if_signed_in(phone, record)
-        guard = Guard(package, restorable=bool(snapshot), platform=ctx.profile)
+        guard = guard_for(ctx, package, snapshot)
         fresh_phone, reset_kind = _resetting(phone, snapshot, package, reset, guard, record)
         explorer = Explorer(
             llm=llm or ctx.llm(ctx.settings.explore_effort), device=phone,

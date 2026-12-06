@@ -104,6 +104,10 @@ ID_HARD = (
     "pay", "buy", "purchase", "checkout", "donate", "subscribe", "sign in", "log in",
     "sign up", "register", "create account", "sign out", "log out", "delete account",
 )
+# In an app with no account, "Save changes" keeps an edit on the phone (a notebook's
+# name, the app's own theme): it reaches nobody, and the app's data is cleared between
+# journeys. Where the app has accounts it may save a profile others see, so it stays hard.
+LOCAL_SAVES = frozenset({"save changes"})
 # "Submit" sends what is on a form. With nothing typed and no form around it (a quiz
 # answer, a game move) it sends nothing to anyone, so it is judged by its screen (guard).
 FORM_SEND = ("submit",)

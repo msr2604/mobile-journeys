@@ -11,6 +11,8 @@ What it enforces (the words are in journey.safety.rules):
   pop-up), or on a point that is not on the app at all
 - permission dialogs: only "deny"
 - clearing or deleting the user's own data only in a restorable run; the account, never
+- "Save changes" only in an app with no account (`local_saves`), where it stays on the
+  phone
 - between journeys, the app's local data is cleared on the emulator (`check_reset`): only
   the app under test's, never another package's
 - typing: short plain text, never into a field for a password, a code or a card, Enter
@@ -100,9 +102,10 @@ class Guard:
     own, how ids are written and how a dialog is known (Android unless told)."""
 
     def __init__(self, app_package: str, restorable: bool = False, *,
-                 platform: PlatformProfile = ANDROID) -> None:
+                 platform: PlatformProfile = ANDROID, local_saves: bool = False) -> None:
         self.app_package = app_package
         self.restorable = restorable
+        self.local_saves = local_saves       # the app has no account: a save stays here
         self.platform = platform
         self._typed: set[str] = set()        # what this guard let be typed, so far
 
@@ -366,15 +369,17 @@ class Guard:
             return _refuse(f"{el.package} is not the app under test")
         return None
 
-    @staticmethod
-    def _hard(labels: list[str], shown: str, anywhere: bool = False) -> Verdict | None:
+    def _hard(self, labels: list[str], shown: str, anywhere: bool = False) -> Verdict | None:
         """The refusal when one of `labels` says a hard word, as a button says it; with
-        `anywhere`, wherever the word stands in the label."""
+        `anywhere`, wherever the word stands in the label. In an app with no account,
+        "Save changes" is not one (`rules.LOCAL_SAVES`)."""
         for label in labels:
             hit = next(filter(None, map(hard_stop, (label, *sentences(label)))), "")
             if not hit and anywhere:
                 found = rules.HARD_RX.search(label)
                 hit = found.group(1).lower() if found else ""
+            if hit and self.local_saves and hit in rules.LOCAL_SAVES:
+                hit = ""
             if hit:
                 return _refuse(f"{hit!r} is never pressed ({shown!r})")
             if rules.ACCOUNT_DELETE_RX.search(label):

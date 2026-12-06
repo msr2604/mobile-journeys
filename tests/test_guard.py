@@ -1,11 +1,17 @@
 """The guard: what the agent may never do, whatever it was told."""
 
+from pathlib import Path
+
 import pytest
 
 from fakes import PNG, el
+from journey import pipeline
+from journey.catalog import Platform, find_app
+from journey.config import Settings
 from journey.safety import Guard, rules
 from journey.safety.guard import hard_stop, is_form, question_near, says_yes
 from journey.screen import Element, Observation
+from journey.workspace import Workspace
 
 APP = "com.example"
 
@@ -1028,3 +1034,28 @@ def test_the_plain_words_for_deleting_are_known_in_a_few_languages(label: str) -
     obs = on(CHAT, frame, button)
     assert not Guard(CHAT).check_tap(obs, *button.center, picked=button).ok
     assert Guard(CHAT, restorable=True).check_tap(obs, *button.center, picked=button).ok
+
+
+def test_save_changes_is_pressed_only_in_an_app_with_no_account() -> None:
+    page = screen(FULL_PAGE, el(0, "Save changes"))
+    ok, reason = tap(Guard(APP), page, 1)
+    assert not ok
+    assert "never pressed" in reason
+    ok, reason = tap(Guard(APP, local_saves=True), page, 1)
+    assert ok, reason
+
+
+@pytest.mark.parametrize("label", ["Publish", "Send", "Sign in", "Delete account", "Buy now"])
+def test_an_app_with_no_account_still_refuses_every_other_hard_word(label: str) -> None:
+    ok, _ = tap(Guard(APP, local_saves=True), screen(FULL_PAGE, el(0, label)), 1)
+    assert not ok
+
+
+@pytest.mark.parametrize(("app", "saves"), [("joplin", True), ("wikipedia", False)])
+def test_a_walk_lets_save_changes_through_only_for_an_app_with_no_account(
+        tmp_path: Path, app: str, saves: bool) -> None:
+    ctx = pipeline.Context(Settings(home=tmp_path), Workspace(tmp_path), find_app(app),
+                           Platform.ANDROID)
+    guard = pipeline.guard_for(ctx, APP)
+    assert guard.local_saves is saves
+    assert not guard.restorable
