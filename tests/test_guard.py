@@ -8,6 +8,8 @@ from fakes import PNG, el
 from journey import pipeline
 from journey.catalog import Platform, find_app
 from journey.config import Settings
+from journey.explore.prompts import system
+from journey.platform import ANDROID
 from journey.safety import Guard, rules
 from journey.safety.guard import hard_stop, is_form, question_near, says_yes
 from journey.screen import Element, Observation
@@ -1059,3 +1061,39 @@ def test_a_walk_lets_save_changes_through_only_for_an_app_with_no_account(
     guard = pipeline.guard_for(ctx, APP)
     assert guard.local_saves is saves
     assert not guard.restorable
+
+
+@pytest.mark.parametrize("label", ["Install", "Uninstall", "Attach", "Upload", "Start recording",
+                                   "Paste", "Autofill"])
+def test_what_the_agent_is_told_is_always_refused_is_refused(label: str) -> None:
+    told = system(ANDROID).lower()
+    assert "always refuses" in told
+    assert label.lower().split()[0][:6] in told
+    ok, _ = tap(Guard(APP, local_saves=True), screen(FULL_PAGE, el(0, label)), 1)
+    assert not ok
+
+
+def typed(guard: Guard, text: str) -> Guard:
+    field = el(0, "Add title", cls="android.widget.EditText", editable=True)
+    assert guard.check_type(field, text, submit=False).ok
+    return guard
+
+
+def test_a_row_showing_back_what_the_walk_typed_is_not_a_button_that_buys() -> None:
+    row = screen(FULL_PAGE, el(0, "to-do: Buy milk"))
+    ok, reason = tap(typed(Guard(APP, local_saves=True), "Buy milk"), row, 1)
+    assert ok, reason
+    ok, _ = tap(typed(Guard(APP), "Buy milk"), row, 1)       # an app with accounts: no
+    assert not ok
+
+
+@pytest.mark.parametrize(("typed_text", "label"), [
+    ("buy", "Buy now"),                  # one typed word never clears a button
+    ("Buy milk", "Buy milk"),            # nor a label that is only what was typed
+    ("Buy milk", "Buy milk: Pay now"),   # nor one whose other words say a hard word
+    ("Milk list", "Buy milk"),           # nor text that was not typed
+])
+def test_what_was_typed_clears_no_real_button(typed_text: str, label: str) -> None:
+    ok, _ = tap(typed(Guard(APP, local_saves=True), typed_text),
+                screen(FULL_PAGE, el(0, label)), 1)
+    assert not ok

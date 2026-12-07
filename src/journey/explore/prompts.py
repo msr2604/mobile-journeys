@@ -7,7 +7,7 @@ from journey.catalog import App, Platform
 from journey.platform import PlatformProfile
 from journey.screen import Element, Observation
 
-VERSION = "explore-15"
+VERSION = "explore-16"
 MAX_ELEMENTS = 90
 MAX_LABEL = 70
 MAX_KIND = 40
@@ -113,6 +113,12 @@ Rules:
 accept an agreement. You may open an editor, a form or a share sheet to look at it; stop \
 before the final button. A guard enforces this: when it refuses an action, do not retry \
 it; find another way or end the journey as "blocked".
+- The guard also always refuses: installing or uninstalling anything, attaching or \
+uploading a file or photo, starting a recording, Paste and Autofill, permissions other \
+than deny, and deleting or clearing data unless it tells you the run can put it back. \
+When the journey's next step is one of these, end it as "blocked" with reason "guard" \
+after one refusal, not more. While the keyboard or another window covers what you want \
+to press, close it first (back) and press it after.
 - Skip or dismiss onboarding, tips and offers. Deny permission requests. When a one-time \
 tip, coach mark or tooltip is showing over the screen, dismiss it first, as a move of its \
 own, and only then go on with the journey: an action aimed at what is under it will miss.

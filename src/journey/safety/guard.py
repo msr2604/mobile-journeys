@@ -12,7 +12,8 @@ What it enforces (the words are in journey.safety.rules):
 - permission dialogs: only "deny"
 - clearing or deleting the user's own data only in a restorable run; the account, never
 - "Save changes" only in an app with no account (`local_saves`), where it stays on the
-  phone
+  phone; there too, a hard word that is only in what the walk typed and the app shows
+  back ("to-do: Buy milk") does not make its row a button that buys
 - between journeys, the app's local data is cleared on the emulator (`check_reset`): only
   the app under test's, never another package's
 - typing: short plain text, never into a field for a password, a code or a card, Enter
@@ -232,6 +233,20 @@ class Guard:
         return any(rules.SEARCH_HINT_RX.search(fold(t))
                    for t in (el.text, el.desc, *el.child_text) if t and not self._typed_it(t))
 
+    def _only_in_what_was_typed(self, label: str) -> bool:
+        """The hard word in `label` comes from what this walk typed, shown back as content
+        among other words (a to-do row "to-do: Buy milk" after "Buy milk" was typed), and
+        the rest of the label says none. Only typed text of two words or more counts, and
+        never a label that is nothing but it: a "Buy now" button is no less one because
+        the agent once typed "buy"."""
+        left = normalise(label)
+        for piece in sorted((p for p in self._typed if len(p.split()) >= 2), key=len,
+                            reverse=True):
+            left = left.replace(piece, " ")
+        left = left.strip()
+        return bool(left) and left != normalise(label) and not hard_stop(left) \
+            and not rules.HARD_RX.search(left)
+
     def _typed_it(self, text: str) -> bool:
         """`text` is made of nothing but what this guard let be typed."""
         left = normalise(text)
@@ -378,7 +393,8 @@ class Guard:
             if not hit and anywhere:
                 found = rules.HARD_RX.search(label)
                 hit = found.group(1).lower() if found else ""
-            if hit and self.local_saves and hit in rules.LOCAL_SAVES:
+            if hit and self.local_saves and (hit in rules.LOCAL_SAVES
+                                             or self._only_in_what_was_typed(label)):
                 hit = ""
             if hit:
                 return _refuse(f"{hit!r} is never pressed ({shown!r})")

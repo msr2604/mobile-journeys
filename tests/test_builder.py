@@ -1540,3 +1540,19 @@ def test_a_result_from_before_versions_is_given_the_version_it_was_kept_under(
     kept = run_modules(space, "words", model(), ("search",))
     # it is given the version it was kept under, so a later bump judges it again
     assert of(kept, "search", "words")["version"] == modules.find("words").version
+
+
+def test_a_walk_on_another_build_than_the_one_it_follows_is_warned_about(
+        tmp_path: Path) -> None:
+    space = AppSpace(tmp_path)
+    for run_id, build in (("old", "1.0"), ("new", "2.0"), ("unknown", "")):
+        space.run(run_id).root.mkdir(parents=True)
+        write_json(space.run(run_id).meta, {"run_id": run_id, "app_version": build})
+    journeys = [{"id": "a", "run_id": "old"}, {"id": "b", "run_id": "old"},
+                {"id": "c", "run_id": "new"}, {"id": "d", "run_id": "unknown"},
+                {"id": "e", "run_id": "missing"}, {"id": "f", "run_id": ""}]
+    said = pipeline.build_changed(space, journeys, "2.0")
+    assert "build 2.0" in said
+    assert "2 on 1.0" in said
+    assert pipeline.build_changed(space, journeys[2:], "2.0") == ""
+    assert pipeline.build_changed(space, journeys, "") == ""

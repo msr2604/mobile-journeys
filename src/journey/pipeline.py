@@ -643,6 +643,31 @@ def recipes(plain: Mapping[str, Walked]) -> dict[str, Script]:
     return scripts
 
 
+def build_changed(space: AppSpace, journeys: Sequence[Mapping[str, Any]], now: str) -> str:
+    """A warning when the app on the phone (`now`) is another build than the one some of
+    `journeys` were walked on, or "": a walk that follows those walks may find a screen
+    changed, and its findings belong to the new build. Runs whose build is not recorded,
+    or cannot be read, are left out."""
+    if not now:
+        return ""
+    builds: dict[str, int] = {}
+    for run_id in (str(j.get("run_id") or "") for j in journeys):
+        if not run_id:
+            continue
+        try:
+            then = str(json.loads(space.run(run_id).meta.read_text()).get("app_version", ""))
+        except (OSError, ValueError):
+            continue
+        if then and then != now:
+            builds[then] = builds.get(then, 0) + 1
+    if not builds:
+        return ""
+    were = ", ".join(f"{n} on {b}" for b, n in sorted(builds.items()))
+    return (f"the app on the phone is build {now}, but some of these journeys were walked "
+            f"on another ({were}): screens may have changed, and what this walk finds is "
+            f"about {now}")
+
+
 def _walk(ctx: Context, kind: str, chosen: list[dict[str, Any]], main: dict[str, Any],
           plain: Mapping[str, Walked], phone: AndroidDevice,
           llm: LLM | None, snapshot: str, capture: Sequence[str] = (),
@@ -681,6 +706,9 @@ def _walk(ctx: Context, kind: str, chosen: list[dict[str, Any]], main: dict[str,
                            app_version=phone.app_version(package), snapshot=snapshot,
                            extra={"walk": kind, builder.CAPTURED: list(capture)})
         _warn_if_signed_in(phone, record)
+        changed = build_changed(ctx.space, chosen, record.app_version)
+        if changed:
+            log.warning(changed)
         guard = guard_for(ctx, package, snapshot)
         fresh_phone, reset_kind = _resetting(phone, snapshot, package, reset, guard, record)
         explorer = Explorer(

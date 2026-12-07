@@ -3,6 +3,12 @@
 ## Unreleased
 
 ### Safety guard
+- In an app with no account, a hard word that is only in what the walk typed and the app
+  shows back (a to-do row "to-do: Buy milk") no longer makes its row refused. A button
+  that says the word, or typed text of one word, is still refused.
+- The walking agent is told up front what the guard always refuses (installing,
+  attaching, recording, Paste, deleting where the run cannot put it back), and to end a
+  journey after one refusal instead of trying again.
 - In an app with no account (`account: none`), "Save changes" may be pressed: the edit
   stays on the phone and the app's data is cleared between journeys. Everywhere else it
   is still never pressed.
@@ -47,6 +53,8 @@
   words-2. The keys module no longer claims to judge switch access.
 
 ### Runs and builds
+- A second pass, or any walk that follows a saved one, warns when the app on the phone
+  is another build than the one those journeys were walked on.
 - A walk made again that does not reach a journey keeps its real result; it is never
   turned into "not checked".
 - A stopped or failed explore carries on when run again: interrupted journeys, and ones
