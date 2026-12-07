@@ -1,11 +1,10 @@
 # Changelog
 
-## 0.1.0 (2026-11-28)
+## 0.1.0 (2026-12-07)
 
 First public version, created by Mayuresh Raut.
 
-The date is set on the day it is published (RELEASING.md). What changed while it was
-prepared comes first, then everything in it.
+What changed while it was prepared comes first, then everything in it.
 
 ### Safety guard
 - In an app with no account, a hard word that is only in what the walk really typed and

@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SOURCE = ROOT / "src" / "journey"
 PAGES = sorted([*ROOT.glob("*.md"), *(ROOT / "docs").glob("*.md"), *SOURCE.glob("*/README.md"),
                 *(ROOT / ".github").glob("*.md")])
-README_LIMIT = 200                   # lines; details belong under docs/
+README_LIMIT = 150                   # lines; details belong under docs/
 PART_README_LIMIT = 90
 LINK = re.compile(r"\[[^\]]*\]\(([^)\s]+)\)")
 CODE = re.compile(r"```.*?```|`[^`\n]+`", re.S)
@@ -178,16 +178,18 @@ def test_every_part_says_what_it_takes_gives_and_depends_on() -> None:
             assert re.search(rf"^{row}: ", said, re.M), f"{name}: no '{row}:' in its docstring"
 
 
-def test_the_readme_links_every_part_and_stays_short() -> None:
+def test_the_readme_stays_short_and_the_docs_index_links_every_part_and_page() -> None:
     readme = text_of(ROOT / "README.md")
     assert len(readme.splitlines()) <= README_LIMIT, "the README has grown: move detail to docs/"
+    assert "docs/README.md" in readme, "the README does not link the documentation index"
+    index = text_of(ROOT / "docs" / "README.md")
     for part in SOURCE.iterdir():
         if part.is_dir() and (part / "README.md").exists():
-            assert f"src/journey/{part.name}/README.md" in readme, \
-                f"README does not link {part.name}"
+            assert f"src/journey/{part.name}/README.md" in index, \
+                f"docs/README.md does not link {part.name}"
     for page in (ROOT / "docs").glob("*.md"):
         if page.name != "README.md":
-            assert f"docs/{page.name}" in readme, f"README does not link docs/{page.name}"
+            assert f"]({page.name}" in index, f"docs/README.md does not link {page.name}"
 
 
 def test_the_pictures_the_documents_show_are_there() -> None:

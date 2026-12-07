@@ -18,6 +18,39 @@ Start with the [README](../README.md) for what journey is. Then:
 | look up a word | [Glossary](GLOSSARY.md) |
 | publish a version | [Releasing](../RELEASING.md) |
 
-Every part of the code has its own short README next to it: what it does, what it takes
-in, what it gives back, and how to use it alone. The README's
-[structure table](../README.md#how-it-is-structured) links to each.
+## How the code is structured
+
+journey is built from parts that each do one job and can be used on their own. A test
+holds the list of what each part may depend on. Every part has its own short README.
+
+| Part | What it does |
+|---|---|
+| [research](../src/journey/research/README.md) | journeys from public information, with checked quotes |
+| [source](../src/journey/source/README.md) · [coverage](../src/journey/coverage/README.md) | screens and paths from Android and iOS code; what a walk reached |
+| [explore](../src/journey/explore/README.md) | the agent's walk: one move, replay, the second look |
+| [safety](../src/journey/safety/README.md) | the guard every action passes |
+| [platform](../src/journey/platform/README.md) | what differs from Android to iOS: ids, system packages, kinds of control |
+| [device](../src/journey/device/README.md) · [llm](../src/journey/llm/README.md) | the phone and the model, each behind a small interface |
+| [book](../src/journey/book/README.md) | the journey list that every stage shares |
+| modules: [screenreader](../src/journey/screenreader/README.md) · [keys](../src/journey/keys/README.md) · [colors](../src/journey/colors/README.md) · [words](../src/journey/words/README.md) · [layout](../src/journey/layout/README.md) · [motion](../src/journey/motion/README.md) · [localization](../src/journey/localization/README.md) | one question each, same input and output |
+| [scorecard](../src/journey/scorecard/README.md) | findings laid against the WCAG 2.2 rules |
+| [builder](../src/journey/builder/README.md) | runs the picked modules on walked journeys and files what they say |
+| [live](../src/journey/live/README.md) | the dashboard, the terminal view and the report |
+| [lessons](../src/journey/lessons/README.md) | what a run suggests changing in journey itself |
+| [telemetry](../src/journey/telemetry/README.md) | what journey records of its own use; sent only where you point it |
+
+The design and its decisions: [Architecture](ARCHITECTURE.md).
+
+The design and its decisions: [Architecture](ARCHITECTURE.md).
+
+## What works today
+
+| Stage | Android | iOS |
+|---|---|---|
+| Research | yes | yes |
+| Counting screens and paths from source | native, Compose, Flutter, React Native | native, SwiftUI, Flutter, React Native |
+| Walking the app, coverage, modules | yes | no: iOS is counted from source only |
+
+Six open-source apps are built in, and any other app works too, including a private one:
+[Apps](APPS.md).
+
