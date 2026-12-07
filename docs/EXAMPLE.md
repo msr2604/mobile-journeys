@@ -87,7 +87,10 @@ judge it; "no problem found" does not show the rule is met. A few of the finding
 
 The second passes (by ear, French, dark colours, largest text, motion) were run again on
 the phone in December 2026 on the then-current Play build, `50621-r-2026-11-30`, replaying
-the saved walks. Many WCAG rules need a person and are not on the card at all.
+the saved walks. So this card mixes two builds: the light-walk results (keys, reader,
+words, colours) are on `50619-r-2026-11-18`, and the second-pass results on
+`50621-r-2026-11-30` (173 and 205 results). `journey scorecard` says so when it prints
+the card. Many WCAG rules need a person and are not on the card at all.
 
 ## 4. All six apps
 
