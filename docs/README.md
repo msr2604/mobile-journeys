@@ -4,7 +4,7 @@ Start with the [README](../README.md) for what journey is. Then:
 
 | If you want to... | Read |
 |---|---|
-| see what a run gives, without running it | [Example: Wikipedia](EXAMPLE.md) |
+| see what a run gives, without running it | [Example: six apps](EXAMPLE.md) |
 | run it for the first time | [Getting started](GETTING_STARTED.md) |
 | understand what it does | [How it works](HOW_IT_WORKS.md) |
 | look up a command, a setting or a file | [Commands, settings and files](COMMANDS.md) |

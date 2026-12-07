@@ -143,7 +143,7 @@ Six open-source apps are built in, and any other app works too, including a priv
 
 | Page | What it covers |
 |---|---|
-| [Example: Wikipedia](https://github.com/msr2604/mobile-journeys/blob/main/docs/EXAMPLE.md) | what walks of a real app gave: journeys, coverage, time and cost |
+| [Example: six apps](https://github.com/msr2604/mobile-journeys/blob/main/docs/EXAMPLE.md) | what walks of six real apps gave: journeys, coverage, scorecards, time and cost |
 | [Getting started](https://github.com/msr2604/mobile-journeys/blob/main/docs/GETTING_STARTED.md) | install, set up the emulator, first run, troubleshooting |
 | [How it works](https://github.com/msr2604/mobile-journeys/blob/main/docs/HOW_IT_WORKS.md) | the stages, one move, how a journey ends, what is checked and what is not |
 | [Commands, settings and files](https://github.com/msr2604/mobile-journeys/blob/main/docs/COMMANDS.md) | every command, every setting, what is written where |

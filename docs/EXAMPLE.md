@@ -1,14 +1,17 @@
-# Example: Wikipedia for Android
+# Example: six Android apps, with Wikipedia in detail
 
-What journey gave for a real app, without running anything yourself. The app is
-[Wikipedia for Android](https://github.com/wikimedia/apps-android-wikipedia) (version
-`50619-r-2026-11-18`), walked signed out on an Android emulator in November 2026 with
-`claude-opus-5-5`. The numbers come from journey's own records of those walks. This page
-is a snapshot of that build and will not be kept up to date. Words used here:
+What journey gave for real apps, without running anything yourself. Six open-source
+Android apps were walked signed out on an Android emulator in November and December 2026
+with `claude-opus-5-5`, each installed from Google Play. Sections 1 to 3 follow one of
+them, [Wikipedia for Android](https://github.com/wikimedia/apps-android-wikipedia)
+(version `50619-r-2026-11-18`), step by step; [section 4](#4-all-six-apps) puts the six
+side by side. The numbers come from journey's own records of those walks. This page is a
+snapshot of those builds and will not be kept up to date. Words used here:
 [Glossary](GLOSSARY.md).
 
-These are machine findings from walks of one build, kept to show what journey's output
-looks like. They are not an audit of Wikipedia and not a claim about its current version.
+These are machine findings from walks of one build of each app, kept to show what
+journey's output looks like. They are not an audit of any app and not a claim about its
+current version.
 
 ## What it took
 
@@ -85,6 +88,31 @@ judge it; "no problem found" does not show the rule is met. A few of the finding
 The second passes (by ear, French, dark colours, largest text, motion) were run again on
 the phone in December 2026 on the then-current Play build, `50621-r-2026-11-30`, replaying
 the saved walks. Many WCAG rules need a person and are not on the card at all.
+
+## 4. All six apps
+
+The same steps for each app: research, source counting, one walk, the second passes (by
+ear, French, dark colours, largest text, motion) and the modules' judging. "In scope"
+leaves out journeys that need an account; "rules" counts the 14 WCAG 2.2 rules on the
+scorecard.
+
+| App | Built with | Version | Screens in source | Completed / in scope | Rules that fail | To look at | No problem found |
+|---|---|---|---|---|---|---|---|
+| [Wikipedia](https://github.com/wikimedia/apps-android-wikipedia) | native | 50619-r-2026-11-18 | 113 | 42 / 56 | 6 | 4 | 4 |
+| [Pocket Casts](https://github.com/Automattic/pocket-casts-android) | native | 8.26 | 126 | 56 / 85 | 7 | 3 | 4 |
+| [OneBusAway](https://github.com/OneBusAway/onebusaway-android) | native | 26.4.2 | 18 | 37 / 57 | 4 | 4 | 6 |
+| [MBTA Go](https://github.com/mbta/mobile_app) | native | 2.2.2 | 9 | 7 / 15 | 5 | 4 | 5 |
+| [Joplin](https://github.com/laurent22/joplin) | React Native | 3.7.14 | 16 | 36 / 61 | 6 | 3 | 5 |
+| [Open Food Facts](https://github.com/openfoodfacts/smooth-app) | Flutter | 4.24.0 | 58 | 21 / 33 | 7 | 2 | 5 |
+
+What did not complete is mostly one of three things: the safety guard stopped a step
+that would send, publish, pay, install or delete (MBTA Go's "Call MBTA customer support",
+Joplin's "Record an audio note"); the journey left the app (a share sheet, the dialer, a
+browser); or the app lacks what research expected (MBTA Go has no language setting).
+
+Every app failed at least four rules. Text contrast (1.4.3) failed in all six, and text
+that does not grow (1.4.4) in five. No app had a finding against pointer gestures (2.5.1).
+Each walk is one build on one emulator: a different phone, region or build can differ.
 
 ## Run it yourself
 
