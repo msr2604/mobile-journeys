@@ -9,6 +9,7 @@ authors:
     website: "https://github.com/msr2604"
 version: 0.1.0
 date-released: 2026-12-07
+doi: 10.5281/zenodo.24921515
 license: Apache-2.0
 repository-code: "https://github.com/msr2604/mobile-journeys"
 abstract: >-

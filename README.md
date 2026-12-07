@@ -3,6 +3,8 @@
 [![ci](https://github.com/msr2604/mobile-journeys/actions/workflows/ci.yml/badge.svg)](https://github.com/msr2604/mobile-journeys/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](https://github.com/msr2604/mobile-journeys/blob/main/LICENSE)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://github.com/msr2604/mobile-journeys/blob/main/docs/GETTING_STARTED.md)
+[![PyPI](https://img.shields.io/pypi/v/mobile-journeys.svg)](https://pypi.org/project/mobile-journeys/)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24921515.svg)](https://doi.org/10.5281/zenodo.24921515)
 
 **Point it at a mobile app. It finds out what people use the app for, has an AI agent try
 each of those things in the real app, and tells you what worked and what didn't.**
@@ -120,6 +122,7 @@ the right of the repository page) gives this entry from
   title   = {mobile-journeys: finding and walking the user journeys of mobile apps with an AI agent},
   year    = {2026},
   version = {0.1.0},
+  doi     = {10.5281/zenodo.24921515},
   url     = {https://github.com/msr2604/mobile-journeys},
   license = {Apache-2.0}
 }
