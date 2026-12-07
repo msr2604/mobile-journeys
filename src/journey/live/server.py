@@ -2,6 +2,8 @@
 
     /                         the dashboard page
     /api/apps                 the catalog and which apps have data
+    /api/notes                your own notes, shown as tabs (Markdown pages in the
+                              workspace's pages/ folder)
     /api/state?app=&platform=&run=   one app's live picture (journey.live.state)
     /files/<app>/<platform>/runs/<run>/shots/<n>.png    a screenshot, full size
     /thumbs/<app>/<platform>/runs/<run>/shots/<n>.jpg   the same, small

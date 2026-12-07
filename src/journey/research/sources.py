@@ -39,7 +39,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from functools import cache
 from pathlib import Path
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import unquote, urljoin, urlsplit
 from urllib.robotparser import RobotFileParser
 
 from journey import __version__
@@ -287,7 +287,9 @@ def on_host(url: str, hosts: tuple[str, ...]) -> bool:
     them in its path (`web.archive.org/web/2026/https://github.com/acme/app`)."""
     parts = urlsplit(url)
     host = (parts.hostname or "").lower().rstrip(".")
-    rest = parts.path.lower()      # a query that names a host (`?ref=github.com`) is no copy
+    # a query that names a host (`?ref=github.com`) is no copy; a path written escaped
+    # (`/https%3A%2F%2Fgithub.com/...`) is read as it would be served
+    rest = unquote(unquote(parts.path)).lower()
     return any(host == h or host.endswith("." + h) or _written(h).search(rest)
                for h in (x.lower() for x in hosts) if h)
 

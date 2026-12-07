@@ -69,7 +69,7 @@ none comes out.
 
 ```bash
 journey usage                        # totals of what was recorded here
-journey share --preview              # exactly what would be sent, at your level (else 1)
+journey share --preview              # what would be sent of the last 10 events, at your level (else 1)
 journey share --preview --level 2    # ...or at level 2
 journey share --preview --last 3     # the last 3 recorded events only
 ```

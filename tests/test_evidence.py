@@ -544,6 +544,9 @@ def test_one_probe_reply_takes_at_most_two_journeys_off_the_list(tmp_path: Path)
     ("https://web.archive.org/web/2026/https://github.com/acme/app", True),
     ("https://cdn.jsdelivr.net/gh/acme/app/README.md", True),
     ("https://r.example/https://raw.githubusercontent.com/acme/app/main/x", True),
+    ("https://acme-github-com.translate.goog/app?_x_tr_sl=auto", True),
+    ("https://r.jina.ai/https://example.com/readme", True),           # a reader proxy
+    ("https://help.example/fetch/https%3A%2F%2Fgithub.com%2Facme", True),
     ("https://help.example/lists?ref=github.com", False),
     ("https://help.example/notgithub.com.html", False),
     ("https://help.example/github.community/x", False),

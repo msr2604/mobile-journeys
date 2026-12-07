@@ -1,17 +1,26 @@
 # Changelog
 
-## Unreleased
+## 0.1.0 (2026-11-28)
+
+First public version, created by Mayuresh Raut.
+
+The date is set on the day it is published (RELEASING.md). What changed while it was
+prepared comes first, then everything in it.
 
 ### Safety guard
-- In an app with no account, a hard word that is only in what the walk typed and the app
-  shows back (a to-do row "to-do: Buy milk") no longer makes its row refused. A button
-  that says the word, or typed text of one word, is still refused.
+- In an app with no account, a hard word that is only in what the walk really typed and
+  the app shows back as a part of its own (a to-do row "to-do: Buy milk") no longer makes
+  its row refused. Typed text running on into other words ("Rate this app" after typing
+  "rate this"), a piece of a word, one typed word, or another part that says a hard word
+  is still refused.
 - The walking agent is told up front what the guard always refuses (installing,
   attaching, recording, Paste, deleting where the run cannot put it back), and to end a
   journey after one refusal instead of trying again.
 - In an app with no account (`account: none`), "Save changes" may be pressed: the edit
-  stays on the phone and the app's data is cleared between journeys. Everywhere else it
-  is still never pressed.
+  stays on the phone and the app's data is cleared between journeys. A label that says
+  more ("Save changes and publish") is judged by the rest. Everywhere else it is still
+  never pressed.
+- A swipe that starts on the on-screen keyboard is refused, as a tap there is.
 - The guard judges the control the model picked and every tappable control under the
   point, so a small link cannot hide a "Publish" button.
 - Nothing is tapped, swiped or typed while another app is in front, or where a
@@ -33,6 +42,8 @@
   on; NUL in typed text no longer crashes a walk.
 
 ### Accessibility modules and scorecard
+- A failing rule says how many of its findings fail and how many are only to look at
+  ("1 fail, 108 to look at"), and shows a failing example first.
 - A screen-reader step where the listener picked nothing, or was unsure, is "not
   checked", not "blocked". Web content inside an app is not judged, and the result says so.
 - Target size no longer reports rows cut off by their list, links inside text, or map pins.
@@ -54,7 +65,11 @@
 
 ### Runs and builds
 - A second pass, or any walk that follows a saved one, warns when the app on the phone
-  is another build than the one those journeys were walked on.
+  is another build than the light walk it follows.
+- `journey build` and `journey scorecard` warn when the results come from more than one
+  build of the app; each result says the build it was judged on.
+- A `journey stop` asked while a build is still planning is kept: its first walk no
+  longer clears it as left over.
 - A walk made again that does not reach a journey keeps its real result; it is never
   turned into "not checked".
 - A stopped or failed explore carries on when run again: interrupted journeys, and ones
@@ -74,6 +89,11 @@
   `--fill` no longer shows the second look's verdict first.
 
 ### Source counting and research
+- Research never reads a copy of a code host's page: an address that names a blocked site
+  in its path (an archive, a reader proxy, also written escaped) is refused, and reader
+  proxies and translation proxies are blocked sites.
+- Tidy-up after a research round removes only a journey it names as a duplicate of one
+  that stays, and never takes a journey out of scope.
 - Source counts read only the phone app: watch, TV, car, widget, App Clip and extension
   folders are left out, and the map's notes name them.
 - A hosting controller and the SwiftUI view it shows count as one screen. Compose
@@ -129,9 +149,7 @@
 - New: using journey on someone else's app (SAFETY.md), and a note on the Claude plan
   backend and Anthropic's terms (GETTING_STARTED.md).
 
-## 0.1.0 (2026-11-28)
-
-First public version, created by Mayuresh Raut.
+### Everything in the first version
 
 - Research: a mobile app's user journeys from public information, with every cited quote
   checked against its page and an estimate of how many journeys there are in all. A quote

@@ -309,7 +309,11 @@ export function buildPage(state, ui) {
 
 // One rule: what it asks in plain words first, its number and name after.
 function ruleRow(r, ui) {
-  const found = `${esc(r.findings)} in ${esc(plural(r.journeys, "journey"))}`;
+  // a failing rule may also carry findings only to look at: say how many really fail
+  const failing = r.failing ?? r.findings;
+  const count = r.status === "fails" && failing < r.findings
+    ? `${esc(failing)} fail, ${esc(r.findings - failing)} to look at` : esc(r.findings);
+  const found = `${count} in ${esc(plural(r.journeys, "journey"))}`;
   return `<tr class="${r.status === "fails" ? "bad" : ""}"><td>${esc(r.means)}<br><span class="fine">${esc(r.id)} ${esc(r.name)} · level ${esc(r.level)}</span></td>` +
     `<td>${r.status === "fails" ? found : r.status === "to look at" ? `${verdictChip("", r.status)} ${found}` : verdictChip("", r.status)}` +
     (r.examples.length ? fold(`card:examples:${r.id}`, "examples", list(r.examples.map(esc)), ui) : "") +

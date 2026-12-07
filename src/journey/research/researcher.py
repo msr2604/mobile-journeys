@@ -277,17 +277,25 @@ class Researcher:
         except LLMError as err:           # tidy-up is best effort; research goes on
             log.warning("tidy-up after round %d failed: %s", number, err)
             return
-        for op in parse_ops(reply.data.get("ops")):
+        for given in parse_ops(reply.data.get("ops")):
+            op = given
             if op.op == "add":
                 continue
-            same = _DUPLICATE_OF.search(op.reason) if op.op == "remove" else None
-            if same is not None:
-                keep = self._book.get(same.group(1).lower())
+            if op.op == "remove":
+                # tidy-up merges duplicates and nothing else: a journey leaves the list
+                # only as the duplicate of one that stays, which takes over its evidence
+                same = _DUPLICATE_OF.search(op.reason)
+                keep = self._book.get(same.group(1).lower()) if same is not None else None
                 if keep is None or not keep.status.live or keep.id == op.id:
-                    # the one to keep is gone (A and B each named as the other's
-                    # duplicate) or unknown: removing this one too would lose the task
+                    # no duplicate named, or the one to keep is gone (A and B each named
+                    # as the other's duplicate) or unknown: removing it would lose the task
+                    log.warning("tidy-up after round %d would remove %s without a "
+                                "duplicate that stays: it stays", number, op.id)
                     continue
-                self._book.absorb(keep.id, op.id)    # the kept one takes over the evidence
+                self._book.absorb(keep.id, op.id)
+            elif op.needs_account is True:
+                # nor does tidy-up take a journey out of scope: that is a probe's finding
+                op = replace(given, needs_account=None)
             self._book.apply(op, "consolidate", Origin.RESEARCH)
 
     def _keep_raw(self, number: int, lens: Lens | str, reply: Reply) -> None:

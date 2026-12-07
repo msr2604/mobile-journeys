@@ -63,7 +63,10 @@ Path("red-weak.png").write_bytes(simulate(png, "protan") or b"")
    |---|---|
    | measured text contrast, text over a picture, faint text the model saw | 1.4.3 Contrast (Minimum) |
    | measured icon or text-field edge, a faint icon, outline or state mark the model saw | 1.4.11 Non-text Contrast |
-   | meaning by colour alone, states that look alike, what vanishes once its colour is gone | 1.4.1 Use of Color |
+   | meaning by colour alone, states that look alike | 1.4.1 Use of Color |
+
+   What vanishes once its colour is gone stays a finding, but it is kept off the
+   scorecard: no A or AA rule asks for it (1.4.1 is about meaning told by colour alone).
 
    Reviews saved before the model told faint text from faint parts (`colours-2` and
    earlier) have one kind, `low_contrast`, for both. It stays under 1.4.11, as it was.

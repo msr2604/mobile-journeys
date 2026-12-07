@@ -136,14 +136,20 @@ def _make_walks(space: AppSpace, walks: Sequence[str], journeys: list[dict[str, 
                 # a walk that sees a journey another way follows its light walk, so that
                 # one is made first where there is none yet
                 first = [j for j in missing if not usable(found_for(LIGHT, j))]
+                light_why: Mapping[str, str] = {}
                 if first:
                     say(f"walking {len(first)} journeys: {LIGHT}")
-                    walker(LIGHT, [j["id"] for j in first], {})
+                    light_why = walker(LIGHT, [j["id"] for j in first], {})
             plain = {j["id"]: found.walked for j in missing
                      if usable(found := found_for(LIGHT, j)) and found is not None}
             say(f"walking {len(missing)} journeys: {walk}")
             for jid, why in walker(walk, [j["id"] for j in missing], plain).items():
                 why_not[walk, jid] = why
+            if walk != LIGHT:
+                # a journey whose light walk did not get made says so, where its own
+                # walk gave no reason of its own
+                for jid, why in light_why.items():
+                    why_not.setdefault((walk, jid), f"its {LIGHT} walk: {why}")
         asked[walk] = (missing if walker is not None else [], before)
     return asked
 

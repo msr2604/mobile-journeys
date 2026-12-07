@@ -9,7 +9,9 @@ it through `--settings`) and gets the blocked sites as its arguments:
   limited to some sites (`allowed_domains`) keeps only the sites that are not blocked (the
   two lists cannot be sent together); if none is left, the search is refused.
 - WebFetch: a page on a blocked site is refused (the permission rules already do this; the
-  hook is a second lock).
+  hook is a second lock), and so is a copy of one: an address that names a blocked site
+  in its path (`web.archive.org/web/2026/https://github.com/...`, a reader proxy), which
+  the permission rules cannot see.
 
 It reads the hook's JSON on stdin and writes its decision as JSON on stdout. Anything it
 cannot read ends in exit code 2, which refuses the tool call: a broken hook never lets a
@@ -17,9 +19,10 @@ search through unfiltered. Standard library only, so it runs with `python -I`.
 """
 
 import json
+import re
 import sys
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 BLOCK = 2           # the exit code that makes Claude Code refuse the tool call
 
@@ -38,6 +41,15 @@ def on_site(host: str, site: str) -> bool:
     return host == site or host.endswith("." + site)
 
 
+def names_site(url: str, site: str) -> bool:
+    """The address names `site` in its path, as a whole name (a copy of a page there). A
+    query that names it (`?ref=github.com`) is no copy."""
+    text = url.strip()
+    path = urlsplit(text if "://" in text else "//" + text).path
+    return bool(re.search(rf"(?<![\w-]){re.escape(site)}(?![\w-]|\.\w)",
+                          unquote(unquote(path)).lower()))
+
+
 def overlaps(a: str, b: str) -> bool:
     return on_site(a, b) or on_site(b, a)
 
@@ -51,8 +63,9 @@ def decide(event: dict[str, Any], blocked: list[str]) -> dict[str, Any] | None:
     if tool == "WebSearch":
         return search(tool_input, blocked)
     if tool == "WebFetch":
-        host = host_of(str(tool_input.get("url") or ""))
-        if not host or any(on_site(host, site) for site in blocked):
+        url = str(tool_input.get("url") or "")
+        host = host_of(url)
+        if not host or any(on_site(host, site) or names_site(url, site) for site in blocked):
             return deny(f"{host or 'this address'} is a blocked site: research does not "
                         "read source code or app downloads")
         return None

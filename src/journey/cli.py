@@ -497,11 +497,13 @@ def _build(ctx: pipeline.Context, args: argparse.Namespace) -> int:
 
 def _out_of_date(ctx: pipeline.Context, results: dict[str, Any]) -> str:
     """Leave out of `results` those of journeys that do not count, work the scorecard out
-    again from the rest, and return the line to end with when some of them were judged on
-    an older walk than the one a build would now judge ("" when none). It goes to stderr,
+    again from the rest, and return the lines to end with when some of them were judged on
+    an older walk than the one a build would now judge, or on another build of the app
+    ("" when none). It goes to stderr,
     which keeps `--json` output clean."""
     builder.mark_judged_on(ctx.space, results, platform=ctx.profile, rules=modules.rules())
-    return builder.out_of_date_line(results, ctx.app.id)
+    lines = (builder.out_of_date_line(results, ctx.app.id), builder.builds_line(results))
+    return "\n".join(line for line in lines if line)
 
 
 def _scorecard(ctx: pipeline.Context, args: argparse.Namespace) -> None:

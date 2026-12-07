@@ -117,6 +117,7 @@ def mark_judged_on(space: AppSpace, results: dict[str, Any],
                 continue
             walk, run, why = str(found.get("walk") or ""), str(found.get("run") or ""), ""
             found["judged_on"] = _kind_of_run(space, walk, run)
+            found["build"] = build_of_run(space, walk, run)
             if journey is not None and walk:
                 why = out_of_date(run, newest(walk, journey), newest(LIGHT, journey))
             found["out_of_date"], found["out_of_date_why"] = bool(why), why
@@ -133,6 +134,37 @@ def _kind_of_run(space: AppSpace, walk: str, run: str) -> str:
     if (space.runs / run).is_dir() or (space.walk(LIGHT).runs / run).is_dir():
         return "the light walk"
     return f"the {walk} walk" if walk and (space.walk(walk).runs / run).is_dir() else ""
+
+
+def build_of_run(space: AppSpace, walk: str, run: str) -> str:
+    """The app build the run `run` was walked on, as its run.json says ("" when it is not
+    saved or not recorded)."""
+    if not _a_run(run):
+        return ""
+    for runs in (space.captures.runs, space.runs, space.walk(LIGHT).runs,
+                 *((space.walk(walk).runs,) if walk else ())):
+        try:
+            meta = json.loads((runs / run / "run.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        return str(meta.get("app_version") or "") if isinstance(meta, dict) else ""
+    return ""
+
+
+def builds_line(results: dict[str, Any]) -> str:
+    """A warning when the results `mark_judged_on` marked were judged on walks of more than
+    one build of the app ("" when not): a scorecard laid over two builds says less about
+    either. It names how many results came from each."""
+    builds: dict[str, int] = {}
+    for entry in (results.get("journeys") or {}).values():
+        for found in (entry.get("results") or {}).values():
+            if isinstance(found, dict) and found.get("build"):
+                builds[found["build"]] = builds.get(found["build"], 0) + 1
+    if len(builds) < 2:
+        return ""
+    were = ", ".join(f"{n} on {b}" for b, n in sorted(builds.items()))
+    return (f"these results come from {len(builds)} builds of the app ({were}): walk "
+            "again with `--rewalk` to judge them all on one")
 
 
 def _a_run(run: str) -> bool:

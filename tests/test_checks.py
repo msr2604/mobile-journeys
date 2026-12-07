@@ -294,6 +294,11 @@ def test_a_rule_fails_only_on_a_finding_that_breaks_it() -> None:
     assert (look["1.4.11"].status, look["1.4.11"].findings) == ("to look at", 1)
     both = {r.id: r for r in build([faint_edge, weak_icon], modules.rules(), {"colours"}).rows}
     assert both["1.4.11"].status == "fails"                 # one that breaks it is enough
+    # how many fail is told apart from how many are only to look at, failures shown first
+    assert (both["1.4.11"].findings, both["1.4.11"].failing) == (2, 1)
+    assert "icon 2.0" in both["1.4.11"].examples[0]
+    table = markdown(build([faint_edge, weak_icon], modules.rules(), {"colours"}))
+    assert "1 fail, 1 to look at" in table
     assert build([faint_edge], modules.rules(), {"colours"}).counts["to look at"] == 1
 
 

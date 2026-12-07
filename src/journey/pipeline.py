@@ -62,7 +62,7 @@ from journey.lessons import LessonBook, Reflection, collect, reflect
 from journey.live import app_state, walk_runs
 from journey.llm import LLM, AnthropicAPILLM, ClaudeCodeLLM
 from journey.module import LIGHT, Tools, Walked
-from journey.platform import PlatformProfile, profile_for
+from journey.platform import ANDROID, PlatformProfile, profile_for
 from journey.report import write_report
 from journey.research import Researcher, ResearchResult
 from journey.research import prompts as research_prompts
@@ -129,6 +129,13 @@ class Context:
 
     def stop_requested(self) -> bool:
         return (self.space.root / "stop").exists()
+
+    def stop_asked_since(self, when: float) -> bool:
+        """A stop was asked at `when` (a timestamp) or later."""
+        try:
+            return (self.space.root / "stop").stat().st_mtime >= when
+        except OSError:
+            return False
 
     def clear_stop(self) -> None:
         (self.space.root / "stop").unlink(missing_ok=True)
@@ -492,14 +499,10 @@ def build(ctx: Context, picked: Sequence[modules.Pick], journey_ids: Sequence[st
     book = read_book(ctx.space)
     if book is None:
         raise ConfigError(f"no journeys yet: run `journey research {ctx.app.id}` first")
-    stop = ctx.space.root / "stop"
     began = datetime.now(UTC).timestamp()
 
     def stop_asked() -> bool:                    # one asked before this build is left over
-        try:
-            return stop.stat().st_mtime >= began
-        except OSError:
-            return False
+        return ctx.stop_asked_since(began)
 
     walks_made = 0
     gave_up: list[str] = []
@@ -527,7 +530,8 @@ def build(ctx: Context, picked: Sequence[modules.Pick], journey_ids: Sequence[st
             activity.step(*walk_step(kind), total=len(ids))
             stopped, left = _walk_for_modules(ctx, kind, ids, plain, serial, llm, device,
                                               snapshot, first=walks_made == 1,
-                                              capture=capture if second else (), reset=reset)
+                                              capture=capture if second else (), reset=reset,
+                                              began=began)
             if how_ended(stopped) == FAILED:
                 gave_up.append(stopped)
             if left:
@@ -586,8 +590,11 @@ def _walk_for_modules(ctx: Context, kind: str, journey_ids: Sequence[str],
                       plain: Mapping[str, Walked] | None = None, serial: str = "",
                       llm: LLM | None = None, device: AndroidDevice | None = None,
                       snapshot: str = "", first: bool = True,
-                      capture: Sequence[str] = (), reset: str = "") -> tuple[str, dict[str, str]]:
-    """`walk_for_modules`, and the walk's own account of how it ended."""
+                      capture: Sequence[str] = (), reset: str = "",
+                      began: float = 0.0) -> tuple[str, dict[str, str]]:
+    """`walk_for_modules`, and the walk's own account of how it ended. `began`: when the
+    build this walk is part of began (a stop asked since then is kept, not cleared as one
+    left over from before)."""
     if ctx.platform is not Platform.ANDROID:
         raise ConfigError("walks drive Android today; iOS is counted from source only")
     if captured_in_walk(kind):
@@ -607,6 +614,8 @@ def _walk_for_modules(ctx: Context, kind: str, journey_ids: Sequence[str],
     with BookStore(ctx.space) as real:           # one walk at a time on this app:
         real.open(ctx.app.id, ctx.platform.value)    # an ordinary run holds the same lock
         if first:
+            if began and ctx.stop_asked_since(began):    # asked while the build planned
+                return "stopped by a person", {j["id"]: STOPPED for j in chosen}
             ctx.clear_stop()                     # only the lock's holder may clear it
         phone = _phone(serial, device)
         try:
@@ -643,21 +652,24 @@ def recipes(plain: Mapping[str, Walked]) -> dict[str, Script]:
     return scripts
 
 
-def build_changed(space: AppSpace, journeys: Sequence[Mapping[str, Any]], now: str) -> str:
+def build_changed(space: AppSpace, journeys: Sequence[Mapping[str, Any]], now: str,
+                  platform: PlatformProfile = ANDROID) -> str:
     """A warning when the app on the phone (`now`) is another build than the one some of
     `journeys` were walked on, or "": a walk that follows those walks may find a screen
-    changed, and its findings belong to the new build. Runs whose build is not recorded,
-    or cannot be read, are left out."""
+    changed, and its findings belong to the new build. Each journey is taken at the light
+    walk a new walk follows (its newest, `builder.material`), else at its own run. Runs
+    whose build is not recorded, or cannot be read, are left out."""
     if not now:
         return ""
     builds: dict[str, int] = {}
-    for run_id in (str(j.get("run_id") or "") for j in journeys):
-        if not run_id:
-            continue
+    for journey in journeys:
         try:
-            then = str(json.loads(space.run(run_id).meta.read_text()).get("app_version", ""))
-        except (OSError, ValueError):
-            continue
+            found = builder.material(space, LIGHT, dict(journey), lean=True,
+                                     platform=platform)
+        except (OSError, ValueError, KeyError, AttributeError):
+            found = None
+        run_id = found.run if found is not None else str(journey.get("run_id") or "")
+        then = builder.build_of_run(space, LIGHT, run_id)
         if then and then != now:
             builds[then] = builds.get(then, 0) + 1
     if not builds:
@@ -706,7 +718,7 @@ def _walk(ctx: Context, kind: str, chosen: list[dict[str, Any]], main: dict[str,
                            app_version=phone.app_version(package), snapshot=snapshot,
                            extra={"walk": kind, builder.CAPTURED: list(capture)})
         _warn_if_signed_in(phone, record)
-        changed = build_changed(ctx.space, chosen, record.app_version)
+        changed = build_changed(ctx.space, chosen, record.app_version, ctx.profile)
         if changed:
             log.warning(changed)
         guard = guard_for(ctx, package, snapshot)

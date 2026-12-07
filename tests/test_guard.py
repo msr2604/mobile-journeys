@@ -526,6 +526,9 @@ def test_the_on_screen_keyboard_is_never_tapped() -> None:
     assert Guard(APP).check_tap(unknown, 500, 1000).ok
     down = Observation(png=PNG, elements=tuple(chat), foreground=APP, size=(1080, 2400))
     assert Guard(APP).check_tap(down, 1000, 2300).ok        # no keyboard: nothing to refuse
+    swipe = Guard(APP).check_swipe(up, 500, 2200, 100, 2200)   # a swipe on it types too
+    assert not swipe.ok
+    assert "keyboard" in swipe.reason
 
 
 @pytest.mark.parametrize("text", [
@@ -1076,6 +1079,7 @@ def test_what_the_agent_is_told_is_always_refused_is_refused(label: str) -> None
 def typed(guard: Guard, text: str) -> Guard:
     field = el(0, "Add title", cls="android.widget.EditText", editable=True)
     assert guard.check_type(field, text, submit=False).ok
+    guard.note_typed(text)
     return guard
 
 
@@ -1097,3 +1101,37 @@ def test_what_was_typed_clears_no_real_button(typed_text: str, label: str) -> No
     ok, _ = tap(typed(Guard(APP, local_saves=True), typed_text),
                 screen(FULL_PAGE, el(0, label)), 1)
     assert not ok
+
+
+def test_text_only_allowed_and_never_typed_clears_nothing() -> None:
+    guard = Guard(APP, local_saves=True)
+    field = el(0, "Add title", cls="android.widget.EditText", editable=True)
+    assert guard.check_type(field, "Buy milk", submit=False).ok      # keys never sent
+    ok, _ = tap(guard, screen(FULL_PAGE, el(0, "to-do: Buy milk")), 1)
+    assert not ok
+
+
+@pytest.mark.parametrize(("typed_text", "label"), [
+    ("gn in", "Sign in"),                         # a piece of a word is not what was typed
+    ("rate this", "Rate this app"),               # typed words run on into the button's own
+    ("send feedback", "Send feedback now"),
+    ("Buy milk", "to-do: Buy milk now"),          # the part is not exactly what was typed
+    ("Buy milk", "Buy milk | Publish"),           # another part says a hard word
+])
+def test_typed_text_never_hides_a_hard_word_around_it(typed_text: str, label: str) -> None:
+    ok, _ = tap(typed(Guard(APP, local_saves=True), typed_text),
+                screen(FULL_PAGE, el(0, label)), 1)
+    assert not ok
+
+
+@pytest.mark.parametrize("label", ["Save changes and publish", "Save changes? Publish",
+                                   "Save changes | Sign in", "Save changes, then post it"])
+def test_save_changes_hides_no_other_hard_word(label: str) -> None:
+    ok, _ = tap(Guard(APP, local_saves=True), screen(FULL_PAGE, el(0, label)), 1)
+    assert not ok
+
+
+def test_save_changes_still_allowed_in_its_plain_forms() -> None:
+    for label in ("Save changes", "Save changes."):
+        ok, reason = tap(Guard(APP, local_saves=True), screen(FULL_PAGE, el(0, label)), 1)
+        assert ok, (label, reason)

@@ -154,7 +154,7 @@ def test_research_gives_up_when_the_model_never_answers(tmp_path: Path) -> None:
 def test_removed_journeys_are_listed_so_a_probe_does_not_add_them_back(tmp_path: Path) -> None:
     clock = FakeClock()
     removal = {"op": "remove", "id": "play-a-game", "name": "", "goal": "", "steps": [],
-               "importance": 0, "needs_account": False, "reason": "not offered on Android",
+               "importance": 0, "needs_account": False, "reason": "duplicate of play-games",
                "sources": []}
     state = {"round": 0}
 
@@ -162,14 +162,15 @@ def test_removed_journeys_are_listed_so_a_probe_does_not_add_them_back(tmp_path:
         if not request.web:
             return {"summary": "", "ops": [removal]}
         state["round"] += 1
-        return {"summary": "", "ops": [add("Play a game")]}     # every probe keeps adding it
+        return {"summary": "", "ops": [add("Play a game"),     # every probe keeps adding it
+                                       add("Play games")]}
 
     llm = FakeLLM(answer, clock, seconds=150)
     result = researcher(tmp_path, llm, clock, parallel=1).run(APP, Platform.ANDROID)
     assert result.rounds == 2                       # the re-add is not "new": research stops
     later = [r for r in llm.requests if r.web][1].prompt
     assert "do not add these" in later
-    assert "Play a game: not offered on Android" in later
+    assert "Play a game: duplicate of play-games" in later
 
 
 def test_what_a_walk_saw_in_the_app_is_given_to_research_as_fact(tmp_path: Path) -> None:
@@ -236,6 +237,19 @@ def test_two_journeys_named_as_each_others_duplicate_are_not_both_removed(
         remove("search-for-an-article", "duplicate of find-an-article")])
     live = [j for j in journeys.values() if j["status"] != "removed"]
     assert [j["id"] for j in live] == ["search-for-an-article"]
+
+
+def test_tidy_up_removes_nothing_but_a_named_duplicate(tmp_path: Path) -> None:
+    """Tidy-up merges duplicates: a remove for any other reason, or one naming no journey
+    that stays, is left out, and an update cannot take a journey out of scope."""
+    out_of_scope = {**remove("find-an-article", "needs an account"), "op": "update",
+                    "name": "Find an article", "needs_account": True}
+    journeys = tidy_up(tmp_path, [remove("find-an-article", "not important"),
+                                  remove("search-for-an-article", "duplicate of nothing-here"),
+                                  out_of_scope])
+    assert {j["status"] for j in journeys.values()} != {"removed"}
+    assert all(j["status"] != "removed" for j in journeys.values())
+    assert not any(j.get("needs_account") for j in journeys.values())
 
 
 def test_a_later_research_run_does_not_reuse_sighting_or_file_names(tmp_path: Path) -> None:

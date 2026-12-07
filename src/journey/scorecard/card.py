@@ -96,6 +96,7 @@ class Row:
     means: str
     status: str                      # fails, to look at, no problem found, not checked
     findings: int = 0                # how many different findings, each counted once
+    failing: int = 0                 # how many of them break the rule (the rest: to look at)
     journeys: int = 0                # how many journeys they show up in
     examples: list[str] = field(default_factory=list)
     covered_by: tuple[str, ...] = ()
@@ -141,9 +142,13 @@ def build(evidence: list[Evidence], rules: Rules,
         against = [e for e in evidence if c.id in rules.get(e.check, {}).get(e.kind, ())]
         status = (FAILS if any(e.breaks for e in against) else LOOK if against
                   else CLEAR if any(m in ran for m in covers) else UNCHECKED)
-        examples = list(dict.fromkeys(_example(e) for e in against))[:MAX_EXAMPLES]
+        # the findings that break the rule are shown first: they are why it "fails"
+        ordered = sorted(against, key=lambda e: not e.breaks)
+        examples = list(dict.fromkeys(_example(e) for e in ordered))[:MAX_EXAMPLES]
         rows.append(Row(id=c.id, name=c.name, level=c.level, means=c.means, status=status,
                         findings=len({(e.check, e.kind, e.detail) for e in against}),
+                        failing=len({(e.check, e.kind, e.detail) for e in against
+                                     if e.breaks}),
                         journeys=len({e.journey for e in against if e.journey}),
                         examples=examples, covered_by=covers))
     return Scorecard(rows=rows, checks_run=tuple(sorted(ran)))
@@ -162,9 +167,16 @@ def markdown(card: Scorecard, title: str = "Accessibility scorecard") -> str:
     for r in card.rows:
         example = r.examples[0].replace("|", "/") if r.examples else ""
         lines.append(f"| {r.id} {r.name} | {r.level} | {r.means} | {r.status} | "
-                     f"{r.findings or ''} | {r.journeys or ''} | {example} |")
+                     f"{_found(r)} | {r.journeys or ''} | {example} |")
     lines += ["", f"_{card.to_dict()['note']}_"]
     return "\n".join(lines)
+
+
+def _found(r: Row) -> str:
+    """The findings on a row: on a failing row, how many of them fail, when not all do."""
+    if r.status == FAILS and r.failing < r.findings:
+        return f"{r.failing} fail, {r.findings - r.failing} to look at"
+    return str(r.findings or "")
 
 
 def _example(e: Evidence) -> str:

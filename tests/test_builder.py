@@ -4,6 +4,7 @@ results file and the commands around it."""
 import json
 import shutil
 import threading
+import time
 import urllib.request
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -1007,6 +1008,20 @@ def test_a_stop_asked_during_one_walk_also_stops_the_walks_after_it(tmp_path: Pa
     assert not ctx.stop_requested()
 
 
+def test_a_stop_asked_while_a_build_plans_is_not_cleared_by_its_first_walk(
+        tmp_path: Path) -> None:
+    ctx = workspace_with_a_walked_journey(tmp_path)
+    began = time.time() - 5                              # the build began, then a stop
+    (ctx.space.root / "stop").write_text("stop")
+    device = phone()
+    stopped, left = pipeline._walk_for_modules(ctx, "by-ear", ("search",), llm=walker([]),
+                                               device=device, began=began)
+    assert stopped == "stopped by a person"
+    assert left == {"search": pipeline.STOPPED}
+    assert device.inputs == []
+    assert ctx.stop_requested()
+
+
 def test_walking_everything_again_forgets_nothing_when_the_phone_cannot_walk(
         tmp_path: Path) -> None:
     ctx = workspace_with_a_walked_journey(tmp_path)
@@ -1556,3 +1571,21 @@ def test_a_walk_on_another_build_than_the_one_it_follows_is_warned_about(
     assert "2 on 1.0" in said
     assert pipeline.build_changed(space, journeys[2:], "2.0") == ""
     assert pipeline.build_changed(space, journeys, "") == ""
+
+
+def test_results_from_two_builds_of_the_app_are_called_out(tmp_path: Path) -> None:
+    space = AppSpace(tmp_path)
+    for run_id, build in (("old", "1.0"), ("new", "2.0")):
+        space.run(run_id).root.mkdir(parents=True)
+        write_json(space.run(run_id).meta, {"run_id": run_id, "app_version": build})
+    assert builder.build_of_run(space, "light", "old") == "1.0"
+    assert builder.build_of_run(space, "light", "../old") == ""
+    results = {"journeys": {
+        "a": {"results": {"words": {"build": "1.0"}, "colours": {"build": "2.0"}}},
+        "b": {"results": {"words": {"build": "1.0"}}}}}
+    said = builder.builds_line(results)
+    assert "2 builds" in said
+    assert "2 on 1.0" in said
+    assert "1 on 2.0" in said
+    del results["journeys"]["a"]["results"]["colours"]
+    assert builder.builds_line(results) == ""

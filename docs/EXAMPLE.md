@@ -62,20 +62,20 @@ screens show them; "journeys" is how many journeys they turned up in.
 |---|---|---|---|
 | 1.1.1 Non-text Content | to look at | 1 | 20 |
 | 1.3.2 Meaningful Sequence | to look at | 18 | 36 |
-| 1.4.1 Use of Color | fails | 73 | 31 |
-| 1.4.3 Contrast (Minimum) | fails | 24 | 30 |
-| 1.4.4 Resize Text | fails | 41 | 41 |
-| 1.4.11 Non-text Contrast | fails | 24 | 33 |
+| 1.4.1 Use of Color | fails | 12 fail, 61 to look at | 31 |
+| 1.4.3 Contrast (Minimum) | fails | 9 fail, 15 to look at | 30 |
+| 1.4.4 Resize Text | fails | 10 fail, 31 to look at | 41 |
+| 1.4.11 Non-text Contrast | fails | 4 fail, 20 to look at | 33 |
 | 2.1.1 Keyboard | to look at | 1 | 4 |
 | 2.2.1 Timing Adjustable | to look at | 5 | 4 |
 | 2.2.2 Pause, Stop, Hide | no problem found | | |
-| 2.4.6 Headings and Labels | fails | 109 | 41 |
+| 2.4.6 Headings and Labels | fails | 1 fail, 108 to look at | 41 |
 | 2.5.1 Pointer Gestures | no problem found | | |
 | 2.5.8 Target Size (Minimum) | no problem found | | |
 | 3.3.3 Error Suggestion | no problem found | | |
-| 4.1.2 Name, Role, Value | fails | 7 | 26 |
+| 4.1.2 Name, Role, Value | fails | 3 fail, 4 to look at | 26 |
 
-"Fails" means at least one finding breaks the rule; "to look at" means a person should
+"Fails" means at least one finding breaks the rule (the count says how many do); "to look at" means a person should
 judge it; "no problem found" does not show the rule is met. A few of the findings:
 
 - **1.4.3**: "Add Wikipedia languages" on the search screen is 4.32 to 1 (#72777d on

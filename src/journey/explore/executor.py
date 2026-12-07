@@ -130,6 +130,7 @@ class Executor:
         if isinstance(field, Outcome):
             return field
         self._device.type_text(action.text)
+        self._guard.note_typed(action.text)
         if action.submit:
             self._device.press_enter()
         used = obs.elements[action.element]               # as the saved screen has it

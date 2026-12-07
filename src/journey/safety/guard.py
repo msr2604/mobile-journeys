@@ -108,7 +108,8 @@ class Guard:
         self.restorable = restorable
         self.local_saves = local_saves       # the app has no account: a save stays here
         self.platform = platform
-        self._typed: set[str] = set()        # what this guard let be typed, so far
+        self._asked: set[str] = set()        # what this guard let be typed, so far
+        self._typed: set[str] = set()        # what was then really typed (`note_typed`)
 
     # ---- what the executor asks ------------------------------------------------------
     def check_tap(self, obs: Observation, x: int, y: int,
@@ -145,6 +146,9 @@ class Guard:
     def check_swipe(self, obs: Observation, x1: int, y1: int, x2: int, y2: int) -> Verdict:
         if y1 < obs.size[1] * TOP_EDGE_SHARE:
             return _refuse("a swipe from the top edge opens the system's notification panel")
+        if on_keyboard(obs, y1):
+            return _refuse("that swipe starts on the on-screen keyboard, which is never "
+                           "touched: go back to close the keyboard")
         dx, dy = x2 - x1, y2 - y1
         if abs(dx) < SHORT_SWIPE_PX and abs(dy) < SHORT_SWIPE_PX:
             return self.check_tap(obs, x1, y1)
@@ -191,8 +195,13 @@ class Guard:
                            "accents): no addresses, links or long numbers")
         if submit and not self._search_field(el):
             return _refuse("Enter is only pressed in a search field")
-        self._typed.add(normalise(text))
+        self._asked.add(normalise(text))
         return ALLOW
+
+    def note_typed(self, text: str) -> None:
+        """`text` was typed into the app (after `check_type` allowed it and the keys were
+        sent). Only text really typed can later be shown back as a row's content."""
+        self._typed.add(normalise(text))
 
     def check_reset(self, package: str) -> Verdict:
         """Clearing an app's local data on the emulator, between journeys (as a fresh
@@ -233,24 +242,39 @@ class Guard:
         return any(rules.SEARCH_HINT_RX.search(fold(t))
                    for t in (el.text, el.desc, *el.child_text) if t and not self._typed_it(t))
 
-    def _only_in_what_was_typed(self, label: str) -> bool:
-        """The hard word in `label` comes from what this walk typed, shown back as content
-        among other words (a to-do row "to-do: Buy milk" after "Buy milk" was typed), and
-        the rest of the label says none. Only typed text of two words or more counts, and
-        never a label that is nothing but it: a "Buy now" button is no less one because
-        the agent once typed "buy"."""
-        left = normalise(label)
-        for piece in sorted((p for p in self._typed if len(p.split()) >= 2), key=len,
-                            reverse=True):
-            left = left.replace(piece, " ")
-        left = left.strip()
-        return bool(left) and left != normalise(label) and not hard_stop(left) \
-            and not rules.HARD_RX.search(left)
+    def _local_rest(self, label: str) -> str | None:
+        """In an app with no account: `label` with what may be pressed there taken out,
+        or None when nothing is. "Save changes" comes out where it stands as words of its
+        own, and so does a part of the label that is exactly what this walk typed (two
+        words or more), set apart by punctuation (a to-do row "to-do: Buy milk" after
+        "Buy milk" was typed). What is left must say no hard word at all, wherever it
+        stands: "Save changes and publish" is still a publish, and "Rate this app" is not
+        made harmless by typing "rate this". A label that is nothing but typed text is
+        not cleared: a "Buy milk" button is no less one because the agent typed it."""
+        text = normalise(label)
+        rest = text
+        for phrase in rules.LOCAL_SAVES:
+            rest = re.sub(rf"(?<!\w){re.escape(phrase)}(?!\w)", " | ", rest)
+        typed = {p for p in self._typed if len(p.split()) >= 2}
+        parts = [p.strip() for p in _PARTS_RX.split(rest)]
+        kept = [p for p in parts if p and p.rstrip(".!?").strip() not in typed]
+        if len(kept) < len([p for p in parts if p]):
+            if not kept:
+                return None                   # only what was typed: judged as it stands
+            rest = " | ".join(kept)
+        return None if rest == text else rest
+
+    def _local_ok(self, label: str) -> bool:
+        rest = self._local_rest(label)
+        return rest is not None and not any(
+            hard_stop(part) or rules.HARD_RX.search(part) or rules.HARD_CJK_RX.search(part)
+            or rules.ACCOUNT_DELETE_RX.search(part)
+            for part in (rest, *sentences(rest)))
 
     def _typed_it(self, text: str) -> bool:
         """`text` is made of nothing but what this guard let be typed."""
         left = normalise(text)
-        for piece in sorted(self._typed, key=len, reverse=True):
+        for piece in sorted(self._asked | self._typed, key=len, reverse=True):
             left = left.replace(piece, " ")
         return not left.strip()
 
@@ -393,8 +417,7 @@ class Guard:
             if not hit and anywhere:
                 found = rules.HARD_RX.search(label)
                 hit = found.group(1).lower() if found else ""
-            if hit and self.local_saves and (hit in rules.LOCAL_SAVES
-                                             or self._only_in_what_was_typed(label)):
+            if hit and self.local_saves and self._local_ok(label):
                 hit = ""
             if hit:
                 return _refuse(f"{hit!r} is never pressed ({shown!r})")
@@ -514,6 +537,10 @@ def _id_says(el: Element, labelled: bool, platform: PlatformProfile) -> str:
 def normalise(label: str) -> str:
     """A label as the rules compare it (see `rules.fold`)."""
     return fold(label)
+
+
+# what sets one part of a label apart from the next ("to-do: Buy milk", "Saved | Undo")
+_PARTS_RX = re.compile(r"[:;,|·•\n()\[\]\"]|\s-\s")
 
 
 def is_button(label: str) -> bool:

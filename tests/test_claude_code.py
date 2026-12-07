@@ -241,7 +241,12 @@ def test_a_search_limited_to_blocked_sites_only_is_refused() -> None:
 @pytest.mark.parametrize(("url", "refused"), [
     ("https://github.com/acme/app", True), ("https://gist.github.com/x", True),
     ("http://GITHUB.COM./", True), ("", True),
-    ("https://notgithub.com/", False), ("https://example.com/github.com", False)])
+    ("https://notgithub.com/", False), ("https://example.com/?ref=github.com", False),
+    # a copy of a page there names it in its path: an archive, a reader proxy
+    ("https://web.archive.org/web/2026/https://github.com/acme/app", True),
+    ("https://r.jina.ai/https://github.com/acme/app", True),
+    ("https://example.com/fetch/https%3A%2F%2Fgithub.com%2Facme", True),
+    ("https://example.com/notgithub.com", False)])
 def test_the_hook_refuses_a_page_fetch_on_a_blocked_site(url: str, refused: bool) -> None:
     done = guard({"tool_name": "WebFetch", "tool_input": {"url": url, "prompt": "?"}},
                  "github.com")
