@@ -6,17 +6,17 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from journey_core.book import BookStore, JourneyOp, Origin, Status, write_json
+from journey_core.llm import Request
+from journey_core.testing import FakeLLM
+from journey_core.workspace import Workspace
 
-from fakes import FakeLLM
 from journey import cli, pipeline
-from journey.book import BookStore, JourneyOp, Origin, Status, write_json
 from journey.catalog import Platform, find_app
 from journey.config import Settings
 from journey.lessons import Area, Decision, LessonBook, Reflection, collect, reflect
 from journey.lessons.lesson import Lesson, lesson_id
 from journey.lessons.reflect import NAMES_THE_APP, NO_REASON, VERSION, names
-from journey.llm import Request
-from journey.workspace import Workspace
 
 APP = find_app("wikipedia")
 SIGHTING = {"app": "wikipedia", "platform": "android", "run_id": "run-1", "at": "t"}

@@ -6,19 +6,18 @@ import json
 from pathlib import Path
 
 import pytest
+from journey_core.book import BookStore, JourneyOp, Origin, Status, read_book, write_json
+from journey_core.errors import ConfigError, PlanLimitError
+from journey_core.testing import FakeClock, FakeLLM
+from journey_core.workspace import AppSpace, Workspace
+from journey_walker.explore.agent import ONLY_DONE
 
-from fakes import FakeClock, FakeLLM
 from journey import builder, cli, pipeline
-from journey.book import BookStore, JourneyOp, Origin, Status, read_book, write_json
 from journey.catalog import Platform, find_app
 from journey.coverage import Seen, affected, screens_by_journey
-from journey.errors import ConfigError, PlanLimitError
-from journey.explore.agent import ONLY_DONE
 from journey.live import app_state
 from journey.live.terminal import render
-from journey.source import checkout
-from journey.source.model import SourceMap, SourceScreen
-from journey.workspace import AppSpace, Workspace
+from journey.source import SourceMap, SourceScreen, changed_files, checkout
 from test_fresh_start import context, model, phone, set_up
 
 APP = find_app("wikipedia")
@@ -149,7 +148,7 @@ def test_a_diff_is_read_with_git_and_nothing_is_changed(
 
 def test_a_diff_that_looks_like_an_option_is_refused(tmp_path: Path) -> None:
     with pytest.raises(ConfigError, match=r"A\.\.B"):
-        checkout.changed_files(tmp_path, "--output=/tmp/x")
+        changed_files(tmp_path, "--output=/tmp/x")
 
 
 # ---- walking only the named journeys --------------------------------------------------

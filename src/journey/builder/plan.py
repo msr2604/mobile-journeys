@@ -10,15 +10,16 @@ that may walk always clears what it warns about.
 from collections.abc import Sequence
 from typing import Any, Protocol
 
+from a11y_lens.module import LIGHT, Module
+from journey_core.platform import ANDROID, PlatformProfile
+from journey_core.workspace import AppSpace
+
 from journey.builder.saved import material
 from journey.builder.steps import Material
-from journey.module import LIGHT, Module
-from journey.platform import ANDROID, PlatformProfile
-from journey.workspace import AppSpace
 
 
 class Picked(Protocol):
-    """One module and the walk it is to judge (journey.modules.Pick is one)."""
+    """One module and the walk it is to judge (a11y_lens.modules.Pick is one)."""
 
     @property
     def module(self) -> Module: ...

@@ -11,7 +11,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
-from journey.workspace import Workspace
+from journey_core.workspace import Workspace
 
 NOTICE = ("journey: keeps a small record of its own use (commands, exit codes, counts; no "
           "names, paths or text) in {where}; nothing is sent. JOURNEY_TELEMETRY=off turns "

@@ -17,7 +17,7 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from journey.coverage.measure import Seen
-from journey.source.model import SourceMap
+from journey.source import SourceMap
 
 
 @dataclass(slots=True)

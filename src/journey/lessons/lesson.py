@@ -17,7 +17,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
-from journey.book import write_json
+from journey_core.book import write_json
 
 SCHEMA = 1
 RECURRING = 2                # seen in this many runs: unlikely to be a one-off

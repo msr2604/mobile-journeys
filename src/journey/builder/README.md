@@ -17,7 +17,8 @@ journey scorecard wikipedia
 ```
 
 ```python
-from journey import builder, modules
+from journey import builder
+from a11y_lens import modules
 
 results = builder.build(space, book, modules.picks("colours"), rules, tools)
 stale = builder.mark_judged_on(space, results)       # judged on an older walk (and only

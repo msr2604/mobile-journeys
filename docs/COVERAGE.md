@@ -15,7 +15,7 @@ adds what it reached and takes nothing away. See [All walks together](#all-walks
 ## What a screen and a path are
 
 Read from source, without building the app, by one reader for each UI toolkit
-(`journey/source`; the app's `framework` in the catalog picks them):
+(the [mobile-screen-graph](https://github.com/msr2604/mobile-screen-graph) package; the app's `framework` in the catalog picks them):
 
 | Platform | Screens | Paths |
 |---|---|---|

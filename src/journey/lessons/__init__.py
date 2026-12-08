@@ -5,7 +5,7 @@ A lesson must hold for any app on any platform. A suggestion that would only mak
 better at the app that was tested is left out, and the record shows how many different
 apps have raised each lesson.
 
-Depends on: journey.book and journey.llm.
+Depends on: journey_core.book and journey_core.llm.
 """
 
 from journey.lessons.lesson import Area, Decision, Lesson, LessonBook

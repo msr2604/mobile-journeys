@@ -1,6 +1,6 @@
 """Reading what a run saved: its steps, its screens, its small JSON files.
 
-A walk saves one folder per run (journey.workspace.RunSpace). The builder only reads
+A walk saves one folder per run (journey_core.workspace.RunSpace). The builder only reads
 them; nothing here writes. A `lean` read keeps what it read while the file has not
 changed, for the many quick looks the builder makes to learn which walk it would pick.
 """
@@ -11,9 +11,9 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from journey.explore import read_steps, read_tree
-from journey.screen import Observation
-from journey.workspace import AppSpace, RunSpace
+from journey_core.screen import Observation
+from journey_core.workspace import AppSpace, RunSpace
+from journey_walker.explore import read_steps, read_tree
 
 
 def runs_of(space: AppSpace) -> list[RunSpace]:

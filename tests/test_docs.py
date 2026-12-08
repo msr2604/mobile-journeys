@@ -6,8 +6,8 @@ import re
 from pathlib import Path
 
 import pytest
+from a11y_lens import modules
 
-from journey import modules
 from journey.cli import STAGES, build_parser
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -41,7 +41,7 @@ def anchors(page: Path) -> set[str]:
 def test_there_are_pages_to_check() -> None:
     names = {p.relative_to(ROOT).as_posix() for p in PAGES}
     assert {"README.md", "docs/GETTING_STARTED.md", "docs/MODULES.md",
-            "src/journey/safety/README.md"} <= names
+            "src/journey/builder/README.md"} <= names
 
 
 @pytest.mark.parametrize("page", PAGES, ids=lambda p: p.relative_to(ROOT).as_posix())
@@ -147,7 +147,7 @@ def test_every_module_the_documents_show_can_be_picked() -> None:
 
 def test_every_part_has_its_own_short_readme() -> None:
     parts = sorted(p for p in SOURCE.iterdir() if p.is_dir() and (p / "__init__.py").exists())
-    assert len(parts) >= 18
+    assert len(parts) >= 6           # the rest grew into packages of their own
     for part in parts:
         readme = part / "README.md"
         assert readme.exists(), f"{part.name} has no README.md"
@@ -163,7 +163,7 @@ def test_every_part_has_its_own_short_readme() -> None:
 
 
 # parts that are one file, with no folder for a README: their docstring says it instead
-SINGLE_FILE_PARTS = ("screen.py", "module.py", "score.py", "activity.py")
+SINGLE_FILE_PARTS = ("score.py", "activity.py", "source.py")
 PART_ROWS = ("Takes in", "Gives back", "Depends on")
 
 

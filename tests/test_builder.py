@@ -11,26 +11,27 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from a11y_lens import modules
+from a11y_lens.module import LIGHT, Module, Result, Tools, Walked, cut_short, stuck
+from journey_core.book import read_book, write_json
+from journey_core.errors import ConfigError, DeviceError, LLMError, NotRestoredError
+from journey_core.llm import Request
+from journey_core.screen import Observation, screen_from_dict, screen_to_dict
+from journey_core.testing import PNG, FakeClock, FakeLLM, FakePhone, FakeScreen, el
+from journey_core.workspace import CAPTURE_WALK, AppSpace, RunSpace, Workspace
+from journey_walker.device.android import Adb, AndroidDevice
+from journey_walker.device.android.settings import AndroidChanges as Condition
+from journey_walker.device.android.settings import applied
+from journey_walker.device.conditions import DARK, LARGE_TEXT, language
+from journey_walker.explore import Recorder, read_probe, read_steps, read_tree
 
-from fakes import PNG, FakeClock, FakeLLM, FakePhone, FakeScreen, el
-from journey import builder, modules, pipeline
-from journey.book import read_book, write_json
+from journey import builder, pipeline
 from journey.builder.plan import current, out_of_date
 from journey.catalog import Platform, find_app
 from journey.cli import main
 from journey.config import Settings
-from journey.device.android import Adb, AndroidDevice
-from journey.device.android.settings import AndroidChanges as Condition
-from journey.device.android.settings import applied
-from journey.device.conditions import DARK, LARGE_TEXT, language
-from journey.errors import ConfigError, DeviceError, LLMError, NotRestoredError
-from journey.explore import Recorder, read_probe, read_steps, read_tree
 from journey.live import app_state
 from journey.live.server import make_handler
-from journey.llm import Request
-from journey.module import LIGHT, Module, Result, Tools, Walked, cut_short, stuck
-from journey.screen import Observation, screen_from_dict, screen_to_dict
-from journey.workspace import CAPTURE_WALK, AppSpace, RunSpace, Workspace
 
 HOME = Observation(png=PNG, foreground="com.example", size=(1080, 2400), elements=(
     el(0, "Search", bounds=(40, 200, 1040, 340), focusable=True),
@@ -982,7 +983,7 @@ def test_damaged_files_are_not_checked_not_a_crash(tmp_path: Path) -> None:
 def test_colours_without_pillow_says_so_and_calls_nothing_fine(tmp_path: Path,
                                                                monkeypatch: Any) -> None:
     space, _ = app_with_run(tmp_path)
-    monkeypatch.setattr("journey.colors.module.can_measure", lambda: False)
+    monkeypatch.setattr("a11y_lens.colors.module.can_measure", lambda: False)
     asked = model()
     results = run_modules(space, "colours", asked)
     found = of(results, "search", "colours")

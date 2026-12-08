@@ -65,7 +65,7 @@ def _from_steps(steps: Sequence[Mapping[str, Any]]) -> list[Signal]:
     repeated = [s for s in steps if "changed nothing on this screen" in s.get("outcome", "")]
     before_first = next((i for i, s in enumerate(steps) if s.get("journey_id")), moves)
     # The walk already waits for a screen to come to rest before the model sees it, by
-    # glancing again until two glances agree (journey.explore.settle). A glance taken again
+    # glancing again until two glances agree (journey_walker.explore.settle). A glance taken again
     # is that wait doing its job, not a problem. What is worth a lesson is a screen that was
     # still moving when the wait ran out: the model saw it, and acted on it, half drawn.
     unsettled = [s for s in steps if s.get("settled") is False]

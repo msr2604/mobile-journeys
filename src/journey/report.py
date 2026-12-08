@@ -8,7 +8,8 @@ passed on with the whole `runs/` folder, not this run's folder alone (the report
 from pathlib import Path
 from typing import Any
 
-from journey.book import write_atomic
+from journey_core.book import write_atomic
+
 from journey.live.page import build_page
 
 # The report asks nothing of any server and loads only pictures from the runs beside it.

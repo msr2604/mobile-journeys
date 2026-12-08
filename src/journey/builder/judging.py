@@ -8,17 +8,18 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any, Protocol
 
-from journey.book import check_ids
+from a11y_lens.module import LIGHT, UNKNOWN, Module, Result, Shot, Tools, Walked, not_checked
+from journey_core.book import check_ids
+from journey_core.errors import ConfigError
+from journey_core.platform import PlatformProfile
+from journey_core.screen import Observation, screen_from_dict
+from journey_core.workspace import AppSpace
+
 from journey.builder.findings import Rules
 from journey.builder.plan import Picked, current, usable, walks_needed, walks_to_make
 from journey.builder.results import now, one_at_a_time, read_results, save
 from journey.builder.saved import material
 from journey.builder.steps import Material
-from journey.errors import ConfigError
-from journey.module import LIGHT, UNKNOWN, Module, Result, Shot, Tools, Walked, not_checked
-from journey.platform import PlatformProfile
-from journey.screen import Observation, screen_from_dict
-from journey.workspace import AppSpace
 
 Say = Callable[[str], None]
 # Makes the walk named by the first argument for the journeys named by the second, and

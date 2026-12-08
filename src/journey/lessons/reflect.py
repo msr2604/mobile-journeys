@@ -19,9 +19,10 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
+from journey_core.llm import LLM, Request, ask_with_retry
+
 from journey.lessons.lesson import Area, Lesson, lesson_id
 from journey.lessons.signals import Signal
-from journey.llm import LLM, Request, ask_with_retry
 
 VERSION = "lessons-2"
 MAX_LESSONS = 6

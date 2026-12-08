@@ -1,17 +1,18 @@
 """Your own apps (apps.toml) and their source from any git repository or folder."""
 
 import subprocess
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+import mobile_screen_graph
 import pytest
+from journey_core.errors import ConfigError
+from journey_core.workspace import Workspace
 
 from journey.catalog import Framework, Platform, all_apps, find_app
 from journey.cli import main
-from journey.errors import ConfigError
-from journey.source import checkout
-from journey.source.checkout import clone_url, ensure_checkout, local_folder, mask
-from journey.workspace import Workspace
+from journey.source import analyze, checkout, clone_url, ensure_checkout, local_folder, mask
 
 MINE = """
 [[app]]
@@ -243,12 +244,13 @@ def test_a_folder_inside_another_repository_is_not_taken_for_a_clone(tmp_path: P
         ensure_checkout("x/y", outer / "sources" / "x_y")
 
 
-def test_git_that_never_answers_is_stopped(monkeypatch: Any) -> None:
-    def run(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
-        assert kwargs["timeout"] == checkout.GIT_SECONDS
-        assert kwargs["env"]["GIT_LFS_SKIP_SMUDGE"] == "1"
-        raise subprocess.TimeoutExpired(cmd, kwargs["timeout"])
+# ---- the bridge to mobile-screen-graph --------------------------------------------------------
+def test_the_catalog_names_only_frameworks_the_screen_counter_knows() -> None:
+    assert {f.value for f in Framework} == {f.value for f in mobile_screen_graph.Framework}
+    assert {p.value for p in Platform} == {p.value for p in mobile_screen_graph.Platform}
 
-    monkeypatch.setattr(checkout.subprocess, "run", run)
-    with pytest.raises(ConfigError, match="no answer after"):
-        checkout.git("ls-remote", "--tags", "--", "https://bot:tok@h/x.git")
+
+def test_a_setup_problem_in_the_screen_counter_is_journeys_own_error(tmp_path: Path) -> None:
+    app = replace(find_app("wikipedia"), source_subdir="../elsewhere")
+    with pytest.raises(ConfigError, match="leads out"):
+        analyze(app, Platform.ANDROID, tmp_path)

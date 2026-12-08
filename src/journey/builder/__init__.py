@@ -1,6 +1,6 @@
 """The builder: run the modules a person picked, on the journeys they picked.
 
-Every module judges the same kind of input (journey.module): one journey as it was
+Every module judges the same kind of input (a11y_lens.module): one journey as it was
 walked. The builder's whole job is to put that input together and hand it over:
 
 1. Work out what the picked modules need (`plan.py`). Most judge the light walk. Some
@@ -24,9 +24,9 @@ worked out from it (`findings.py`). Walks made for modules live under `walks/<wa
 each on a scratch copy of the journey list, so the real list, its statuses and its runs
 are never touched.
 
-Depends on: the kernel (journey.book, journey.errors, journey.workspace), journey.explore
-(to read what a walk saved), journey.imaging, journey.module, journey.platform,
-journey.scorecard and journey.screen.
+Depends on: the kernel (journey_core.book, journey_core.errors, journey_core.workspace),
+journey_walker.explore (to read what a walk saved), journey_core.imaging, a11y_lens.module,
+journey_core.platform, journey.scorecard and journey_core.screen.
 """
 
 from journey.builder.findings import Rules, scorecard

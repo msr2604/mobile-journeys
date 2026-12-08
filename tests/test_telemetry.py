@@ -17,14 +17,14 @@ from pathlib import Path
 from typing import Any, ClassVar
 
 import pytest
+from journey_core.errors import ConfigError
+from journey_core.workspace import Workspace
 
 from journey import __version__, cli, pipeline, telemetry
 from journey.catalog import Platform, find_app
 from journey.config import Settings, load_settings
 from journey.doctor import telemetry_check
-from journey.errors import ConfigError
 from journey.telemetry import Consent, otel, redact, schema
-from journey.workspace import Workspace
 
 AT = "2026-11-30T10:00:00Z"
 

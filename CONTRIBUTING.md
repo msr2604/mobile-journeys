@@ -14,9 +14,12 @@ it passes.
 
 Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) first. The short version:
 
-- Stage logic (`research/`, `explore/`, `source/`, `coverage/`) depends on interfaces
+- Stage logic (`research/`, `explore/`, `coverage/`) depends on interfaces
   (`llm.LLM`, `device.Device`), never on a concrete tool.
 - Only `pipeline.py` builds real adapters.
+- Screens and paths are counted by the separate
+  [mobile-screen-graph](https://github.com/msr2604/mobile-screen-graph) package, reached
+  through `source.py` only (a test checks it).
 - These boundaries are tests, not only words: `tests/test_architecture.py` reads every
   import and fails when, say, research imports the source reader or the dashboard imports
   a model. It also lists every part and what it may use (`ALLOWED`), so any part can be

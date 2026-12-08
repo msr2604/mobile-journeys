@@ -32,11 +32,14 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from journey_core.book import read_book, read_events
+from journey_core.record import read_steps, screen_reads, step_reads
+from journey_core.workspace import AppSpace, RunSpace, Workspace
+from journey_finder.estimate import chao1
+
 from journey.activity import NOW, RUNNING
-from journey.book import read_book, read_events
 from journey.catalog import App, Platform, all_apps
 from journey.coverage import measure_walks, seen_from_steps
-from journey.explore.recorder import read_steps, screen_reads, step_reads
 from journey.lessons.lesson import Decision, LessonBook
 from journey.live.feed import digest
 from journey.live.progress import (
@@ -47,9 +50,7 @@ from journey.live.progress import (
     walk_books,
     walk_of,
 )
-from journey.research.estimate import chao1
-from journey.source.model import SourceMap
-from journey.workspace import AppSpace, RunSpace, Workspace
+from journey.source import SourceMap
 
 EVENT_LIMIT = 60          # raw events shown under "every event"
 FEED_WINDOW = 600         # raw events the condensed feed is built from

@@ -1,7 +1,7 @@
 """Coverage: what the explorer reached, measured against the source map; and which walked
 journeys a change to the code can touch.
 
-Depends on: journey.source (its data model and how words are compared) and journey.screen
+Depends on: mobile-screen-graph (its data model and how words are compared) and journey_core.screen
 (to read a saved screen). Never used by the explorer.
 """
 

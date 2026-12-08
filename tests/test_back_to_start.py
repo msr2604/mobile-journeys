@@ -11,22 +11,19 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from a11y_lens.module import UNKNOWN, Walked
+from a11y_lens.screenreader.module import BY_EAR
+from journey_core.book import write_json
+from journey_core.llm import Request
+from journey_core.testing import ONBOARDED, FakeLLM, FakePhone, FakeScreen, el
+from journey_core.workspace import Workspace
+from journey_walker.explore import mover, read_steps
 
-from fakes import ONBOARDED, FakeLLM, FakePhone, FakeScreen, el
 from journey import pipeline
-from journey.book import Journey, Origin, write_json
 from journey.catalog import Platform
 from journey.config import Settings
-from journey.explore import mover, prompts, read_steps
-from journey.explore.start_state import differs
-from journey.llm import Request
-from journey.module import UNKNOWN, Walked
-from journey.platform import ANDROID
-from journey.screen import Observation
-from journey.screenreader.module import BY_EAR
-from journey.workspace import Workspace
-from test_explorer import tap, turn
 from test_fresh_start import APP, BG, OWN, WALKING, button
+from walk_helpers import tap, turn
 
 BACK = "not as it was at the start of the walk"      # what the put-back step is told
 MARKERS = [el(20 + i, "Stop", cls="android.view.View", package=OWN,
@@ -163,18 +160,6 @@ def extra(ctx: pipeline.Context) -> dict[str, Any]:
     return found
 
 
-def test_the_check_tells_an_emptied_map_from_the_same_one() -> None:
-    def look(*elements: Any) -> Observation:
-        return Observation(png=b"", elements=tuple(elements), foreground=OWN,
-                           size=(1080, 2400))
-
-    full, empty = look(*home(*MARKERS)), look(*home())
-    assert "8 View \"Stop\" items then, 0 now" in differs(full, empty, ANDROID)
-    assert differs(full, full, ANDROID) == ""
-    assert differs(empty, full, ANDROID) == ""                # fuller is never a difference
-    assert differs(full, look(*home(*MARKERS[:5])), ANDROID) == ""     # drifting a little
-    other = look(BG, button(0, "Query"), button(1, "Filters"))
-    assert "another screen" in differs(full, other, ANDROID)
 
 
 def test_an_app_that_opens_empty_after_a_clear_is_put_back_then_by_its_recipe(
@@ -234,18 +219,6 @@ def test_when_the_app_cannot_be_put_back_the_journeys_say_so(tmp_path: Path) -> 
     assert "back_to_start" not in extra(ctx)["onboarding"]
 
 
-def test_a_journey_that_needs_something_saved_first_is_told_to_set_it_up() -> None:
-    prompt = prompts.system(ANDROID)
-    assert "make it true first" in prompt
-    assert "stopped_by precondition" in prompt
-    focus = Journey(id="remove", name="Remove a starred stop", goal="unstar it",
-                    steps=("open Starred", "remove it"), importance=0.5,
-                    origin=Origin.RESEARCH, needs_first="At least one stop is starred")
-    _, turn_prompt = prompts.turn_parts(APP, Platform.ANDROID, Observation(
-        png=b"", elements=(), foreground=OWN, size=(1080, 2400)), [focus], focus, 0, 30,
-        [], [])
-    assert "Needed first: At least one stop is starred (after the reset, make it true " \
-        "first" in turn_prompt
 
 
 def test_a_journey_that_needs_a_starred_item_sets_it_up_or_stops_as_precondition(

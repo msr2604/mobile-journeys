@@ -12,20 +12,22 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from journey import __version__, builder, modules, pipeline, score, scorecard, telemetry
+from a11y_lens import modules
+from a11y_lens.module import LIGHT, Result, Shot, Tools
+from journey_core.book import read_book, read_events
+from journey_core.errors import JourneyError, PlanLimitError
+from journey_core.workspace import Workspace
+
+from journey import __version__, builder, pipeline, score, scorecard, telemetry
 from journey.activity import DONE, FAILED, PAUSED, STOPPED, how_ended, live, running
 from journey.activity import read as read_activity
-from journey.book import read_book, read_events
 from journey.catalog import Platform, all_apps, find_app
 from journey.config import RESETS, TELEMETRY_LEVELS, Settings, load_settings
 from journey.doctor import run_checks
-from journey.errors import JourneyError, PlanLimitError
 from journey.lessons import Decision, LessonBook
 from journey.live import app_state
 from journey.live.server import serve
 from journey.live.terminal import render, watch
-from journey.module import LIGHT, Result, Shot, Tools
-from journey.workspace import Workspace
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -138,7 +140,7 @@ def _reset_flag(p: argparse.ArgumentParser) -> None:
 
 def _module_commands(sub: Any, app_command: Callable[[str, str],
                                                      argparse.ArgumentParser]) -> None:
-    """The commands of the modules (journey.modules) and the builder (journey.builder)."""
+    """The commands of the modules (a11y_lens.modules) and the builder (journey.builder)."""
     listing = sub.add_parser("modules", help="list the modules: what each finds out, what "
                                              "it needs, and how to pick it")
     listing.add_argument("--json", action="store_true", help="print the list as JSON")

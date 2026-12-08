@@ -25,14 +25,14 @@ holds the list of what each part may depend on. Every part has its own short REA
 
 | Part | What it does |
 |---|---|
-| [research](../src/journey/research/README.md) | journeys from public information, with checked quotes |
-| [source](../src/journey/source/README.md) · [coverage](../src/journey/coverage/README.md) | screens and paths from Android and iOS code; what a walk reached |
-| [explore](../src/journey/explore/README.md) | the agent's walk: one move, replay, the second look |
-| [safety](../src/journey/safety/README.md) | the guard every action passes |
-| [platform](../src/journey/platform/README.md) | what differs from Android to iOS: ids, system packages, kinds of control |
-| [device](../src/journey/device/README.md) · [llm](../src/journey/llm/README.md) | the phone and the model, each behind a small interface |
-| [book](../src/journey/book/README.md) | the journey list that every stage shares |
-| modules: [screenreader](../src/journey/screenreader/README.md) · [keys](../src/journey/keys/README.md) · [colors](../src/journey/colors/README.md) · [words](../src/journey/words/README.md) · [layout](../src/journey/layout/README.md) · [motion](../src/journey/motion/README.md) · [localization](../src/journey/localization/README.md) | one question each, same input and output |
+| [research](https://github.com/msr2604/mobile-journey-finder/blob/main/src/journey_finder/README.md) | journeys from public information, with checked quotes |
+| [source](https://github.com/msr2604/mobile-screen-graph) (the mobile-screen-graph package) · [coverage](../src/journey/coverage/README.md) | screens and paths from Android and iOS code; what a walk reached |
+| [explore](https://github.com/msr2604/mobile-journey-walker/blob/main/src/journey_walker/explore/README.md) | the agent's walk: one move, replay, the second look |
+| [safety](https://github.com/msr2604/mobile-journey-walker/blob/main/src/journey_walker/safety/README.md) | the guard every action passes |
+| [platform](https://github.com/msr2604/mobile-journey-core/blob/main/src/journey_core/platform/README.md) | what differs from Android to iOS: ids, system packages, kinds of control |
+| [device](https://github.com/msr2604/mobile-journey-walker/blob/main/src/journey_walker/device/README.md) · [llm](https://github.com/msr2604/mobile-journey-core/blob/main/src/journey_core/llm/README.md) | the phone and the model, each behind a small interface |
+| [book](https://github.com/msr2604/mobile-journey-core/blob/main/src/journey_core/book/README.md) | the journey list that every stage shares |
+| modules: [screenreader](https://github.com/msr2604/mobile-a11y-lens/blob/main/src/a11y_lens/screenreader/README.md) · [keys](https://github.com/msr2604/mobile-a11y-lens/blob/main/src/a11y_lens/keys/README.md) · [colors](https://github.com/msr2604/mobile-a11y-lens/blob/main/src/a11y_lens/colors/README.md) · [words](https://github.com/msr2604/mobile-a11y-lens/blob/main/src/a11y_lens/words/README.md) · [layout](https://github.com/msr2604/mobile-a11y-lens/blob/main/src/a11y_lens/layout/README.md) · [motion](https://github.com/msr2604/mobile-a11y-lens/blob/main/src/a11y_lens/motion/README.md) · [localization](https://github.com/msr2604/mobile-a11y-lens/blob/main/src/a11y_lens/localization/README.md) | one question each, same input and output |
 | [scorecard](../src/journey/scorecard/README.md) | findings laid against the WCAG 2.2 rules |
 | [builder](../src/journey/builder/README.md) | runs the picked modules on walked journeys and files what they say |
 | [live](../src/journey/live/README.md) | the dashboard, the terminal view and the report |

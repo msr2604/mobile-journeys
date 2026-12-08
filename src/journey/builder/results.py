@@ -13,14 +13,15 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from journey.book import read_book, write_json
+from a11y_lens.module import LIGHT
+from journey_core.book import read_book, write_json
+from journey_core.errors import ConfigError
+from journey_core.platform import ANDROID, PlatformProfile
+from journey_core.workspace import AppSpace
+
 from journey.builder.findings import Rules, scorecard
 from journey.builder.plan import out_of_date
 from journey.builder.saved import material
-from journey.errors import ConfigError
-from journey.module import LIGHT
-from journey.platform import ANDROID, PlatformProfile
-from journey.workspace import AppSpace
 
 
 def read_results(space: AppSpace) -> dict[str, Any]:

@@ -11,6 +11,8 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
+from journey_core.workspace import Workspace
+
 from journey.telemetry import local, otel, redact
 from journey.telemetry.otel import Post
 from journey.telemetry.schema import (
@@ -25,7 +27,6 @@ from journey.telemetry.schema import (
     envelope,
     fields_of,
 )
-from journey.workspace import Workspace
 
 log = logging.getLogger(__name__)
 OFF, LOCAL = "off", "local"

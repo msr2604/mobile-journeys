@@ -7,7 +7,7 @@
 #   "required" little works signed out; expect most journeys to be out of scope
 #
 # `scope_rule` adds a reviewed, app-specific rule on top of the generic ones in
-# journey/source/scope.py: screens whose class name matches `pattern` get `scope`
+# mobile_screen_graph/scope.py (the mobile-screen-graph package): screens whose class name matches `pattern` get `scope`
 # ("sign_in", "internal" or "safety"). Every rule states why, so it can be checked.
 #
 # `sites` lists the maker's own web sites. A source on one of them (or on a store listing)
