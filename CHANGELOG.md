@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.2.0 (2026-12-08)
+
+journey is now split into five small packages. Each one is on PyPI and runs on its own,
+and journey installs and uses all of them. Using journey stays the same.
+
+| Package | What it does |
+|---|---|
+| [mobile-journey-core](https://github.com/msr2604/mobile-journey-core) | the shared parts: the journey list, the folder layout, screen types, model calls, the step log |
+| [mobile-journey-finder](https://github.com/msr2604/mobile-journey-finder) | finds an app's journeys from public information (`journey-finder`) |
+| [mobile-screen-graph](https://github.com/msr2604/mobile-screen-graph) | counts screens and paths from source code (`screen-graph`) |
+| [mobile-journey-walker](https://github.com/msr2604/mobile-journey-walker) | walks the journeys on an emulator, behind the guard (`journey-walker`) |
+| [mobile-a11y-lens](https://github.com/msr2604/mobile-a11y-lens) | the seven accessibility checks (`a11y-lens`) |
+
+- Screen counting comes from mobile-screen-graph (0.2.0 or newer); the counts match the
+  old counter on all 12 saved app maps.
+- The pipeline, builder, scorecard, coverage, live dashboard, lessons and telemetry stay
+  in journey.
+- The architecture test treats the five packages as parts of journey, so the layer rules
+  still hold across them.
+
 ## 0.1.0 (2026-12-07)
 
 First public version, created by Mayuresh Raut.

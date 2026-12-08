@@ -12,4 +12,4 @@ Created by Mayuresh Raut. Copyright 2026 Mayuresh Raut, licensed under the Apach
 2.0 (see LICENSE and NOTICE).
 """
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
