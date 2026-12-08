@@ -260,7 +260,7 @@ folder layout as its input and output:
 | [mobile-journey-core](https://github.com/msr2604/mobile-journey-core) | screen types, platform profiles, models, the journey list, the folder layout, a walk's step log | a library |
 | [mobile-journey-finder](https://github.com/msr2604/mobile-journey-finder) | research (stage 1) | `journey-finder app.toml` |
 | [mobile-screen-graph](https://github.com/msr2604/mobile-screen-graph) | screens and paths from source (stage 2) | `screen-graph <repo>` |
-| [mobile-journey-walker](https://github.com/msr2604/mobile-journey-walker) | the explorer, the phone, the guard (stage 3) | `journey-walker <folder>` |
+| [mobile-journey-walker](https://github.com/msr2604/mobile-journey-walker) | the explorer, the phone, the guard (stage 3) | `journey-walker <folder> --app app.toml` |
 | [mobile-a11y-lens](https://github.com/msr2604/mobile-a11y-lens) | the module contract and the seven modules | `a11y-lens shot screen.png` |
 | mobile-journeys (this repository) | the program, the dashboard, coverage, the builder, scoring, lessons, telemetry | `journey` |
 

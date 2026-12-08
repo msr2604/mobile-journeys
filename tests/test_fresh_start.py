@@ -24,7 +24,7 @@ from journey_walker.safety import Guard
 from journey import cli, pipeline
 from journey.catalog import Platform, find_app
 from journey.config import Settings, load_settings
-from test_explorer import tap, turn
+from walk_helpers import tap, turn
 
 APP = find_app("wikipedia")
 OWN = APP.android_package
