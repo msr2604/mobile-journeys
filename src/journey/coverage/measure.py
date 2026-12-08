@@ -13,8 +13,8 @@ An app walked in more than one run is covered by all of them together (`measure_
 screen any of its walks reached is reached, and so is a path. Each walk starts over, so no
 path runs from the end of one walk into the start of the next.
 
-Only in-scope screens and paths count (journey.source.scope): sign-in-only, internal and
-unlinked ones are left out of both the top and the bottom of each fraction. Screens the
+Only in-scope screens and paths count (as mobile-screen-graph sets them): sign-in-only,
+internal and unlinked ones are left out of both the top and the bottom of each fraction. Screens the
 explorer reached that the source reader does not know (a screen built in a way it cannot
 read) are listed, not counted.
 """
@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from journey.coverage.text import WordReader, saved_words
-from journey.source.model import Scope, SourceMap
+from journey.source import Scope, SourceMap
 
 
 class Seen(NamedTuple):

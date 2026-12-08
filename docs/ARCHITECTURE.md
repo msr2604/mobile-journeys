@@ -112,10 +112,10 @@ tool's `blocked_domains`, on the Claude plan through a hook of journey's own
 ([SAFETY.md](SAFETY.md#the-model-call)). How people use a product is a different question from
 how it is built.
 
-**Source** ([README](../src/journey/source/README.md)). Code is read without building it:
+**Source** ([mobile-screen-graph](https://github.com/msr2604/mobile-screen-graph)). Code is read without building it:
 regex-level, no toolchain, seconds on a large repository. Each UI toolkit has its own
-reader in its own package (`source/android/`, `source/ios/`, `source/flutter/`,
-`source/react_native/`), all giving the same four things (`ToolkitReader`: screens, paths,
+reader in its own package (`android/`, `ios/`, `flutter/`, `react_native/` in that
+repository), all giving the same four things (`ToolkitReader`: screens, paths,
 the start screen, a screen's own words); the app's framework in the catalog picks which
 run, and the analyzer puts what they found together. The source comes from a folder
 or a shallow clone of any git address, with the person's own git sign-in; git is never left
@@ -263,7 +263,7 @@ So any part can be lifted into a repository of its own with exactly the parts it
 | Journey list | `book/`, `workspace.py`, `catalog.py`, `errors.py` | the list, its rules, where it is saved (only `workspace.py` knows the folder layout), the known apps | itself | the shared kernel |
 | Safety guard | `safety/` | may this action touch the phone? | `screen`, `platform` | **yes**, with `screen.py` and `platform/` |
 | Research | `research/` | journeys from public information, quotes checked, "found N of about M" | kernel, `llm`, `stopping` | **yes**, with the kernel and `llm` |
-| Source | `source/` | screens and paths from source code, with scope: one reader a UI toolkit (Android views, Compose, UIKit, SwiftUI, Flutter, React Native), picked by the app's framework | `catalog`, `errors` | **yes** |
+| Source | `source.py` | screens and paths from source code, with scope, counted by the [mobile-screen-graph](https://github.com/msr2604/mobile-screen-graph) package; `source.py` is the only door to it | `catalog`, `errors` | **already split** |
 | Coverage | `coverage/` | screens reached and paths taken, against the source map | `source`, `screen` | with `source` and `screen.py` |
 | Explorer | `explore/` | an agent walks each journey; the second look checks "done" | kernel, `device`, `llm`, `platform`, `safety`, `screen`, `stopping` | the core of journey |
 | Scoring | `score.py` | precision, recall and second-look agreement against an answer key | `book` | **yes**, with the kernel |

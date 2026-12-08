@@ -163,7 +163,7 @@ def test_every_part_has_its_own_short_readme() -> None:
 
 
 # parts that are one file, with no folder for a README: their docstring says it instead
-SINGLE_FILE_PARTS = ("screen.py", "module.py", "score.py", "activity.py")
+SINGLE_FILE_PARTS = ("screen.py", "module.py", "score.py", "activity.py", "source.py")
 PART_ROWS = ("Takes in", "Gives back", "Depends on")
 
 

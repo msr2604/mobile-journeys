@@ -26,7 +26,7 @@ holds the list of what each part may depend on. Every part has its own short REA
 | Part | What it does |
 |---|---|
 | [research](../src/journey/research/README.md) | journeys from public information, with checked quotes |
-| [source](../src/journey/source/README.md) · [coverage](../src/journey/coverage/README.md) | screens and paths from Android and iOS code; what a walk reached |
+| [source](https://github.com/msr2604/mobile-screen-graph) (the mobile-screen-graph package) · [coverage](../src/journey/coverage/README.md) | screens and paths from Android and iOS code; what a walk reached |
 | [explore](../src/journey/explore/README.md) | the agent's walk: one move, replay, the second look |
 | [safety](../src/journey/safety/README.md) | the guard every action passes |
 | [platform](../src/journey/platform/README.md) | what differs from Android to iOS: ids, system packages, kinds of control |

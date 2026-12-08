@@ -4,7 +4,7 @@ Your own apps go in `apps.toml` in the workspace folder (`JOURNEY_HOME`), in the
 format as the built-in list. Only `id`, `name` and one package are needed; an entry with
 the id of a built-in app replaces it. A repository may be written as GitHub's
 "owner/name", any git URL (https or ssh, a company server included), or a folder on disk;
-see journey.source.checkout.
+see mobile_screen_graph.checkout.
 """
 
 import re
@@ -46,7 +46,7 @@ class Platform(StrEnum):
 
 
 class Framework(StrEnum):
-    """How an app's screens are built: which toolkit readers count them (journey.source).
+    """How an app's screens are built: which toolkit readers count them (mobile-screen-graph).
     `native` is the platform's own toolkits together: views and Compose on Android, UIKit
     and SwiftUI on iOS."""
 

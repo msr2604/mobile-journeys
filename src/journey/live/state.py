@@ -48,7 +48,7 @@ from journey.live.progress import (
     walk_of,
 )
 from journey.research.estimate import chao1
-from journey.source.model import SourceMap
+from journey.source import SourceMap
 from journey.workspace import AppSpace, RunSpace, Workspace
 
 EVENT_LIMIT = 60          # raw events shown under "every event"

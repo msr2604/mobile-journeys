@@ -16,8 +16,7 @@ from journey.errors import ConfigError, PlanLimitError
 from journey.explore.agent import ONLY_DONE
 from journey.live import app_state
 from journey.live.terminal import render
-from journey.source import checkout
-from journey.source.model import SourceMap, SourceScreen
+from journey.source import SourceMap, SourceScreen, changed_files, checkout
 from journey.workspace import AppSpace, Workspace
 from test_fresh_start import context, model, phone, set_up
 
@@ -149,7 +148,7 @@ def test_a_diff_is_read_with_git_and_nothing_is_changed(
 
 def test_a_diff_that_looks_like_an_option_is_refused(tmp_path: Path) -> None:
     with pytest.raises(ConfigError, match=r"A\.\.B"):
-        checkout.changed_files(tmp_path, "--output=/tmp/x")
+        changed_files(tmp_path, "--output=/tmp/x")
 
 
 # ---- walking only the named journeys --------------------------------------------------

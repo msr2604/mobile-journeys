@@ -28,7 +28,7 @@ from journey.live.state import state_token
 from journey.live.terminal import local_time, render
 from journey.report import render_report
 from journey.screen import Element, Observation, screen_to_dict
-from journey.source.model import Scope, SourceMap, SourcePath, SourceScreen
+from journey.source import Scope, SourceMap, SourcePath, SourceScreen
 from journey.workspace import Workspace
 
 APP = find_app("wikipedia")

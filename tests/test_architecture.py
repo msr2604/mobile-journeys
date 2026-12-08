@@ -99,8 +99,7 @@ def test_only_the_composition_root_picks_real_tools() -> None:
     """A real tool is reached by its module or by its name re-exported from the package."""
     adapters = {"device.android.adb": "device.android", "device.android.device": "device.android",
                 "device.android.reader": "device.android", "device.android.settings":
-                "device.android", "llm.claude_code": "llm", "llm.api": "llm",
-                "source.checkout": "source"}
+                "device.android", "llm.claude_code": "llm", "llm.api": "llm"}
     may = {"pipeline", "doctor"}
     seen: set[str] = set()
     for adapter, home in adapters.items():
@@ -139,8 +138,8 @@ def program_starters() -> set[str]:
 def test_only_adapters_start_other_programs() -> None:
     starters = program_starters()
     assert starters <= {"device.android.adb", "device.android.reader", "llm.claude_code",
-                        "source.checkout", "imaging", "doctor"}, starters
-    assert "source.checkout" in starters        # the rule sees the ones that are there
+                        "imaging", "doctor"}, starters
+    assert "llm.claude_code" in starters        # the rule sees the ones that are there
 
 
 def test_the_rule_about_starting_programs_knows_every_way() -> None:
@@ -155,11 +154,14 @@ def test_the_dashboard_only_reads() -> None:
     a phone."""
     readers = {"activity", "book", "catalog", "coverage", "errors", "imaging", "workspace",
                "live", "explore.recorder", "lessons.lesson", "research.estimate",
-               "source.model"}
+               "source.Scope", "source.SourceMap", "source.SourcePath", "source.SourceScreen"}
     for module, wanted in IMPORTS.items():
         if package(module) != "live":
             continue
         inside = {i.removeprefix("journey.") for i in wanted if i.startswith("journey.")}
+        # `from journey.source import SourceMap` names both the module and the type: the
+        # type is what is judged
+        inside = {i for i in inside if not any(o.startswith(f"{i}.") for o in inside)}
         strangers = {i for i in inside
                      if not any(i == r or i.startswith(f"{r}.") for r in readers)}
         assert strangers == set(), (module, strangers)
@@ -225,8 +227,8 @@ ALLOWED: dict[str, set[str]] = {
     #                                                  profile (which classes scroll)
     # the stages and checks, each standing on the shared parts only
     "safety": {"screen", "platform"},
-    "source": {"catalog", "errors"},
-    "coverage": {"source", "screen"},       # the screen types, to read a saved screen
+    "source": {"catalog", "errors"},          # a bridge to mobile-screen-graph
+    "coverage": {"screen", "source"},       # the screen types and the source map's types
     "research": KERNEL | {"journey", "llm", "stopping"},
     "explore": KERNEL | {"device", "imaging", "llm", "platform", "safety", "screen",
                          "stopping"},
@@ -403,3 +405,12 @@ def test_the_rule_about_private_names_sees_a_module_by_its_local_name() -> None:
     tree = ast.parse("from journey import builder\nimport journey.screen as screen\n"
                      "from journey.screen import Element\nfrom journey.colors import pixels\n")
     assert journey_modules_named_in(tree) == {"builder", "screen", "pixels"}
+
+
+def test_only_the_source_bridge_uses_the_screen_counting_package() -> None:
+    """mobile-screen-graph is reached through journey.source alone, so the rules above
+    about who may see the source map also cover the package behind it."""
+    users = {module for module, names in IMPORTS.items()
+             if any(n == "mobile_screen_graph" or n.startswith("mobile_screen_graph.")
+                    for n in names)}
+    assert users == {"source"}, users

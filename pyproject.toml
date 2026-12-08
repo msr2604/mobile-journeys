@@ -23,7 +23,9 @@ classifiers = [
     "Programming Language :: Python :: 3.14",
     "Topic :: Software Development :: Testing",
 ]
-dependencies = []          # standard library only; `pip install mobile-journeys[fast]` adds speed
+dependencies = [
+    "mobile-screen-graph>=0.1.0",   # counts screens and paths from source (stage 2)
+]          # otherwise the standard library only; `pip install mobile-journeys[fast]` adds speed
 
 [project.optional-dependencies]
 # Pillow is here so the checks that measure pictures (contrast, thumbnails) run in CI

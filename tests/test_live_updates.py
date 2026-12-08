@@ -24,7 +24,7 @@ from journey.lessons.lesson import Lesson, LessonBook
 from journey.live import app_state
 from journey.live import server as live_server
 from journey.live.server import UPDATED, CodeWatch, code_stamp, make_handler
-from journey.source.model import SourceMap
+from journey.source import SourceMap
 from journey.workspace import Workspace
 
 APP = find_app("wikipedia")

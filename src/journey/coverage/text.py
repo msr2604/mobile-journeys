@@ -3,7 +3,7 @@
 The phone names some screens itself (Android: the activity and fragments in front) and not
 others: a Compose destination, a Flutter route, anything a toolkit draws inside one host
 screen. For those, the source map lists the words only that screen draws (the toolkit
-readers in journey.source). When one of them is on the phone's screen, in the app's own
+readers in mobile-screen-graph). When one of them is on the phone's screen, in the app's own
 window, that screen is showing; when none is, it is not known, and nothing is guessed. Code
 compares the words; no model is asked.
 
@@ -25,8 +25,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from journey.screen import Observation, screen_from_dict
-from journey.source.model import SourceMap
-from journey.source.words import as_drawn
+from journey.source import SourceMap, as_drawn
 
 
 def screen_words(obs: Observation) -> set[str]:

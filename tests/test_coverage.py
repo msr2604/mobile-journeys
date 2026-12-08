@@ -13,7 +13,7 @@ from journey.coverage import (
 )
 from journey.device.android.showing import parse_showing
 from journey.screen import Element, Observation, screen_from_dict, screen_to_dict
-from journey.source.model import Scope, SourceMap, SourcePath, SourceScreen
+from journey.source import Scope, SourceMap, SourcePath, SourceScreen
 
 DUMP = """TASK 12:
   ACTIVITY org.wikipedia/.main.MainActivity 5e1f pid=4242
