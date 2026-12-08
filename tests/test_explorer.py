@@ -6,12 +6,15 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-
-from fakes import PNG, FakeClock, FakeLLM, FakePhone, FakeScreen, el, failing
-from journey.book import Book, BookStore, Journey, JourneyOp, Origin, Status
-from journey.catalog import Platform, find_app
-from journey.errors import DeviceError, PlanLimitError
-from journey.explore import (
+from journey_core.book import Book, BookStore, Journey, JourneyOp, Origin, Status
+from journey_core.errors import DeviceError, PlanLimitError
+from journey_core.llm import Request
+from journey_core.platform import ANDROID
+from journey_core.screen import Observation
+from journey_core.stopping import QuietWindow
+from journey_core.testing import PNG, FakeClock, FakeLLM, FakePhone, FakeScreen, el, failing
+from journey_core.workspace import AppSpace
+from journey_walker.explore import (
     Explorer,
     Recorder,
     RunRecord,
@@ -20,15 +23,12 @@ from journey.explore import (
     read_steps,
     read_tree,
 )
-from journey.explore.executor import Executor
-from journey.explore.prompts import element_line, system
-from journey.explore.turn import TURN_SCHEMA, Action, ActionType, Turn
-from journey.llm import Request
-from journey.platform import ANDROID
-from journey.safety import Guard
-from journey.screen import Observation
-from journey.stopping import QuietWindow
-from journey.workspace import AppSpace
+from journey_walker.explore.executor import Executor
+from journey_walker.explore.prompts import element_line, system
+from journey_walker.explore.turn import TURN_SCHEMA, Action, ActionType, Turn
+from journey_walker.safety import Guard
+
+from journey.catalog import Platform, find_app
 
 APP = find_app("wikipedia")
 PACKAGE = "com.example"

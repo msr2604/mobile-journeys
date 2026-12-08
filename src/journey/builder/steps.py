@@ -12,13 +12,14 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
+from a11y_lens.module import Step, Walked
+from journey_core.imaging import LIGHT, theme_of
+from journey_core.platform import ANDROID, PlatformProfile
+from journey_core.screen import Observation, kind_of
+from journey_core.workspace import RunSpace
+from journey_walker.explore import missing_from, read_probe, read_steps, read_tree
+
 from journey.builder.runs import read_json, steps_of, tree_of
-from journey.explore import missing_from, read_probe, read_steps, read_tree
-from journey.imaging import LIGHT, theme_of
-from journey.module import Step, Walked
-from journey.platform import ANDROID, PlatformProfile
-from journey.screen import Observation, kind_of
-from journey.workspace import RunSpace
 
 DARK = "dark"                # a captured way of seeing whose pictures code can check
 # Ways of seeing that are kept by a probe and not as pictures: they are read on the walk's

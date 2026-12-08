@@ -4,7 +4,7 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from journey.errors import ConfigError
+from journey_core.errors import ConfigError
 
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 # Where model calls go: "plan" runs them through Claude Code on a signed-in Claude plan;
@@ -32,7 +32,7 @@ class Settings:
     # The modules' own model calls (journey build, journey use): one small call per step or
     # per screen. JOURNEY_ACCESS_EFFORT sets it.
     access_effort: str = "medium"
-    # Both loops stop when this long passes with no new journey (see journey.stopping).
+    # Both loops stop when this long passes with no new journey (see journey_core.stopping).
     quiet_seconds: float = 120.0
     research_parallel: int = 4
     # Safety valve, not a goal: one journey gets at most this many moves.
@@ -43,7 +43,7 @@ class Settings:
     # screenshot is always the original.
     model_image_side: int = 1200
     # Before each decision the explorer waits for the screen to stop changing, at most this
-    # many seconds (0 = do not wait). See journey.explore.settle.
+    # many seconds (0 = do not wait). See journey_walker.explore.settle.
     settle_seconds: float = 3.0
     # The emulator snapshot every walk starts from ("" = none): the same state each time,
     # so runs can be compared, and what a walk changes in the app is undone by the next.

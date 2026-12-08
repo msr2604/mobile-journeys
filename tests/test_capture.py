@@ -6,14 +6,15 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-from fakes import FakeClock, FakeLLM, FakePhone, FakeScreen, el
-from journey.book import Book, BookStore, JourneyOp, Origin
+from journey_core.book import Book, BookStore, JourneyOp, Origin
+from journey_core.screen import Observation
+from journey_core.stopping import QuietWindow
+from journey_core.testing import FakeClock, FakeLLM, FakePhone, FakeScreen, el
+from journey_core.workspace import AppSpace
+from journey_walker.explore import Explorer, Recorder, RunRecord, read_steps
+from journey_walker.safety import Guard
+
 from journey.catalog import Platform, find_app
-from journey.explore import Explorer, Recorder, RunRecord, read_steps
-from journey.safety import Guard
-from journey.screen import Observation
-from journey.stopping import QuietWindow
-from journey.workspace import AppSpace
 
 APP = find_app("wikipedia")
 PACKAGE = "com.example"

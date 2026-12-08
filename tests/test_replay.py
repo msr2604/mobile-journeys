@@ -8,23 +8,24 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from a11y_lens import modules
+from a11y_lens.module import Step, Walked
+from journey_core.errors import ConfigError
+from journey_core.llm import Request
+from journey_core.screen import Element, Observation
+from journey_core.testing import PNG, el
+from journey_core.workspace import Workspace
+from journey_walker.device.android.device import _check_snapshot_name
+from journey_walker.device.conditions import LANGUAGE_TAG
+from journey_walker.explore import Recorded, Replayer, Script, read_steps
+from journey_walker.explore.replay import REPLAYED, locate
+from journey_walker.explore.turn import TURN_SCHEMA, ActionType, JourneyState
 
-from fakes import PNG, el
-from journey import doctor, modules, pipeline
+from journey import doctor, pipeline
 from journey.builder.steps import direction, submitted, typed
 from journey.catalog import Platform
 from journey.cli import main
 from journey.config import Settings, load_settings
-from journey.device.android.device import _check_snapshot_name
-from journey.device.conditions import LANGUAGE_TAG
-from journey.errors import ConfigError
-from journey.explore import Recorded, Replayer, Script, read_steps
-from journey.explore.replay import REPLAYED, locate
-from journey.explore.turn import TURN_SCHEMA, ActionType, JourneyState
-from journey.llm import Request
-from journey.module import Step, Walked
-from journey.screen import Element, Observation
-from journey.workspace import Workspace
 from test_builder import APP, of, phone, walker, workspace_with_a_walked_journey
 
 A = "com.example"

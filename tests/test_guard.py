@@ -3,17 +3,17 @@
 from pathlib import Path
 
 import pytest
+from journey_core.platform import ANDROID
+from journey_core.screen import Element, Observation
+from journey_core.testing import PNG, el
+from journey_core.workspace import Workspace
+from journey_walker.explore.prompts import system
+from journey_walker.safety import Guard, rules
+from journey_walker.safety.guard import hard_stop, is_form, question_near, says_yes
 
-from fakes import PNG, el
 from journey import pipeline
 from journey.catalog import Platform, find_app
 from journey.config import Settings
-from journey.explore.prompts import system
-from journey.platform import ANDROID
-from journey.safety import Guard, rules
-from journey.safety.guard import hard_stop, is_form, question_near, says_yes
-from journey.screen import Element, Observation
-from journey.workspace import Workspace
 
 APP = "com.example"
 

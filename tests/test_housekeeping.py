@@ -79,15 +79,15 @@ NETWORK = re.compile(r"^\s*(?:import|from)\s+(urllib\.request|http\.client|reque
 
 
 def test_the_tool_itself_reports_its_use_nowhere_of_its_own() -> None:
-    """Traffic is read from GitHub about the repository. The parts that reach out over the
-    network are research (reading public pages), the model backend, and telemetry's one
-    sender, which sends only to the address a person set (docs/TELEMETRY.md): it holds no
-    address of its own."""
+    """Traffic is read from GitHub about the repository. Within journey, the one part that
+    reaches out over the network is telemetry's sender, which sends only to the address a
+    person set (docs/TELEMETRY.md): it holds no address of its own. (Reading public pages
+    is the finder's job and calling a model the core's; each lives in its own package.)"""
     source = ROOT / "src" / "journey"
     callers = {path.relative_to(source).as_posix() for path in source.rglob("*.py")
                if NETWORK.search(path.read_text(encoding="utf-8"))}
-    assert any(c.startswith("research/") for c in callers)   # the rule sees real imports
-    assert {c.split("/")[0] for c in callers} <= {"research", "llm", "telemetry"}, callers
+    assert callers, "the rule sees real imports"
+    assert {c.split("/")[0] for c in callers} <= {"telemetry"}, callers
     assert {c for c in callers if c.startswith("telemetry/")} == {"telemetry/otel.py"}
     for path in (source / "telemetry").rglob("*.py"):
         assert not re.search(r"https?://(?!127\.0\.0\.1)[\w.-]+",

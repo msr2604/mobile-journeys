@@ -7,13 +7,13 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from journey_core.book import write_json
+from journey_core.workspace import CAPTURE_WALK, AppSpace
 
 from journey import activity as record
 from journey.activity import DONE, FAILED, PAUSED, RUNNING, STOPPED, Activity, how_ended, running
-from journey.book import write_json
 from journey.live.progress import DIED, progress
 from journey.pipeline import walk_step
-from journey.workspace import CAPTURE_WALK, AppSpace
 
 GONE = 2_000_000_000              # no process has this id
 

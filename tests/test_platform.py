@@ -1,13 +1,12 @@
 """The platform profiles: what differs from Android to iOS, kept out of generic code."""
 
 import pytest
-
-from fakes import el
-from journey.explore.prompts import system
-from journey.platform import ANDROID, COMPOSE, IOS, profile_for
-from journey.safety import Guard
-from journey.screen import Element
-from journey.screenreader import announce
+from a11y_lens.screenreader import announce
+from journey_core.platform import ANDROID, COMPOSE, IOS, profile_for
+from journey_core.screen import Element
+from journey_core.testing import el
+from journey_walker.explore.prompts import system
+from journey_walker.safety import Guard
 
 APP = "com.example"
 

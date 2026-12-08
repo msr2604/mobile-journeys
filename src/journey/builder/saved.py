@@ -9,12 +9,13 @@ mode, larger text, another language, what moved). `material` picks one.
 from collections.abc import Callable, Sequence
 from typing import Any
 
-from journey.book import read_book, write_json
+from a11y_lens.module import LIGHT
+from journey_core.book import read_book, write_json
+from journey_core.platform import ANDROID, PlatformProfile
+from journey_core.workspace import AppSpace, RunSpace
+
 from journey.builder.runs import read_json, runs_of, steps_of
 from journey.builder.steps import Material, from_steps
-from journey.module import LIGHT
-from journey.platform import ANDROID, PlatformProfile
-from journey.workspace import AppSpace, RunSpace
 
 CAPTURED = "captured"        # in a run's record: the ways of seeing its walk captured
 

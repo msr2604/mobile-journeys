@@ -6,16 +6,16 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from journey_core.errors import ConfigError
+from journey_core.llm import Request
+from journey_core.testing import FakeClock, FakeLLM
+from journey_core.workspace import Workspace
+from journey_finder.sources import SourceChecker
 
-from fakes import FakeClock, FakeLLM
 from journey import cli, doctor, pipeline
 from journey.activity import running
 from journey.catalog import Platform, all_apps, find_app
 from journey.config import Settings, load_settings
-from journey.errors import ConfigError
-from journey.llm import Request
-from journey.research.sources import SourceChecker
-from journey.workspace import Workspace
 
 
 def test_the_catalog_has_the_six_starting_apps() -> None:

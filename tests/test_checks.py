@@ -4,19 +4,19 @@ the scorecard."""
 from typing import Any
 
 import pytest
+from a11y_lens import modules
+from a11y_lens.keys import Step as KeyStep
+from a11y_lens.keys import check as check_keys
+from a11y_lens.layout import fit
+from a11y_lens.layout import review as review_layout
+from a11y_lens.motion import watch
+from a11y_lens.screenreader import ByEar, audit
+from a11y_lens.words import review, texts_of
+from journey_core.llm import Request
+from journey_core.screen import Element, Observation
+from journey_core.testing import PNG, FakeClock, FakeLLM, el
 
-from fakes import PNG, FakeClock, FakeLLM, el
-from journey import modules
-from journey.keys import Step as KeyStep
-from journey.keys import check as check_keys
-from journey.layout import fit
-from journey.layout import review as review_layout
-from journey.llm import Request
-from journey.motion import watch
 from journey.scorecard import CRITERIA, Evidence, build, markdown
-from journey.screen import Element, Observation
-from journey.screenreader import ByEar, audit
-from journey.words import review, texts_of
 
 
 def screen(*elements: Element) -> Observation:

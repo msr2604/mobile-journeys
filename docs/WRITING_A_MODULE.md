@@ -14,7 +14,7 @@ from code, write a new one, or lift one into a project of its own.
 
 ## The contract
 
-Everything is in one file, [`src/journey/module.py`](../src/journey/module.py). A module
+Everything is in one file, [`src/journey/module.py`](https://github.com/msr2604/mobile-a11y-lens/blob/main/src/a11y_lens/module.py). A module
 is described by a `Module`:
 
 ```python
@@ -213,7 +213,7 @@ CROWDING = Module(key="crowding", label="Crowded screens",
 Then:
 
 1. Export it from the package (`crowding/__init__.py`: `from journey.crowding.module import CROWDING`).
-2. Add it to `ALL` in [`src/journey/modules.py`](../src/journey/modules.py).
+2. Add it to `ALL` in [`src/journey/modules.py`](https://github.com/msr2604/mobile-a11y-lens/blob/main/src/a11y_lens/modules.py).
 3. Add the package to `MODULES` and `ALLOWED` in `tests/test_architecture.py`.
 4. Write its tests with the fakes in `tests/fakes.py`: no phone, no model, no network.
 

@@ -27,7 +27,8 @@ Steps are named by a key: "research", "source", "explore" (the walk of the whole
 Takes in:   what a running command says: its plan, the step in hand, how far it is,
             how it ended
 Gives back: the record (`activity.json`) and, for a reader, whether its command is alive
-Depends on: journey.book (its atomic file write), journey.errors and journey.workspace
+Depends on: journey_core.book (its atomic file write), journey_core.errors and
+journey_core.workspace
 """
 
 import fcntl
@@ -40,9 +41,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import IO, Any
 
-from journey.book import write_json
-from journey.errors import PlanLimitError
-from journey.workspace import AppSpace
+from journey_core.book import write_json
+from journey_core.errors import PlanLimitError
+from journey_core.workspace import AppSpace
 
 SCHEMA = 1
 RUNNING, DONE, PAUSED, FAILED, STOPPED = "running", "done", "paused", "failed", "stopped"

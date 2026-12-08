@@ -4,16 +4,15 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-
-from fakes import PNG, FakePhone, FakeScreen, el
-from journey.device.android import Adb, AndroidDevice, appdata, pick_serial, uitree
-from journey.device.android import device as android
-from journey.device.android.device import escape_input
-from journey.device.android.reader import DumpReader, HelperReader
-from journey.device.android.settings import applied
-from journey.device.conditions import DARK, LARGE_TEXT, Condition, is_english
-from journey.errors import ConfigError, DeviceError
-from journey.screen import signature, structure
+from journey_core.errors import ConfigError, DeviceError
+from journey_core.screen import signature, structure
+from journey_core.testing import PNG, FakePhone, FakeScreen, el
+from journey_walker.device.android import Adb, AndroidDevice, appdata, pick_serial, uitree
+from journey_walker.device.android import device as android
+from journey_walker.device.android.device import escape_input
+from journey_walker.device.android.reader import DumpReader, HelperReader
+from journey_walker.device.android.settings import applied
+from journey_walker.device.conditions import DARK, LARGE_TEXT, Condition, is_english
 
 XML = """<?xml version='1.0' encoding='UTF-8'?>
 <hierarchy rotation="0">

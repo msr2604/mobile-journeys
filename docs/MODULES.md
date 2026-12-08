@@ -215,7 +215,7 @@ TalkBack's 250 stops, in the same order, and no stop TalkBack does not make. Tha
 nothing of Flutter screens, screens drawn mostly by Compose, or web content; it does not
 read web content (so nothing inside a web page is judged), headings or the hints TalkBack
 adds
-([how close it is](../src/journey/screenreader/README.md#how-close-it-is-to-talkback)).
+([how close it is](https://github.com/msr2604/mobile-a11y-lens/blob/main/src/a11y_lens/screenreader/README.md#how-close-it-is-to-talkback)).
 
 What this is not: a replacement for testing with people who use these tools every day, or
 a statement that an app conforms to WCAG. A machine can show that a rule is broken; it

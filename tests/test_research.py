@@ -4,16 +4,17 @@ import json
 from pathlib import Path
 from typing import Any
 
-from fakes import FakeClock, FakeLLM, failing
-from journey.book import Book, BookStore, JourneyOp, Origin, Status, read_events
+from journey_core.book import Book, BookStore, JourneyOp, Origin, Status, read_events
+from journey_core.errors import PlanLimitError
+from journey_core.llm import Request
+from journey_core.stopping import QuietWindow
+from journey_core.testing import FakeClock, FakeLLM, failing
+from journey_core.workspace import AppSpace
+from journey_finder import Researcher, prompts
+from journey_finder.lenses import FIRST_ROUND, rounds
+from journey_finder.sources import on_host
+
 from journey.catalog import Platform, find_app
-from journey.errors import PlanLimitError
-from journey.llm import Request
-from journey.research import Researcher, prompts
-from journey.research.lenses import FIRST_ROUND, rounds
-from journey.research.sources import on_host
-from journey.stopping import QuietWindow
-from journey.workspace import AppSpace
 
 APP = find_app("wikipedia")
 

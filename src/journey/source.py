@@ -9,7 +9,7 @@ like every other one.
 Takes in: an app from the catalog, a platform, and a folder or repository with its source.
 Gives back: a source map (`SourceMap`): every screen and path, the start screen, and
 whether each is in scope.
-Depends on: journey.catalog, journey.errors, and the mobile-screen-graph package.
+Depends on: journey.catalog, journey_core.errors, and the mobile-screen-graph package.
 """
 
 from collections.abc import Callable
@@ -17,6 +17,8 @@ from functools import wraps
 from pathlib import Path
 
 import mobile_screen_graph as _graph
+from journey_core.catalog import App, Platform
+from journey_core.errors import ConfigError
 from mobile_screen_graph import (
     Scope,
     SetupError,
@@ -27,9 +29,6 @@ from mobile_screen_graph import (
 )
 from mobile_screen_graph.checkout import clone_url, mask
 from mobile_screen_graph.words import as_drawn
-
-from journey.catalog import App, Platform
-from journey.errors import ConfigError
 
 
 def _as_config_error[**P, R](call: Callable[P, R]) -> Callable[P, R]:

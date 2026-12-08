@@ -11,18 +11,19 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from a11y_lens import modules
+from journey_core.book import write_json
+from journey_core.errors import ConfigError, NotRestoredError
+from journey_core.llm import Request
+from journey_core.testing import ONBOARDED, FakeLLM, FakePhone, FakeScreen, el
+from journey_core.workspace import Workspace
+from journey_walker.explore import mover, read_steps
+from journey_walker.explore.agent import CLEAR_NOTE, NO_SNAPSHOT
+from journey_walker.safety import Guard
 
-from fakes import ONBOARDED, FakeLLM, FakePhone, FakeScreen, el
-from journey import cli, modules, pipeline
-from journey.book import write_json
+from journey import cli, pipeline
 from journey.catalog import Platform, find_app
 from journey.config import Settings, load_settings
-from journey.errors import ConfigError, NotRestoredError
-from journey.explore import mover, read_steps
-from journey.explore.agent import CLEAR_NOTE, NO_SNAPSHOT
-from journey.llm import Request
-from journey.safety import Guard
-from journey.workspace import Workspace
 from test_explorer import tap, turn
 
 APP = find_app("wikipedia")

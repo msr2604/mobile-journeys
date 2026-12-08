@@ -38,6 +38,13 @@ journeys**. journey checks the journeys themselves:
 4. **Modules.** Each module asks one question about the saved walks, like "does this work
    in dark mode?". You pick the ones you want.
 
+Each step is also a package you can use on its own:
+🔎 [journey-finder](https://github.com/msr2604/mobile-journey-finder) ·
+🗺️ [screen-graph](https://github.com/msr2604/mobile-screen-graph) ·
+🚶 [journey-walker](https://github.com/msr2604/mobile-journey-walker) ·
+♿ [a11y-lens](https://github.com/msr2604/mobile-a11y-lens), all standing on
+🧩 [mobile-journey-core](https://github.com/msr2604/mobile-journey-core).
+
 **It is safe by design.** Every tap goes through a guard written in code first. The guard
 refuses to pay, sign in, post, delete an account or contact anyone.
 [More on safety](https://github.com/msr2604/mobile-journeys/blob/main/docs/SAFETY.md).

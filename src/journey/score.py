@@ -26,7 +26,7 @@ record but left out of the counts, as they are out of scope for a signed-out wal
 Takes in:   one app's journey list and the answer key a person wrote (`answer_key.json`)
 Gives back: precision, recall and how often the second look agreed with the person, and
             what is still left to judge
-Depends on: journey.book (its atomic file write) and journey.errors
+Depends on: journey_core.book (its atomic file write) and journey_core.errors
 """
 
 import json
@@ -35,8 +35,8 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from journey.book import write_json
-from journey.errors import ConfigError
+from journey_core.book import write_json
+from journey_core.errors import ConfigError
 
 SCHEMA = 1
 HOW_TO = ("Fill in every null. real: true if this is something people really do in the "

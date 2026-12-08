@@ -6,9 +6,46 @@ real tools, and the dashboard only reads.
 """
 
 import ast
+import importlib.util
 from pathlib import Path
 
 SRC = Path(__file__).resolve().parents[1] / "src" / "journey"
+# Parts that grew into packages of their own keep their part names here, so one map of
+# who may use whom still covers the whole program: `journey_core.screen` is the part
+# "screen". Rules about a sister package's insides are checked in its own repository.
+SISTERS = {"journey_core": "journey", "journey_walker": "journey", "a11y_lens": "journey",
+           "journey_finder": "journey.research"}
+
+
+def canonical(name: str) -> str:
+    """`journey_core.book.Book` -> `journey.book.Book`; any other name is kept."""
+    for sister, home in SISTERS.items():
+        if name == sister or name.startswith(f"{sister}."):
+            return home + name[len(sister):]
+    return name
+
+
+def root_of(package_name: str) -> Path:
+    """Where an installed package's files are (journey's own: this checkout's src)."""
+    if package_name == "journey":
+        return SRC
+    spec = importlib.util.find_spec(package_name)
+    assert spec is not None, package_name
+    assert spec.submodule_search_locations, package_name
+    return Path(next(iter(spec.submodule_search_locations)))
+
+
+def source_of(module: str) -> Path:
+    """The file of one of journey's parts ("llm.claude_code"), wherever it now lives."""
+    for sister, home in (("journey", "journey"), *SISTERS.items()):
+        prefix = home.removeprefix("journey").lstrip(".")
+        if prefix and not module.startswith(f"{prefix}."):
+            continue
+        rel = module.removeprefix(f"{prefix}.") if prefix else module
+        path = root_of(sister).joinpath(*rel.split(".")).with_suffix(".py")
+        if path.exists():
+            return path
+    raise FileNotFoundError(module)
 HIDDEN: list[str] = []       # imports these rules could not read: relative, or by a computed name
 IMPORTERS = ("import_module", "__import__")
 
@@ -27,13 +64,14 @@ def imports() -> dict[str, set[str]]:
         wanted: set[str] = set()
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if isinstance(node, ast.Import):
-                wanted |= {alias.name for alias in node.names}
+                wanted |= {canonical(alias.name) for alias in node.names}
             elif isinstance(node, ast.ImportFrom):
                 if node.level or not node.module:
                     HIDDEN.append(f"{name}: a relative import")
                     continue
-                wanted.add(node.module)
-                wanted |= {f"{node.module}.{alias.name}" for alias in node.names}
+                module = canonical(node.module)
+                wanted.add(module)
+                wanted |= {f"{module}.{alias.name}" for alias in node.names}
             elif isinstance(node, ast.Call) and called(node) in IMPORTERS:
                 first = node.args[0] if node.args else None
                 if isinstance(first, ast.Constant) and isinstance(first.value, str):
@@ -89,8 +127,7 @@ def test_the_journey_list_and_the_guard_stand_alone() -> None:
 
 def public_names(module: str) -> set[str]:
     """The classes and functions a module defines at its top level."""
-    path = SRC.joinpath(*module.split(".")).with_suffix(".py")
-    tree = ast.parse(path.read_text(encoding="utf-8"))
+    tree = ast.parse(source_of(module).read_text(encoding="utf-8"))
     return {n.name for n in tree.body
             if isinstance(n, ast.ClassDef | ast.FunctionDef) and not n.name.startswith("_")}
 
@@ -135,11 +172,10 @@ def program_starters() -> set[str]:
     return found
 
 
-def test_only_adapters_start_other_programs() -> None:
-    starters = program_starters()
-    assert starters <= {"device.android.adb", "device.android.reader", "llm.claude_code",
-                        "imaging", "doctor"}, starters
-    assert "llm.claude_code" in starters        # the rule sees the ones that are there
+def test_journey_itself_starts_no_other_program() -> None:
+    """Every program journey runs (adb, claude, git) is started by an adapter in a sister
+    package, which checks its own rule; journey only composes them."""
+    assert program_starters() == set()
 
 
 def test_the_rule_about_starting_programs_knows_every_way() -> None:
@@ -153,7 +189,7 @@ def test_the_dashboard_only_reads() -> None:
     """It may use each stage's records and data types, never a stage's logic, a model or
     a phone."""
     readers = {"activity", "book", "catalog", "coverage", "errors", "imaging", "workspace",
-               "live", "explore.recorder", "lessons.lesson", "research.estimate",
+               "live", "record", "lessons.lesson", "research.estimate",
                "source.Scope", "source.SourceMap", "source.SourcePath", "source.SourceScreen"}
     for module, wanted in IMPORTS.items():
         if package(module) != "live":
@@ -203,14 +239,14 @@ def test_nothing_reaches_back_into_the_pipeline_or_the_command_line() -> None:
 # nothing else; docs/ARCHITECTURE.md, "Parts and how to split them", says which parts are
 # meant to stand alone. A new import between parts must be added here on purpose.
 KERNEL = {"errors", "catalog", "workspace", "book"}      # the journey list and where it lives
-# The modules: each one capability, in a package of its own, following journey.module.
+# The modules: each one capability, in a package of its own, following a11y_lens.module.
 MODULES = {"screenreader", "colors", "layout", "words", "keys", "motion", "localization"}
 CHECKS = MODULES | {"scorecard"}
 STAGES_AND_BELOW = KERNEL | CHECKS | {
     "activity", "builder", "config", "coverage", "device", "explore", "imaging", "lessons",
     "live", "llm", "module", "modules", "platform", "report", "research", "safety", "score",
     "telemetry",
-    "screen", "source", "stopping"}
+    "record", "screen", "source", "stopping"}
 ALLOWED: dict[str, set[str]] = {
     # shared, depending on (almost) nothing
     "errors": set(), "screen": set(), "imaging": set(), "stopping": set(),
@@ -218,6 +254,7 @@ ALLOWED: dict[str, set[str]] = {
     # of the screen types and nothing else
     "platform": {"screen"},
     "catalog": {"errors"}, "workspace": {"catalog"}, "book": {"errors", "workspace"},
+    "record": {"book", "imaging", "screen", "workspace"},    # the step log of one walk
     "config": {"errors"},
     # what a running command says it is doing: a small file next to the journey list
     "activity": {"book", "errors", "workspace"},
@@ -230,8 +267,8 @@ ALLOWED: dict[str, set[str]] = {
     "source": {"catalog", "errors"},          # a bridge to mobile-screen-graph
     "coverage": {"screen", "source"},       # the screen types and the source map's types
     "research": KERNEL | {"journey", "llm", "stopping"},
-    "explore": KERNEL | {"device", "imaging", "llm", "platform", "safety", "screen",
-                         "stopping"},
+    "explore": KERNEL | {"device", "imaging", "llm", "platform", "record", "safety",
+                         "screen", "stopping"},
     "lessons": {"book", "llm"},
     "score": {"book", "errors"},
     # what journey records of its own use: it is handed plain facts by the program and
@@ -251,10 +288,11 @@ ALLOWED: dict[str, set[str]] = {
     "scorecard": set(),
     # the one list of every module, and the builder that feeds picked modules their walks
     "modules": MODULES | {"errors", "module"},
-    "builder": KERNEL | {"explore", "imaging", "module", "platform", "scorecard", "screen"},
+    "builder": KERNEL | {"explore", "imaging", "module", "platform", "record", "scorecard",
+                         "screen"},
     # the views and the program around them
-    "live": KERNEL | {"activity", "coverage", "explore", "imaging", "lessons", "research",
-             "source"},
+    "live": KERNEL | {"activity", "coverage", "explore", "imaging", "lessons", "record",
+             "research", "source"},
     "report": {"book", "live"},
     "doctor": {"config", "device", "errors", "llm"},
     "pipeline": STAGES_AND_BELOW | {"journey"},
@@ -298,8 +336,6 @@ def test_the_guard_stands_alone_with_the_screen_types() -> None:
     types and the platform profiles, and nothing more."""
     assert all(parts_used(m) <= {"screen", "platform"} for m in IMPORTS
                if package(m) == "safety")
-    assert all(parts_used(m) <= {"screen"} for m in IMPORTS if package(m) == "platform")
-    assert parts_used("screen") == set()
 
 
 def test_telemetry_is_handed_facts_and_reads_no_record_itself() -> None:
@@ -322,18 +358,6 @@ def test_the_explorer_knows_the_phone_by_its_interface_only() -> None:
     assert offenders("explore", "device.android", "device.ios") == {}
 
 
-def test_every_module_stands_alone() -> None:
-    """Any module can be lifted out with the contract, the screen types, the platform
-    profiles and (where it uses a model) the model interface; none knows another module,
-    a phone, the journey list or the explorer."""
-    for part in MODULES:
-        used = set().union(*(parts_used(m) for m in IMPORTS if package(m) == part))
-        assert used <= ALLOWED[part] <= {"screen", "llm", "module", "platform"}, (part, used)
-        assert offenders(part, *(CHECKS - {part})) == {}, part
-    assert parts_used("module") <= {"screen", "llm", "platform"}
-    assert set().union(*(parts_used(m) for m in IMPORTS if package(m) == "scorecard")) == set()
-
-
 def test_the_builder_and_the_dashboard_know_no_module() -> None:
     """The builder is handed picks and the dashboard a list: neither imports a module or
     the list of them, so a new module needs no change in either."""
@@ -350,10 +374,10 @@ INPUT_METHODS = ("tap", "long_press", "swipe", "type_text", "clear_text", "press
                  "press_enter", "hide_keyboard")
 
 
-def test_only_the_executor_touches_the_phone() -> None:
-    """docs/SAFETY.md: Explorer -> Executor -> Guard -> Device, and nothing else calls the
-    device's input. Any call to an input method outside the executor (and the device
-    adapters that implement them) fails here."""
+def test_nothing_in_journey_touches_the_phone() -> None:
+    """docs/SAFETY.md: Explorer -> Executor -> Guard -> Device. The executor lives in
+    mobile-journey-walker, which checks that it alone calls the device's input; journey
+    itself never calls an input method."""
     callers = set()
     for path in SRC.rglob("*.py"):
         module = ".".join(path.relative_to(SRC).with_suffix("").parts)
@@ -361,11 +385,16 @@ def test_only_the_executor_touches_the_phone() -> None:
             if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
                     and node.func.attr in INPUT_METHODS):
                 callers.add(module)
-    assert callers - {m for m in callers if package(m) == "device"} == {"explore.executor"}
+    assert callers == set()
 
 
 def is_private(name: str) -> bool:
     return name.startswith("_") and not name.startswith("__")
+
+
+def ours(module: str) -> bool:
+    """`module` is journey's or a sister package's."""
+    return module.split(".", maxsplit=1)[0] in {"journey", *SISTERS}
 
 
 def journey_modules_named_in(tree: ast.Module) -> set[str]:
@@ -373,13 +402,14 @@ def journey_modules_named_in(tree: ast.Module) -> set[str]:
     `import journey.screen as screen`)."""
     named = set()
     for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom) and (node.module or "").startswith("journey"):
-            base = SRC.parent.joinpath(*(node.module or "").split("."))
+        if isinstance(node, ast.ImportFrom) and ours(node.module or ""):
+            top, *rest = (node.module or "").split(".")
+            base = root_of(top).joinpath(*rest)
             named |= {alias.asname or alias.name for alias in node.names
                       if (base / alias.name).is_dir() or (base / f"{alias.name}.py").exists()}
         elif isinstance(node, ast.Import):
             named |= {alias.asname for alias in node.names
-                      if alias.name.startswith("journey") and alias.asname}
+                      if ours(alias.name) and alias.asname}
     return named
 
 
@@ -392,7 +422,7 @@ def test_no_file_reaches_into_another_files_private_names() -> None:
         tree = ast.parse(path.read_text(encoding="utf-8"))
         modules = journey_modules_named_in(tree)
         for node in ast.walk(tree):
-            if isinstance(node, ast.ImportFrom) and (node.module or "").startswith("journey"):
+            if isinstance(node, ast.ImportFrom) and ours(node.module or ""):
                 reached += [f"{path.name}: {node.module}.{a.name}" for a in node.names
                             if is_private(a.name)]
             elif (isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name)
@@ -402,8 +432,9 @@ def test_no_file_reaches_into_another_files_private_names() -> None:
 
 
 def test_the_rule_about_private_names_sees_a_module_by_its_local_name() -> None:
-    tree = ast.parse("from journey import builder\nimport journey.screen as screen\n"
-                     "from journey.screen import Element\nfrom journey.colors import pixels\n")
+    tree = ast.parse("from journey import builder\nimport journey_core.screen as screen\n"
+                     "from journey_core.screen import Element\n"
+                     "from a11y_lens.colors import pixels\n")
     assert journey_modules_named_in(tree) == {"builder", "screen", "pixels"}
 
 

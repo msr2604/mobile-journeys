@@ -7,7 +7,8 @@ the glue that reads the evidence out of `results.json`.
 from collections.abc import Mapping
 from typing import Any
 
-from journey.module import BLOCKS, HINT, SERIOUS, UNKNOWN
+from a11y_lens.module import BLOCKS, HINT, SERIOUS, UNKNOWN
+
 from journey.scorecard import Evidence, Scorecard
 from journey.scorecard import build as lay_out
 

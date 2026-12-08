@@ -13,12 +13,14 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from journey_core.book import BookStore, JourneyOp, Origin, Status, Stopped, write_json
+from journey_core.record import read_steps
+from journey_core.screen import Element, Observation, screen_to_dict
+from journey_core.testing import PNG, FakeClock
+from journey_core.workspace import Workspace
 
-from fakes import PNG, FakeClock
 from journey.activity import Activity
-from journey.book import BookStore, JourneyOp, Origin, Status, Stopped, write_json
 from journey.catalog import Platform, find_app
-from journey.explore.recorder import read_steps
 from journey.live import app_state, list_apps
 from journey.live import state as live_state
 from journey.live.feed import STOPPED, digest
@@ -27,9 +29,7 @@ from journey.live.server import make_handler
 from journey.live.state import state_token
 from journey.live.terminal import local_time, render
 from journey.report import render_report
-from journey.screen import Element, Observation, screen_to_dict
 from journey.source import Scope, SourceMap, SourcePath, SourceScreen
-from journey.workspace import Workspace
 
 APP = find_app("wikipedia")
 

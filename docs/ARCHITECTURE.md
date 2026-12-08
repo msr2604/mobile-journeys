@@ -98,7 +98,7 @@ new `LLM` adapter. Neither touches research, exploration or the book.
 Each stage has its own README with a diagram; this is what matters about how they are
 built.
 
-**Research** ([README](../src/journey/research/README.md)). `Researcher` runs rounds. A
+**Research** ([README](https://github.com/msr2604/mobile-journey-finder/blob/main/src/journey_finder/README.md)). `Researcher` runs rounds. A
 round sends a few probes at once, each from one lens (the product's purpose, everyday
 tasks, settings, what users say...), with web search and fetch. A probe sees the list so
 far and returns only its changes, which land in the book the moment it finishes. After a
@@ -122,7 +122,7 @@ or a shallow clone of any git address, with the person's own git sign-in; git is
 at a password prompt, and tokens in URLs are masked. The source never reaches a model.
 What is counted and the blind spots: [Coverage](COVERAGE.md).
 
-**Explore** ([README](../src/journey/explore/README.md), with the diagram of one move).
+**Explore** ([README](https://github.com/msr2604/mobile-journey-walker/blob/main/src/journey_walker/explore/README.md), with the diagram of one move).
 Before the first journey the explorer gets the app ready: past welcome pages and tips,
 within a small move budget that belongs to no journey. Then one loop with two modes:
 *walking* the most important journey not yet walked, and, when none is left, *looking
@@ -251,53 +251,59 @@ flowchart TB
     platform --> screen
 ```
 
-journey is one repository, but it is built from parts that each have one job and a short,
-written list of what they may use. `tests/test_architecture.py` holds that list (`ALLOWED`)
-and fails when a part imports anything else, or when two parts would depend on each other.
-So any part can be lifted into a repository of its own with exactly the parts it lists.
+journey is built from parts that each have one job and a short, written list of what they
+may use. Most of them now live in packages of their own, each runnable alone with the same
+folder layout as its input and output:
 
-| Part | Folder | Its job | Uses | Stands alone? |
+| Package | Holds | Run it alone |
+|---|---|---|
+| [mobile-journey-core](https://github.com/msr2604/mobile-journey-core) | screen types, platform profiles, models, the journey list, the folder layout, a walk's step log | a library |
+| [mobile-journey-finder](https://github.com/msr2604/mobile-journey-finder) | research (stage 1) | `journey-finder app.toml` |
+| [mobile-screen-graph](https://github.com/msr2604/mobile-screen-graph) | screens and paths from source (stage 2) | `screen-graph <repo>` |
+| [mobile-journey-walker](https://github.com/msr2604/mobile-journey-walker) | the explorer, the phone, the guard (stage 3) | `journey-walker <folder>` |
+| [mobile-a11y-lens](https://github.com/msr2604/mobile-a11y-lens) | the module contract and the seven modules | `a11y-lens shot screen.png` |
+| mobile-journeys (this repository) | the program, the dashboard, coverage, the builder, scoring, lessons, telemetry | `journey` |
+
+`tests/test_architecture.py` still holds one map of who may use whom (`ALLOWED`) for the
+whole program: a part keeps its name in it wherever it lives (`journey_core.screen` is the
+part `screen`), and the test fails when a part imports anything else, or when two parts
+would depend on each other. Rules about a package's insides are checked in its own
+repository.
+
+| Part | Folder | Its job | Uses | Lives in |
 |---|---|---|---|---|
-| Screen types | `screen.py` | what is on a phone screen, as plain data | nothing | shared |
-| Platform profiles | `platform/` | what differs from Android to iOS: own ids and short ids, system and permission packages, dialog ids, scrolling and control kinds, touch target, the back button; each UI toolkit's habits | `screen` | shared |
-| Journey list | `book/`, `workspace.py`, `catalog.py`, `errors.py` | the list, its rules, where it is saved (only `workspace.py` knows the folder layout), the known apps | itself | the shared kernel |
-| Safety guard | `safety/` | may this action touch the phone? | `screen`, `platform` | **yes**, with `screen.py` and `platform/` |
-| Research | `research/` | journeys from public information, quotes checked, "found N of about M" | kernel, `llm`, `stopping` | **yes**, with the kernel and `llm` |
-| Source | `source.py` | screens and paths from source code, with scope, counted by the [mobile-screen-graph](https://github.com/msr2604/mobile-screen-graph) package; `source.py` is the only door to it | `catalog`, `errors` | **already split** |
-| Coverage | `coverage/` | screens reached and paths taken, against the source map | `source`, `screen` | with `source` and `screen.py` |
-| Explorer | `explore/` | an agent walks each journey; the second look checks "done" | kernel, `device`, `llm`, `platform`, `safety`, `screen`, `stopping` | the core of journey |
-| Scoring | `score.py` | precision, recall and second-look agreement against an answer key | `book` | **yes**, with the kernel |
-| Module contract | `module.py` | what every module is given and gives back (`Tools` carries the platform's profile) | `screen`, `llm`, `platform` | shared by the modules |
-| Screen reader | `screenreader/` | what is read out on a screen, what is wrong with it, the reading order, a journey walked by ear | `screen`, `llm`, `module`, `platform` | **yes**, with those |
-| Colours | `colors/` | measured text contrast, colour-vision views, a model's review of one screenshot | `screen`, `llm`, `module`, `platform` | **yes**, with those |
-| Layout | `layout/` | does a screen still fit with the largest text | `screen`, `llm`, `module` | **yes**, with those |
-| Words | `words/` | a model's review of the app's own words | `screen`, `llm`, `module` | **yes**, with those |
-| Localization | `localization/` | is a screen properly shown in another language | `screen`, `llm`, `module` | **yes**, with those |
-| Keys | `keys/` | can each step be done with a keyboard | `screen`, `module` | **yes**, with those |
-| Motion | `motion/` | does a screen move by itself or show messages that vanish | `screen`, `module` | **yes**, with those |
-| Scorecard | `scorecard/` | findings laid against the WCAG 2.2 rules | nothing | **yes**, alone |
-| Module list | `modules.py` | every module, and how one is picked by name | the modules | no: it is the list |
-| Builder | `builder/` | runs the picked modules: finds or asks for each walk, files results in `results.json` | kernel, `explore`, `module`, `platform`, `scorecard` | no |
-| Activity | `activity.py` | what a running command is doing, written by the command itself: its steps, the step in hand, how it ended (`activity.json`). It is alive for as long as it holds the lock next to it (`activity.lock`), so a command that was killed is never taken for one that runs | `book`, `errors`, `workspace` | with the kernel |
-| Lessons | `lessons/` | counted facts from a run, suggested changes for a person | `book`, `llm` | with the kernel and `llm` |
-| Telemetry | `telemetry/` | what journey records of its own use: versioned events built from an allowlist, a local file, OpenTelemetry JSON sent only to an endpoint the person sets. It is handed plain facts by `cli.py` and `pipeline.py` and reads no record itself | `workspace` | **yes**, with `workspace.py` |
-| Phone | `device/` | the `Device` port and the conditions a walk is made under; one adapter a platform (`android/`, `ios/` empty) | `screen`, `errors`, `platform` (an adapter reads its platform's profile) | **yes** |
-| Models | `llm/` | one structured answer per request (Claude plan or API) | `errors`, `imaging` | **yes** |
-| Views | `live/`, `report.py` | dashboard, terminal view, the run report (read only) | the other parts' records | no |
-| Program | `pipeline.py`, `cli.py`, `doctor.py`, `config.py` | builds the real tools and runs the stages | everything | no |
+| Screen types | `screen.py` | what is on a phone screen, as plain data | nothing | [core](https://github.com/msr2604/mobile-journey-core) |
+| Platform profiles | `platform/` | what differs from Android to iOS: own ids and short ids, system and permission packages, dialog ids, scrolling and control kinds, touch target, the back button; each UI toolkit's habits | `screen` | [core](https://github.com/msr2604/mobile-journey-core) |
+| Journey list | `book/`, `workspace.py`, `catalog.py`, `errors.py` | the list, its rules, where it is saved (only `workspace.py` knows the folder layout), the known apps | itself | [core](https://github.com/msr2604/mobile-journey-core) (the list of known apps stays in journey) |
+| Safety guard | `safety/` | may this action touch the phone? | `screen`, `platform` | [walker](https://github.com/msr2604/mobile-journey-walker) |
+| Research | `research/` | journeys from public information, quotes checked, "found N of about M" | kernel, `llm`, `stopping` | [finder](https://github.com/msr2604/mobile-journey-finder) |
+| Source | `source.py` | screens and paths from source code, with scope, counted by the [mobile-screen-graph](https://github.com/msr2604/mobile-screen-graph) package; `source.py` is the only door to it | `catalog`, `errors` | [screen-graph](https://github.com/msr2604/mobile-screen-graph) (through `source.py`) |
+| Coverage | `coverage/` | screens reached and paths taken, against the source map | `source`, `screen` | journey |
+| Explorer | `explore/` | an agent walks each journey; the second look checks "done" | kernel, `device`, `llm`, `platform`, `safety`, `screen`, `stopping` | [walker](https://github.com/msr2604/mobile-journey-walker) (its step log, `record`, is in core) |
+| Scoring | `score.py` | precision, recall and second-look agreement against an answer key | `book` | journey |
+| Module contract | `module.py` | what every module is given and gives back (`Tools` carries the platform's profile) | `screen`, `llm`, `platform` | [a11y-lens](https://github.com/msr2604/mobile-a11y-lens) |
+| Screen reader | `screenreader/` | what is read out on a screen, what is wrong with it, the reading order, a journey walked by ear | `screen`, `llm`, `module`, `platform` | [a11y-lens](https://github.com/msr2604/mobile-a11y-lens) |
+| Colours | `colors/` | measured text contrast, colour-vision views, a model's review of one screenshot | `screen`, `llm`, `module`, `platform` | [a11y-lens](https://github.com/msr2604/mobile-a11y-lens) |
+| Layout | `layout/` | does a screen still fit with the largest text | `screen`, `llm`, `module` | [a11y-lens](https://github.com/msr2604/mobile-a11y-lens) |
+| Words | `words/` | a model's review of the app's own words | `screen`, `llm`, `module` | [a11y-lens](https://github.com/msr2604/mobile-a11y-lens) |
+| Localization | `localization/` | is a screen properly shown in another language | `screen`, `llm`, `module` | [a11y-lens](https://github.com/msr2604/mobile-a11y-lens) |
+| Keys | `keys/` | can each step be done with a keyboard | `screen`, `module` | [a11y-lens](https://github.com/msr2604/mobile-a11y-lens) |
+| Motion | `motion/` | does a screen move by itself or show messages that vanish | `screen`, `module` | [a11y-lens](https://github.com/msr2604/mobile-a11y-lens) |
+| Scorecard | `scorecard/` | findings laid against the WCAG 2.2 rules | nothing | journey |
+| Module list | `modules.py` | every module, and how one is picked by name | the modules | [a11y-lens](https://github.com/msr2604/mobile-a11y-lens) |
+| Builder | `builder/` | runs the picked modules: finds or asks for each walk, files results in `results.json` | kernel, `explore`, `module`, `platform`, `scorecard` | journey |
+| Activity | `activity.py` | what a running command is doing, written by the command itself: its steps, the step in hand, how it ended (`activity.json`). It is alive for as long as it holds the lock next to it (`activity.lock`), so a command that was killed is never taken for one that runs | `book`, `errors`, `workspace` | journey |
+| Lessons | `lessons/` | counted facts from a run, suggested changes for a person | `book`, `llm` | journey |
+| Telemetry | `telemetry/` | what journey records of its own use: versioned events built from an allowlist, a local file, OpenTelemetry JSON sent only to an endpoint the person sets. It is handed plain facts by `cli.py` and `pipeline.py` and reads no record itself | `workspace` | journey |
+| Phone | `device/` | the `Device` port and the conditions a walk is made under; one adapter a platform (`android/`, `ios/` empty) | `screen`, `errors`, `platform` (an adapter reads its platform's profile) | [walker](https://github.com/msr2604/mobile-journey-walker) |
+| Models | `llm/` | one structured answer per request (Claude plan or API) | `errors`, `imaging` | [core](https://github.com/msr2604/mobile-journey-core) |
+| Views | `live/`, `report.py` | dashboard, terminal view, the run report (read only) | the other parts' records | journey |
+| Program | `pipeline.py`, `cli.py`, `doctor.py`, `config.py` | builds the real tools and runs the stages | everything | journey |
 
-To split a part out:
-
-1. Copy its folder and every part its `ALLOWED` entry lists (and what those list). The
-   guard, for example, is `safety/` plus `platform/` and `screen.py`.
-2. Rename the imports (`journey.safety` to the new package's name); nothing else in the
-   code refers to journey.
-3. Take its tests (`tests/test_<part>.py`) and the fakes they use from `tests/fakes.py`;
-   tests use fakes, never the network, a model or a phone.
-4. Keep the Apache-2.0 `LICENSE` and the `NOTICE` file with the credit, and a citation file
-   pointing back to journey.
-5. In journey, depend on the new package instead and delete the copy; the rule in
-   `ALLOWED` stays, now pointing at the package.
+To split another part out, do what was done for the packages above: copy the part and
+rename its imports, take its tests (stand-ins come from `journey_core.testing`), keep the
+Apache-2.0 `LICENSE`, the `NOTICE` and a citation file, then depend on the new package in
+journey, delete the copy, and add the package to `SISTERS` in the architecture test.
 
 Adding an import between parts is a design decision: change `ALLOWED` in the same commit,
 on purpose, so the map above stays true.
@@ -307,7 +313,7 @@ to the file that defines it, and a test fails when another file imports it or re
 through its module. What two files share is made public (the colour measures share
 `colors/pixels.py`; every module parses what its model saw with `module.parse_seen`).
 Each part says what it takes in, gives back and depends on: in its README, or, for a part
-that is one file (`screen.py`, `module.py`, `score.py`, `activity.py`), in its docstring;
+that is one file (`score.py`, `activity.py`, `source.py`), in its docstring;
 `tests/test_docs.py` checks both.
 
 ## Modules and the builder

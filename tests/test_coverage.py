@@ -3,6 +3,9 @@
 import json
 from pathlib import Path
 
+from journey_core.screen import Element, Observation, screen_from_dict, screen_to_dict
+from journey_walker.device.android.showing import parse_showing
+
 from journey.coverage import (
     Seen,
     measure,
@@ -11,8 +14,6 @@ from journey.coverage import (
     seen_by_text,
     seen_from_steps,
 )
-from journey.device.android.showing import parse_showing
-from journey.screen import Element, Observation, screen_from_dict, screen_to_dict
 from journey.source import Scope, SourceMap, SourcePath, SourceScreen
 
 DUMP = """TASK 12:

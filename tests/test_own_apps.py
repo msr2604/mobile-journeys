@@ -7,12 +7,12 @@ from typing import Any
 
 import mobile_screen_graph
 import pytest
+from journey_core.errors import ConfigError
+from journey_core.workspace import Workspace
 
 from journey.catalog import Framework, Platform, all_apps, find_app
 from journey.cli import main
-from journey.errors import ConfigError
 from journey.source import analyze, checkout, clone_url, ensure_checkout, local_folder, mask
-from journey.workspace import Workspace
 
 MINE = """
 [[app]]

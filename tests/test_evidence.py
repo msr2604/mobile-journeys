@@ -9,23 +9,23 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-
-from fakes import FakeClock, FakeLLM, failing
-from journey.book import Book, BookStore, Checked, JourneyOp, Origin
-from journey.catalog import Platform, find_app
-from journey.llm import Reply, Request
-from journey.research import Researcher, prompts, researcher, sources
-from journey.research.estimate import chao1
-from journey.research.lenses import FIRST_ROUND
-from journey.research.sources import (
+from journey_core.book import Book, BookStore, Checked, JourneyOp, Origin
+from journey_core.llm import Reply, Request
+from journey_core.stopping import QuietWindow
+from journey_core.testing import FakeClock, FakeLLM, failing
+from journey_core.workspace import AppSpace
+from journey_finder import Researcher, prompts, researcher, sources
+from journey_finder.estimate import chao1
+from journey_finder.lenses import FIRST_ROUND
+from journey_finder.sources import (
     SourceChecker,
     fetch_public_page,
     is_public_host,
     page_text,
     quote_on_page,
 )
-from journey.stopping import QuietWindow
-from journey.workspace import AppSpace
+
+from journey.catalog import Platform, find_app
 
 APP = find_app("wikipedia")
 PAGE = """<html><head><style>p { color: red }</style><script>var x = "Save articles";</script>

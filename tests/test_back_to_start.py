@@ -11,20 +11,20 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from a11y_lens.module import UNKNOWN, Walked
+from a11y_lens.screenreader.module import BY_EAR
+from journey_core.book import Journey, Origin, write_json
+from journey_core.llm import Request
+from journey_core.platform import ANDROID
+from journey_core.screen import Observation
+from journey_core.testing import ONBOARDED, FakeLLM, FakePhone, FakeScreen, el
+from journey_core.workspace import Workspace
+from journey_walker.explore import mover, prompts, read_steps
+from journey_walker.explore.start_state import differs
 
-from fakes import ONBOARDED, FakeLLM, FakePhone, FakeScreen, el
 from journey import pipeline
-from journey.book import Journey, Origin, write_json
 from journey.catalog import Platform
 from journey.config import Settings
-from journey.explore import mover, prompts, read_steps
-from journey.explore.start_state import differs
-from journey.llm import Request
-from journey.module import UNKNOWN, Walked
-from journey.platform import ANDROID
-from journey.screen import Observation
-from journey.screenreader.module import BY_EAR
-from journey.workspace import Workspace
 from test_explorer import tap, turn
 from test_fresh_start import APP, BG, OWN, WALKING, button
 

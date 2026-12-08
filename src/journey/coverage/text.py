@@ -16,7 +16,7 @@ server often repeats an app's own words in another case. And one word is weak ev
 - in one walk, a word dropped that way is not trusted again for its screen: it is drawn,
   at least sometimes, where that screen is not.
 
-A saved screen is read with the screen types (journey.screen), so this module never
+A saved screen is read with the screen types (journey_core.screen), so this module never
 depends on how a look at the phone is written to a file.
 """
 
@@ -24,7 +24,8 @@ import json
 from functools import lru_cache
 from pathlib import Path
 
-from journey.screen import Observation, screen_from_dict
+from journey_core.screen import Observation, screen_from_dict
+
 from journey.source import SourceMap, as_drawn
 
 

@@ -6,19 +6,21 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-from fakes import PNG, FakeLLM, FakePhone, FakeScreen, el
-from journey import modules, pipeline
-from journey.book import write_json
+from a11y_lens import modules
+from a11y_lens.module import Shot, Tools
+from a11y_lens.screenreader import StepView, announce, audit, find, stop_for, walk
+from a11y_lens.screenreader.view import MAX_STOPS, ByEar
+from journey_core.book import write_json
+from journey_core.llm import Request
+from journey_core.platform import IOS
+from journey_core.screen import Element, Observation, screen_from_dict, screen_to_dict
+from journey_core.testing import PNG, FakeLLM, FakePhone, FakeScreen, el
+from journey_core.workspace import Workspace
+from journey_walker.device.android import uitree
+
+from journey import pipeline
 from journey.catalog import Platform, find_app
 from journey.config import Settings
-from journey.device.android import uitree
-from journey.llm import Request
-from journey.module import Shot, Tools
-from journey.platform import IOS
-from journey.screen import Element, Observation, screen_from_dict, screen_to_dict
-from journey.screenreader import StepView, announce, audit, find, stop_for, walk
-from journey.screenreader.view import MAX_STOPS, ByEar
-from journey.workspace import Workspace
 from test_explorer import turn
 
 

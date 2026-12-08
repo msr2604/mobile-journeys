@@ -8,18 +8,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-
-from fakes import PNG, FakeLLM, el
-from journey import builder, modules
-from journey.builder.steps import from_steps
-from journey.errors import ConfigError
-from journey.explore import Recorder, missing_from
-from journey.layout import LAYOUT
-from journey.layout.module import pushed_off
-from journey.llm import Request
-from journey.localization import leftovers, maybe_keys, right_to_left, same_as
-from journey.localization import review as review_language
-from journey.module import (
+from a11y_lens import modules
+from a11y_lens.layout import LAYOUT
+from a11y_lens.layout.module import pushed_off
+from a11y_lens.localization import leftovers, maybe_keys, right_to_left, same_as
+from a11y_lens.localization import review as review_language
+from a11y_lens.module import (
     BLOCKS,
     CHECK,
     FAILS,
@@ -42,10 +36,17 @@ from journey.module import (
     unfinished,
     verdict_of,
 )
-from journey.platform import ANDROID
-from journey.safety.identity import SCREEN_ONLY, identity, receiver
-from journey.screen import Element, Observation, kind_of, texts_of
-from journey.workspace import RunSpace
+from journey_core.errors import ConfigError
+from journey_core.llm import Request
+from journey_core.platform import ANDROID
+from journey_core.screen import Element, Observation, kind_of, texts_of
+from journey_core.testing import PNG, FakeLLM, el
+from journey_core.workspace import RunSpace
+from journey_walker.explore import Recorder, missing_from
+from journey_walker.safety.identity import SCREEN_ONLY, identity, receiver
+
+from journey import builder
+from journey.builder.steps import from_steps
 
 APP = "com.example"
 # a screen's frame, as an Android app's own ids tell it
@@ -361,7 +362,7 @@ def test_a_control_with_no_id_is_known_by_where_it_sits_not_by_its_words() -> No
     assert (at(plain, 6), at(plain, 7)) == (f"{kind}|{APP}:id/bar>Button>0",
                                             f"{kind}|{APP}:id/bar>Button>1")
     # sits in nothing with an id: named by its screen alone, and found again only by its
-    # words too (journey.explore.replay: `locate`)
+    # words too (journey_walker.explore.replay: `locate`)
     assert at(french, 8) == f"{frame_of(french.elements)}|{SCREEN_ONLY}>Button>2"
     assert at(french, 6) == at(plain, 6)                     # the same place, other words
 

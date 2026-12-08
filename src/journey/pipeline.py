@@ -20,16 +20,26 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from journey import builder, modules, score, telemetry
-from journey.activity import DONE, FAILED, PAUSED, Activity, how_ended, running
-from journey.book import Book, BookStore, check_ids, read_book, read_events, write_json
-from journey.catalog import App, Platform, all_apps
-from journey.config import Settings
-from journey.coverage import Affected, Coverage, measure, screens_by_journey, seen_from_steps
-from journey.coverage import affected as affected_by
-from journey.device.android import AndroidDevice
-from journey.device.android.settings import applied, for_android, not_english
-from journey.device.conditions import (
+from a11y_lens import modules
+from a11y_lens.module import LIGHT, Tools, Walked
+from journey_core.book import Book, BookStore, check_ids, read_book, read_events, write_json
+from journey_core.errors import (
+    ConfigError,
+    DeviceError,
+    JourneyError,
+    NotRestoredError,
+    PlanLimitError,
+)
+from journey_core.llm import LLM, AnthropicAPILLM, ClaudeCodeLLM
+from journey_core.platform import ANDROID, PlatformProfile, profile_for
+from journey_core.stopping import QuietWindow
+from journey_core.workspace import CAPTURE_WALK, AppSpace, Workspace
+from journey_finder import Researcher, ResearchResult
+from journey_finder import prompts as research_prompts
+from journey_finder.sources import SourceChecker
+from journey_walker.device.android import AndroidDevice
+from journey_walker.device.android.settings import applied, for_android, not_english
+from journey_walker.device.conditions import (
     DARK,
     LANGUAGE_TAG,
     LARGE_TEXT,
@@ -37,14 +47,7 @@ from journey.device.conditions import (
     Condition,
     language,
 )
-from journey.errors import (
-    ConfigError,
-    DeviceError,
-    JourneyError,
-    NotRestoredError,
-    PlanLimitError,
-)
-from journey.explore import (
+from journey_walker.explore import (
     Explorer,
     ExploreResult,
     Probe,
@@ -56,18 +59,19 @@ from journey.explore import (
     Verifier,
     read_steps,
 )
-from journey.explore import prompts as explore_prompts
-from journey.explore.agent import CLEAR, NO_SNAPSHOT, SNAPSHOT
+from journey_walker.explore import prompts as explore_prompts
+from journey_walker.explore.agent import CLEAR, NO_SNAPSHOT, SNAPSHOT
+from journey_walker.safety import Guard
+
+from journey import builder, score, telemetry
+from journey.activity import DONE, FAILED, PAUSED, Activity, how_ended, running
+from journey.catalog import App, Platform, all_apps
+from journey.config import Settings
+from journey.coverage import Affected, Coverage, measure, screens_by_journey, seen_from_steps
+from journey.coverage import affected as affected_by
 from journey.lessons import LessonBook, Reflection, collect, reflect
 from journey.live import app_state, walk_runs
-from journey.llm import LLM, AnthropicAPILLM, ClaudeCodeLLM
-from journey.module import LIGHT, Tools, Walked
-from journey.platform import ANDROID, PlatformProfile, profile_for
 from journey.report import write_report
-from journey.research import Researcher, ResearchResult
-from journey.research import prompts as research_prompts
-from journey.research.sources import SourceChecker
-from journey.safety import Guard
 from journey.source import (
     SourceMap,
     analyze,
@@ -76,8 +80,6 @@ from journey.source import (
     ensure_checkout,
     local_folder,
 )
-from journey.stopping import QuietWindow
-from journey.workspace import CAPTURE_WALK, AppSpace, Workspace
 
 log = logging.getLogger(__name__)
 
@@ -206,7 +208,7 @@ def explore(ctx: Context, serial: str = "", snapshot: str = "", rewalk: bool = F
                 if rewalk and not only:      # only now: nothing is thrown away for a phone
                     book.reset_walks("journey", everything=True)    # that cannot walk
                 # a journey named alone is put back only as its own walk starts: until then
-                # it keeps its walk and its verdict (journey.explore.agent)
+                # it keeps its walk and its verdict (journey_walker.explore.agent)
                 run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
                 record = RunRecord(run_id=run_id, app=ctx.app.id, platform=ctx.platform.value,
                                    model=ctx.settings.model, effort=ctx.settings.explore_effort,
@@ -378,7 +380,7 @@ def _phone(serial: str, device: AndroidDevice | None) -> AndroidDevice:
 # "language=fr" sets the app's language. A walk no setting is named for ("by-ear",
 # "motion") is one a module brings its own equipment to: a way of perceiving, or a probe.
 # Every walk also names its theme: dark for the dark walk, light for every other one. The
-# phone is set to it for the walk, and the app is seen to show it (journey.explore.agent).
+# phone is set to it for the walk, and the app is seen to show it (journey_walker.explore.agent).
 SETTINGS: dict[str, Condition] = {"large-text": LARGE_TEXT, "dark": DARK}
 DARK_WALK = "dark"
 CAPTURE = CAPTURE_WALK       # the second pass: the saved route again, keeping each screen
@@ -430,7 +432,7 @@ def capture_names(text: str) -> tuple[str, ...]:
 
 
 class _Shown:
-    """One way to show a screen for a moment (journey.explore.view.Variant): a phone
+    """One way to show a screen for a moment (journey_walker.explore.view.Variant): a phone
     setting that is put back as soon as the picture is taken."""
 
     def __init__(self, name: str, phone: AndroidDevice, condition: Condition) -> None:
@@ -566,7 +568,7 @@ def walk_for_modules(ctx: Context, kind: str, journey_ids: Sequence[str],
 
     `plain`: the light walk of each journey, where one is saved. A walk that sees the
     journey another way follows its moves instead of asking the model for each one
-    (journey.explore.replay); the model decides only where the screen no longer matches.
+    (journey_walker.explore.replay); the model decides only where the screen no longer matches.
     Not so for the light walk itself, nor for a walk the agent must find its own way
     through (by ear). In another language, only what the light walk pressed may be pressed.
 
@@ -778,7 +780,7 @@ def _restorer(phone: AndroidDevice, snapshot: str, package: str, kind: str, guar
     - "clear": the app's own data cleared (only the app under test: the guard is asked
       first), and the runtime permissions it held at the walk's start (`granted`) granted
       again. What its onboarding sets comes back through the onboarding recipe
-      (journey.explore.onboarding); other settings the snapshot had are lost.
+      (journey_walker.explore.onboarding); other settings the snapshot had are lost.
     - "snapshot": the snapshot loaded again (which waits for the phone to come back), and
       the app seen to be there.
 

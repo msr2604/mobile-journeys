@@ -29,8 +29,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from journey_core.workspace import AppSpace
+
 from journey.activity import DONE, NOW, RUNNING, live, read
-from journey.workspace import AppSpace
 
 DIED = "died"
 WALK = "walk:"            # the key of a step that is a walk made for modules

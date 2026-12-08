@@ -4,16 +4,15 @@ import io
 from typing import Any
 
 import pytest
-
-from fakes import FakeLLM, el
-from journey.colors import KINDS, luminance, measure, measure_parts, ratio, review, simulate
-from journey.colors.contrast import beneath, ink_share, on_top, shown
-from journey.colors.module import COLOURS, findings_of
-from journey.colors.vision import MATRICES
-from journey.imaging import brightness, theme_of
-from journey.llm import Request
-from journey.module import Step, Tools, Walked
-from journey.screen import Element, Observation
+from a11y_lens.colors import KINDS, luminance, measure, measure_parts, ratio, review, simulate
+from a11y_lens.colors.contrast import beneath, ink_share, on_top, shown
+from a11y_lens.colors.module import COLOURS, findings_of
+from a11y_lens.colors.vision import MATRICES
+from a11y_lens.module import Step, Tools, Walked
+from journey_core.imaging import brightness, theme_of
+from journey_core.llm import Request
+from journey_core.screen import Element, Observation
+from journey_core.testing import FakeLLM, el
 
 
 def test_the_contrast_ratio_is_wcags() -> None:
