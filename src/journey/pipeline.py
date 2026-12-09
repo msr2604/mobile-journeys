@@ -12,10 +12,11 @@ only knows the interfaces. It is also where the app's platform profile is picked
 
 import json
 import logging
+import time
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -91,12 +92,19 @@ def make_llm(s: Settings, effort: str = "") -> LLM:
     return ClaudeCodeLLM(s.model, effort or s.effort, image_max_side=s.model_image_side)
 
 
+# How a stage ends when a person asked it to stop (`journey stop`).
+STOPPED_BY_PERSON = "stopped by a person"
+
+
 @dataclass(frozen=True, slots=True)
 class Context:
     settings: Settings
     workspace: Workspace
     app: App
     platform: Platform
+    # when the command began: a stop asked since then is this command's, and is not
+    # thrown away by a stage that starts later (a walk after a long source count)
+    began: float = field(default_factory=time.time)
 
     @property
     def space(self) -> AppSpace:
@@ -193,7 +201,10 @@ def explore(ctx: Context, serial: str = "", snapshot: str = "", rewalk: bool = F
             if not book.journeys:
                 raise ConfigError(f"no journeys yet: run `journey research {ctx.app.id}` first")
             only = _walkable(book, journey_ids)
-            ctx.clear_stop()                 # ours to clear: we hold the app's lock
+            if ctx.stop_asked_since(ctx.began):      # asked during this command's earlier
+                activity.note(STOPPED_BY_PERSON)     # stages: nothing is walked
+                return ExploreResult(0, STOPPED_BY_PERSON)
+            ctx.clear_stop()                 # left over from before: ours to clear
             activity.step(EXPLORE[0])
             package = ctx.app.package(ctx.platform)
             phone = _phone(serial, device)
@@ -612,12 +623,12 @@ def _walk_for_modules(ctx: Context, kind: str, journey_ids: Sequence[str],
     chosen = builder.journeys_of(main, journey_ids)
     plain = plain or {}
     if not first and ctx.stop_requested():
-        return "stopped by a person", {j["id"]: STOPPED for j in chosen}
+        return STOPPED_BY_PERSON, {j["id"]: STOPPED for j in chosen}
     with BookStore(ctx.space) as real:           # one walk at a time on this app:
         real.open(ctx.app.id, ctx.platform.value)    # an ordinary run holds the same lock
         if first:
             if began and ctx.stop_asked_since(began):    # asked while the build planned
-                return "stopped by a person", {j["id"]: STOPPED for j in chosen}
+                return STOPPED_BY_PERSON, {j["id"]: STOPPED for j in chosen}
             ctx.clear_stop()                     # only the lock's holder may clear it
         phone = _phone(serial, device)
         try:
@@ -857,13 +868,27 @@ def lessons(ctx: Context, run_id: str = "", llm: LLM | None = None) -> Reflectio
     return Reflection(filed, found.left_out, again=[x.id for x in filed if x.id in on_file])
 
 
+def read_source(ctx: Context) -> SourceMap:
+    """The app's source map (source.json). A damaged one, or one in a format this version
+    cannot read, is a ConfigError that says to count the source again."""
+    try:
+        return SourceMap.from_dict(json.loads(ctx.space.source.read_text(encoding="utf-8")))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as err:
+        raise ConfigError(f"{ctx.space.source} cannot be read ({type(err).__name__}: {err}); "
+                          f"count the source again: `journey analyze {ctx.app.id}`") from None
+
+
 def finish_run(ctx: Context, run_id: str) -> Coverage | None:
     """Coverage and the report for a run (also usable on a run that was interrupted). The
     run's own coverage is saved with it; the report shows the app's, all walks together."""
     run_space = ctx.space.run(run_id)
     coverage = None
-    if ctx.space.source.exists():
-        source = SourceMap.from_dict(json.loads(ctx.space.source.read_text(encoding="utf-8")))
+    try:
+        source = read_source(ctx) if ctx.space.source.exists() else None
+    except ConfigError as err:           # the walk is done: it still gets its report
+        log.warning("no coverage for this run: %s", err)
+        source = None
+    if source is not None:
         coverage = measure(source, seen_from_steps(read_steps(run_space), source,
                                                    run_space.root))
         write_json(run_space.coverage, coverage.to_dict())
@@ -878,7 +903,7 @@ def affected(ctx: Context, files: Sequence[str] = (), between: str = "") -> Affe
     source, read with git and never changed. Read only, offline: nothing is walked."""
     if not ctx.space.source.exists():
         raise ConfigError(f"no source map yet: `journey analyze {ctx.app.id}` first")
-    source = SourceMap.from_dict(json.loads(ctx.space.source.read_text(encoding="utf-8")))
+    source = read_source(ctx)
     prefix = ctx.app.source_subdir
     if between and ".." not in between:          # one version alone: what would it differ from?
         raise ConfigError(f"--diff needs two versions, A..B (or A...B), not {between!r}")
@@ -932,6 +957,16 @@ def _code_folder(ctx: Context, source: SourceMap) -> Path:
 # ---- what a command tells journey about itself (journey.telemetry) --------------------
 # The facts are gathered here, from the run's own records, and handed to telemetry as
 # plain numbers: the telemetry part never reads a book, a step log or a lesson signal.
+def _began_since(started_at: str, since: float) -> bool:
+    try:
+        began = datetime.fromisoformat(started_at.replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    if began.tzinfo is None:             # a time without a zone is UTC, as journey writes it
+        began = began.replace(tzinfo=UTC)
+    return began.timestamp() >= since - 1        # a run's time is kept to the second
+
+
 def _seconds_between(start: str, end: str) -> float:
     try:
         return max(0.0, (datetime.fromisoformat(end.replace("Z", "+00:00"))
@@ -948,13 +983,19 @@ def _source_summary(ctx: Context) -> dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
-def run_summary(ctx: Context, command: str, app_label: str) -> telemetry.RunSummary | None:
+def run_summary(ctx: Context, command: str, app_label: str,
+                since: float | None = None) -> telemetry.RunSummary | None:
     """The latest run of `ctx`'s app, counted: moves, cost, time, how its journeys ended,
-    the lesson signals' ids and counts (never their examples), the source's scope counts."""
+    the lesson signals' ids and counts (never their examples), the source's scope counts.
+    With `since` (when this command's walk began, in epoch seconds), None if the latest run
+    began before it: a walk that failed before making its run folder has no run, and an
+    older run is not to be counted as this command's."""
     run = ctx.space.latest_run()
     if run is None or not run.meta.exists():
         return None
     meta = json.loads(run.meta.read_text(encoding="utf-8"))
+    if since is not None and not _began_since(str(meta.get("started_at", "")), since):
+        return None
     steps = read_steps(run)
     book = read_book(ctx.space)
     journeys = [j for j in (book or {}).get("journeys", []) if j.get("status") != "removed"]

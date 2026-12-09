@@ -113,6 +113,20 @@ def live(path: Path, record: dict[str, Any] | None) -> bool:
         return False
 
 
+# Commands that may drive the phone while they run (a build can run the walk stage).
+PHONE_COMMANDS = ("explore", "run", "build")
+
+
+def phone_in_use(home: Path) -> str | None:
+    """Which running command may be driving the phone, as "explore of APP", or None. Read
+    from every app's activity record under the workspace `home`."""
+    for path in sorted((home / "apps").glob("*/*/activity.json")):
+        record = read(path)
+        if record and record.get("command") in PHONE_COMMANDS and live(path, record):
+            return f"{record['command']} of {path.parent.parent.name}"
+    return None
+
+
 def read(path: Path) -> dict[str, Any] | None:
     """The record as plain data, or None when there is none (or it cannot be read)."""
     try:

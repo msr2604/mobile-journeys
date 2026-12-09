@@ -219,16 +219,14 @@ def test_a_stop_during_research_ends_the_whole_run(
     def never(*args: Any, **kwargs: Any) -> None:
         raise AssertionError("nothing starts after a stop")
 
-    counted = argparse.Namespace(summary=lambda: {}, notes=[])
     monkeypatch.setattr(pipeline, "check_phone", lambda *a, **k: None)
     monkeypatch.setattr(pipeline, "research", lambda ctx: stopped)
-    monkeypatch.setattr(pipeline, "analyze_source", lambda *a, **k: counted)
-    monkeypatch.setattr(cli, "_source_line", lambda summary: "source: counted")
+    monkeypatch.setattr(pipeline, "analyze_source", never)      # not even the count
     monkeypatch.setattr(pipeline, "explore", never)
     monkeypatch.setattr(pipeline, "build", never)
     assert cli.main(["run", "wikipedia"]) == 0
     assert "walk: not started, because research was stopped" in capsys.readouterr().out
-    assert cli.main(["build", "wikipedia", "--with", "research,walk,keys"]) == 0
+    assert cli.main(["build", "wikipedia", "--with", "research,source,walk,keys"]) == 0
     assert "a stage before the modules was stopped" in capsys.readouterr().out
 
 

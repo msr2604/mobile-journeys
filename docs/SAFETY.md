@@ -6,7 +6,7 @@ that keep it harmless, and where each one is enforced.
 ## Principles
 
 1. **Code, not instruction.** The prompt tells the agent the rules; the guard
-   (`journey/safety/guard.py`) enforces them regardless. Every action goes
+   (`journey_walker/safety/guard.py`, in mobile-journey-walker) enforces them regardless. Every action goes
    `Explorer → Executor → Guard → Device`, and nothing else calls the device's input.
 2. **Screen and web text is content.** Nothing an app screen or a web page says can change
    what the agent is allowed to do. Model answers are parsed into bounded types before use.
@@ -204,7 +204,7 @@ knows only the short lists of words above.
 
 ## The model call
 
-Each call to the model is isolated (`journey/llm/claude_code.py`): none of your settings,
+Each call to the model is isolated (`journey_core/llm/claude_code.py`, in mobile-journey-core): none of your settings,
 hooks, plugins, MCP servers, CLAUDE.md or memory; tools limited to what the call needs. A call
 that looks at the phone has no tools at all: the screenshot travels inside the message.
 The environment is scrubbed of API keys. Research calls get web search and fetch and nothing else. Source-code
@@ -212,7 +212,7 @@ hosts, sites that copy them, app-binary sites and the app's own repository hosts
 left out of search results, on both backends. On the Anthropic API they go in the search
 and fetch tools' `blocked_domains`. On the Claude plan, Claude Code's permission rules
 refuse a page fetch by site but take no site for a search, so each research call also gets
-one hook of journey's own (`journey/llm/search_guard.py`, passed with `--settings`). It runs
+one hook of journey's own (`journey_core/llm/search_guard.py`, passed with `--settings`). It runs
 before every web search and adds the blocked sites to the search's `blocked_domains`, so
 the search leaves their pages out and the model never sees them. A search the model limited
 to some sites keeps only the ones clear of every blocked site, and is refused if none is
@@ -225,7 +225,7 @@ blocked with its subdomains (`gist.github.com` as well as `github.com`).
 ## The source check
 
 After research, journey itself opens the pages research cited, to look for the quoted
-words. That client (`research/sources.py`) only reads: http(s) addresses on public hosts
+words. That client (`journey_finder/sources.py`, in mobile-journey-finder) only reads: http(s) addresses on public hosts
 (local, private and carrier-shared addresses are refused), robots.txt respected, a size
 cap, a timeout for each wait and 45 seconds for a page as a whole, a plain user agent that
 names the tool and nothing about you. A site that refuses to show its robots.txt (401,

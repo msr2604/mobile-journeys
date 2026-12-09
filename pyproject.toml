@@ -23,12 +23,14 @@ classifiers = [
     "Programming Language :: Python :: 3.14",
     "Topic :: Software Development :: Testing",
 ]
+# Each sister package is 0.x, where a new minor version may break: each is capped below the
+# next minor this release was not tested with.
 dependencies = [
-    "mobile-journey-core>=0.1.0",   # screens, journeys, platforms, model interface, folders
-    "mobile-journey-finder>=0.1.0", # finds journeys from public pages (stage 1)
-    "mobile-screen-graph>=0.2.0",   # counts screens and paths from source (stage 2)
-    "mobile-journey-walker>=0.1.0", # walks journeys on a phone (stage 3)
-    "mobile-a11y-lens>=0.1.0",      # the accessibility checks (modules)
+    "mobile-journey-core>=0.1.0,<0.2",   # screens, journeys, platforms, model interface, folders
+    "mobile-journey-finder>=0.1.0,<0.2", # finds journeys from public pages (stage 1)
+    "mobile-screen-graph>=0.2.0,<0.4",   # counts screens and paths from source (stage 2)
+    "mobile-journey-walker>=0.1.0,<0.2", # walks journeys on a phone (stage 3)
+    "mobile-a11y-lens>=0.1.0,<0.3",      # the accessibility checks (modules)
 ]          # otherwise the standard library only; `pip install mobile-journeys[fast]` adds speed
 
 [project.optional-dependencies]
@@ -83,7 +85,6 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "S108", "PLR0915"]
-"src/journey/safety/*.py" = ["RUF001"]      # look-alike dashes and quotes are matched on purpose
 "src/journey/live/terminal.py" = ["RUF001"]
 
 [tool.mypy]

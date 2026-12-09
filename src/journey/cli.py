@@ -19,7 +19,7 @@ from journey_core.errors import JourneyError, PlanLimitError
 from journey_core.workspace import Workspace
 
 from journey import __version__, builder, pipeline, score, scorecard, telemetry
-from journey.activity import DONE, FAILED, PAUSED, STOPPED, how_ended, live, running
+from journey.activity import DONE, FAILED, PAUSED, STOPPED, how_ended, live, phone_in_use, running
 from journey.activity import read as read_activity
 from journey.catalog import Platform, all_apps, find_app
 from journey.config import RESETS, TELEMETRY_LEVELS, Settings, load_settings
@@ -282,6 +282,10 @@ def _doctor(settings: Settings, workspace: Workspace, args: argparse.Namespace) 
 
 
 def _serve(settings: Settings, workspace: Workspace, args: argparse.Namespace) -> int:
+    if not workspace.home.is_dir():
+        print(f"note: {workspace.home} does not exist yet, so the page is empty (another "
+              "workspace? set JOURNEY_HOME, or run from the folder that holds it)",
+              file=sys.stderr)
     serve(workspace, args.port, modules.catalogue(), pipeline.WALKS_ABOUT,
           pipeline.judged_on)
     return 0
@@ -310,7 +314,7 @@ def _analyze(ctx: pipeline.Context, args: argparse.Namespace) -> None:
 
 def _explore(ctx: pipeline.Context, args: argparse.Namespace) -> int:
     _warn_without_snapshot(ctx, args)
-    args.walked = True
+    args.walked, args.walk_began = True, time.time()
     result = pipeline.explore(ctx, args.serial, args.snapshot, args.rewalk,
                               capture=_capture(args), reset=args.reset,
                               journey_ids=tuple(getattr(args, "journey", ())))
@@ -370,6 +374,10 @@ def _snapshot(settings: Settings, workspace: Workspace, args: argparse.Namespace
         return 0
     if not args.name:
         raise JourneyError("which name? `journey snapshot save NAME`")
+    busy = phone_in_use(workspace.home)
+    if busy:                             # a snapshot taken mid-walk keeps a half-walked app
+        raise JourneyError(f"the {busy} is still running: wait for it to end, or "
+                           "`journey stop` it, then save the snapshot")
     pipeline.save_snapshot(args.name, args.serial)
     print(f"saved the emulator as it is now as {args.name!r}. To start every walk from it: "
           f"export JOURNEY_SNAPSHOT={args.name} (or put snapshot = \"{args.name}\" under the "
@@ -392,6 +400,8 @@ def _run(ctx: pipeline.Context, args: argparse.Namespace) -> int:
         print(f"research: {done.journeys} journeys; {done.stopped}")
         if not source:
             print("source: skipped (no repository for this app, so no coverage numbers)")
+        elif how_ended(done.stopped) == STOPPED:
+            print("source: not counted, because research was stopped")
         else:
             activity.step(pipeline.SOURCE[0])
             print(_source_line(pipeline.analyze_source(ctx, args.source).summary()))
@@ -462,13 +472,13 @@ def _build(ctx: pipeline.Context, args: argparse.Namespace) -> int:
                  steps) as activity:
         if "research" in stages:
             ended = _researched(ctx)
-        if "source" in stages:
+        if "source" in stages and how_ended(ended or "done") != STOPPED:
             activity.step(pipeline.SOURCE[0])
             print(_source_line(pipeline.analyze_source(ctx).summary()))
             args.counted = True
         if "walk" in stages and ran_its_course(ended):
             _warn_without_snapshot(ctx, args)
-            args.walked = True
+            args.walked, args.walk_began = True, time.time()
             result = pipeline.explore(ctx, args.serial, args.snapshot, reset=args.reset)
             print(f"explore: {result.moves} moves; {result.stopped}")
             ended = result.stopped
@@ -635,7 +645,8 @@ def _reflect(ctx: pipeline.Context, args: argparse.Namespace) -> None:
 def _stop(ctx: pipeline.Context, args: argparse.Namespace) -> None:
     if not live(ctx.space.activity, read_activity(ctx.space.activity)):
         # a request left lying would stop the next command the moment it began
-        print(f"nothing is running for {ctx.app.id}: there is nothing to stop")
+        print(f"nothing is running for {ctx.app.id} in {ctx.workspace.home}: there is "
+              "nothing to stop (another workspace? set JOURNEY_HOME)")
         return
     ctx.space.root.mkdir(parents=True, exist_ok=True)
     (ctx.space.root / "stop").write_text("stop\n", encoding="utf-8")
@@ -744,7 +755,8 @@ def _run_events(settings: Settings, workspace: Workspace,
     found: list[telemetry.Event | None] = [
         pipeline.reader_gap(ctx) if getattr(args, "counted", False) else None]
     if getattr(args, "walked", False):
-        found += [pipeline.run_summary(ctx, args.command, label),
+        found += [pipeline.run_summary(ctx, args.command, label,
+                                       getattr(args, "walk_began", None)),
                   pipeline.score_summary(ctx, label)]
     return [event for event in found if event is not None]
 

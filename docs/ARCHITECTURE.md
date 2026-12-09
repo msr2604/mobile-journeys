@@ -42,21 +42,21 @@ The stage logic depends on two small interfaces and nothing else from the outsid
 
 | Interface | What it promises | Adapter today |
 |---|---|---|
-| `journey.llm.LLM` | one structured answer for a request (optionally with web tools or screenshots) | `ClaudeCodeLLM`: headless Claude Code on a Claude plan (default); `AnthropicAPILLM`: the Anthropic API, opt-in with `JOURNEY_BACKEND=api` |
-| `journey.device.Device` | look at the screen, say which code screens are in front, as plain data; perform raw input | `AndroidDevice` (`device/android/`): adb, nothing installed on the device |
+| `journey_core.llm.LLM` | one structured answer for a request (optionally with web tools or screenshots) | `ClaudeCodeLLM`: headless Claude Code on a Claude plan (default); `AnthropicAPILLM`: the Anthropic API, opt-in with `JOURNEY_BACKEND=api` |
+| `journey_walker.device.Device` | look at the screen, say which code screens are in front, as plain data; perform raw input | `AndroidDevice` (`journey_walker/device/android/`): adb, nothing installed on the device |
 
 `pipeline.py` is the composition root: the only module that constructs real adapters. The
-tests construct fakes instead (`tests/fakes.py`: a scripted model, a hand-moved clock, a
+tests construct fakes instead (`journey_core/testing.py`: a scripted model, a hand-moved clock, a
 phone that is a small state machine), so the whole pipeline runs in milliseconds with no
 network, no emulator and no model.
 
 The device adapter reads its own output. The Android adapter turns UiAutomator XML into
-elements (`device/android/uitree.py`) and `dumpsys` into the names of the code screens in
-front (`device/android/showing.py`) before anything leaves it, so the explorer imports the
+elements (`journey_walker/device/android/uitree.py`) and `dumpsys` into the names of the code screens in
+front (`journey_walker/device/android/showing.py`) before anything leaves it, so the explorer imports the
 port only and never a platform's parser; a test fails if it imports `device/android/`. A
-walk's settings are named by what they mean (`device/conditions.py`: text scale, theme,
+walk's settings are named by what they mean (`journey_walker/device/conditions.py`: text scale, theme,
 one app's language), and each adapter knows how its phone sets them
-(`device/android/settings.py`: `settings put`, `cmd uimode`, `cmd locale`).
+(`journey_walker/device/android/settings.py`: `settings put`, `cmd uimode`, `cmd locale`).
 
 Inside the Android adapter the element tree is read through a third small interface,
 `TreeReader`: plain `uiautomator dump`, or a helper that keeps one connection open on the
@@ -75,7 +75,7 @@ new `LLM` adapter. Neither touches research, exploration or the book.
 
 ## The book
 
-`journey.book` is the heart of the system and has no I/O in its rules:
+`journey_core.book` is the heart of the system and has no I/O in its rules:
 
 - `model.py`: immutable dataclasses (`Journey`, `Shot`, `Evidence`, `Event`) and statuses.
 - `ops.py`: the three changes an agent may ask for (add, update, remove), parsed from
@@ -130,7 +130,7 @@ around* for journeys the list is missing. One move:
 
 1. look, once the screen has stopped changing (quick glances until two agree, at most
    three seconds; then one screenshot). Two glances agree when the structure is the same
-   (`explore/alike.py`): a countdown that ticks or a marker that moves in a small area
+   (`journey_walker/explore/alike.py`): a countdown that ticks or a marker that moves in a small area
    does not keep a live screen from coming to rest
 2. the referee notes which code screens are showing (for coverage; never shown to the model)
 3. ask the replayer, then the model, for one action; the prompt's stable part (the app,
@@ -159,7 +159,7 @@ second run starts from what the first one learned.
 
 ## The stop rule
 
-Both loops stop by `journey.stopping.QuietWindow`: two minutes since the last new thing
+Both loops stop by `journey_core.stopping.QuietWindow`: two minutes since the last new thing
 **and** at least one whole attempt started and finished since. For research the new thing
 is a journey; for exploration, a journey or a kind of screen not seen before in the run
 (`screen.structure`: which controls and ids are on screen, ignoring texts, so two articles
@@ -311,7 +311,7 @@ on purpose, so the map above stays true.
 Inside a part the same holds between files: a name that starts with an underscore belongs
 to the file that defines it, and a test fails when another file imports it or reaches it
 through its module. What two files share is made public (the colour measures share
-`colors/pixels.py`; every module parses what its model saw with `module.parse_seen`).
+`a11y_lens/colors/pixels.py`; every module parses what its model saw with `module.parse_seen`).
 Each part says what it takes in, gives back and depends on: in its README, or, for a part
 that is one file (`score.py`, `activity.py`, `source.py`), in its docstring;
 `tests/test_docs.py` checks both.
@@ -322,7 +322,7 @@ A module is one question about a walked journey, in a package of its own.
 [Writing a module](WRITING_A_MODULE.md) has the contract; this is how the pieces fit.
 
 ```
-            journey.module            the contract: Walked / Shot in, Result out
+            a11y_lens.module          the contract: Walked / Shot in, Result out
            /      |       \
    screenreader  colors  ...           each module: knows the contract, nothing else
            \      |       /
@@ -352,7 +352,7 @@ by sight, or by ear); and a walk can be given probes that look at each new scree
 cannot touch the phone.
 
 **One walk, one second pass.** The light walk only walks. A second pass (`walks/capture/`)
-follows its saved moves and is given `Variant`s (`explore/view.py`): other ways to show a
+follows its saved moves and is given `Variant`s (`journey_walker/explore/view.py`): other ways to show a
 screen for a moment (dark mode, larger text, another language). The first time it reaches
 a screen, it shows it under each variant, saves the picture and the elements next to the
 step's own, and puts the phone back; nothing is pressed meanwhile. The builder then reads
@@ -379,7 +379,7 @@ grew.
 
 A walk made for modules runs on a scratch copy of the journey list under `walks/<walk>/`,
 starts from the emulator snapshot that is set, and puts back every phone setting it
-changes. The second pass **replays** the saved walk's moves (`explore/replay.py`): a move
+changes. The second pass **replays** the saved walk's moves (`journey_walker/explore/replay.py`): a move
 is replayed only on the same frame, on a control found again without its words; elsewhere
 the model decides. A replayed move goes through the guard like any other. After the model
 stepped in, the replay finds its place again from the screen in front: the screen of one
@@ -414,5 +414,5 @@ checked", never a failure.
 - **The dashboard asks cheaply.** Its state answer carries a fingerprint of the files
   behind it; an unchanged state is answered with an empty "not modified", coverage is
   worked out once per new step, and the page checks less often when nothing is running.
-- **Prompts are versioned modules** (`research/prompts.py`, `explore/prompts.py`); each run
+- **Prompts are versioned modules** (`journey_finder/prompts.py`, `journey_walker/explore/prompts.py`); each run
   records the version that produced it.

@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.2.1 (2026-12-09)
+
+Fixes from a review of 0.2.0.
+
+- `journey stop` is kept: a stop asked while `journey run` or `journey build` was in an
+  earlier stage ends the command there. The walk no longer clears it and starts, and the
+  source is not counted after research was stopped.
+- A damaged or old `source.json` no longer crashes the end of a walk. The run gets its
+  report without coverage numbers, the dashboard shows the app without them, and the
+  message says to run `journey analyze` again.
+- Without `JOURNEY_HOME`, journey looks for its `workspace` folder in the current folder
+  and the ones above it, like git. `journey stop` and `journey serve` from a sub-folder
+  use the right workspace, and no stray `workspace/` is made inside the source tree.
+  `serve` says so when its workspace does not exist.
+- Settings that cannot work (NaN, infinite or negative times, zero moves) are refused
+  with the setting's name.
+- `journey snapshot save` refuses while a walk, run or build is using the phone.
+- Telemetry no longer reports an older run when a walk fails before its run starts, and
+  keeps a model's name (`claude-sonnet-4-5-20250929`) whole instead of taking its date out
+  as a number.
+- Dashboard: never runs two polling loops at once; the builder's command carries
+  `--platform` for an iOS app; a change to any of the five sister packages counts as new
+  code; unchanged files are not read again on every refresh; a damaged journey list is
+  named in words.
+- Scorecard rows stay on one line when a finding's text has a line break.
+- Docs name files where they now live, in the sister packages, and a test checks every
+  file and module the docs name. Sister package versions are capped below their next
+  minor version.
+
 ## 0.2.0 (2026-12-08)
 
 journey is now split into five small packages. Each one is on PyPI and runs on its own,

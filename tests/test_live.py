@@ -625,11 +625,23 @@ def test_the_dashboard_answers_only_when_asked_for_by_a_local_name(server: str) 
 def test_a_damaged_saved_file_is_said_in_words_not_a_dropped_connection(
         server: str, ws: Workspace) -> None:
     space = ws.app(APP, Platform.ANDROID)
-    write_json(space.source, {"app": "wikipedia", "screens": [{"name": "Main"}]})   # half a map
+    space.root.mkdir(parents=True, exist_ok=True)
+    space.book.write_text("{edited by hand")              # the journey list itself
     status, body, _ = get(f"{server}/api/state?app=wikipedia&platform=android")
     assert status == 500
     assert b"A saved file of Wikipedia could not be read" in body
     assert str(space.root).encode() in body
+
+
+def test_a_damaged_source_map_leaves_the_page_without_its_numbers(
+        server: str, ws: Workspace) -> None:
+    """The source map only adds numbers: the page is shown without them, and the walk's
+    report is still written (`journey analyze` makes a new map)."""
+    space = ws.app(APP, Platform.ANDROID)
+    write_json(space.source, {"app": "wikipedia", "screens": [{"name": "Main"}]})   # half a map
+    status, body, _ = get(f"{server}/api/state?app=wikipedia&platform=android")
+    assert status == 200
+    assert json.loads(body)["source"] is None
 
 
 def test_a_walk_made_for_modules_is_shown_while_it_goes(ws: Workspace) -> None:

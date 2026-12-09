@@ -1,8 +1,10 @@
 # Writing a module
 
 A module is one capability: "does what a screen reader says lead through this journey", "does this screen
-work in dark mode", "is it translated". This page is for someone who wants to use a module
-from code, write a new one, or lift one into a project of its own.
+work in dark mode", "is it translated". The modules live in
+[mobile-a11y-lens](https://github.com/msr2604/mobile-a11y-lens); a new one is written there.
+This page is for someone who wants to use a module from code, write a new one, or lift one
+into a project of its own.
 
 - [The contract](#the-contract)
 - [What a module is given](#what-a-module-is-given)
@@ -14,7 +16,7 @@ from code, write a new one, or lift one into a project of its own.
 
 ## The contract
 
-Everything is in one file, [`src/journey/module.py`](https://github.com/msr2604/mobile-a11y-lens/blob/main/src/a11y_lens/module.py). A module
+Everything is in one file, [`a11y_lens/module.py`](https://github.com/msr2604/mobile-a11y-lens/blob/main/src/a11y_lens/module.py). A module
 is described by a `Module`:
 
 ```python
@@ -46,10 +48,10 @@ the old version made them. A module with a prompt uses the prompt's `VERSION`.
 Three rules keep modules independent, and tests hold them
 (`tests/test_architecture.py`):
 
-1. A module imports only `journey.module`, `journey.screen` and, if it uses a model,
-   `journey.llm`. Never another module, the phone, the journey list or the explorer.
+1. A module imports only `a11y_lens.module`, `journey_core.screen` and, if it uses a model,
+   `journey_core.llm`. Never another module, the phone, the journey list or the explorer.
 2. The builder and the dashboard import no module. They are handed picks and results.
-3. Only `journey/modules.py` knows every module: it is the list.
+3. Only `a11y_lens/modules.py` knows every module: it is the list.
 
 ## What a module is given
 
@@ -87,7 +89,7 @@ Three rules keep modules independent, and tests hold them
 **Tools** (`Tools`): `tools.model()` is the model (it raises if none was given),
 `tools.memo` is a scratch dict kept for one command, so a kind of screen judged for one
 journey is not paid for again for the next, and `tools.platform` is the profile of the
-platform the screens are from (`journey.platform`: its names for ids, dialogs and kinds
+platform the screens are from (`journey_core.platform`: its names for ids, dialogs and kinds
 of control, its touch target). A module that needs one platform's names asks it there
 and never writes them out itself.
 
@@ -145,7 +147,7 @@ a walk by ear, where it cannot see the screen). `Walked.wrong_theme` says when t
 failed.
 
 A walk made again only to keep more of each screen follows the saved walk's moves where
-the screens still match (`explore/replay.py`) and says so in `Step.replayed`.
+the screens still match (`journey_walker/explore/replay.py`) and says so in `Step.replayed`.
 
 Which modules run when nothing is named: those whose `walk` is `light` and that are not
 `opt_in`. `all` adds every other way of seeing that a module which is not `opt_in` can
@@ -165,8 +167,8 @@ ending in `=` takes a value from the pick: `walks=("language=",)` and the pick
 
 The walk does not know what either is for.
 
-A new phone setting (a new kind of walk) is added in `device/conditions.py` by what it
-means, taught to each adapter (`device/android/settings.py`), and named in
+A new phone setting (a new kind of walk) is added in `journey_walker/device/conditions.py` by what it
+means, taught to each adapter (`journey_walker/device/android/settings.py`), and named in
 `pipeline.SETTINGS`; a module then lists it in `walks`.
 
 ## Write a module
@@ -174,10 +176,10 @@ means, taught to each adapter (`device/android/settings.py`), and named in
 A complete module that flags screens with too many buttons:
 
 ```python
-# src/journey/crowding/module.py
-from journey.module import MINOR, Finding, Module, Result, Shot, Tools, Walked
-from journey.module import not_checked, screens, verdict_of
-from journey.screen import Observation
+# src/a11y_lens/crowding/module.py
+from a11y_lens.module import MINOR, Finding, Module, Result, Shot, Tools, Walked
+from a11y_lens.module import not_checked, screens, verdict_of
+from journey_core.screen import Observation
 
 LIMIT = 12
 
@@ -212,10 +214,11 @@ CROWDING = Module(key="crowding", label="Crowded screens",
 
 Then:
 
-1. Export it from the package (`crowding/__init__.py`: `from journey.crowding.module import CROWDING`).
-2. Add it to `ALL` in [`src/journey/modules.py`](https://github.com/msr2604/mobile-a11y-lens/blob/main/src/a11y_lens/modules.py).
-3. Add the package to `MODULES` and `ALLOWED` in `tests/test_architecture.py`.
-4. Write its tests with the fakes in `tests/fakes.py`: no phone, no model, no network.
+1. Export it from the package (`crowding/__init__.py`: `from a11y_lens.crowding.module import CROWDING`).
+2. Add it to `ALL` in [`a11y_lens/modules.py`](https://github.com/msr2604/mobile-a11y-lens/blob/main/src/a11y_lens/modules.py).
+3. Add the package to the architecture test's lists in mobile-a11y-lens, and to `MODULES`
+   and `ALLOWED` in journey's `tests/test_architecture.py`.
+4. Write its tests with the fakes in `journey_core/testing.py`: no phone, no model, no network.
 
 That is all. `journey modules` lists it, `journey build APP --with crowding` runs it,
 `journey use crowding --png shot.png --tree shot.json` runs it on one screen, and the
@@ -224,7 +227,7 @@ scorecard, name the rules its findings bear on (`rules={"crowded": ("2.5.8",)}`)
 the scorecard does not know yet is added to `CRITERIA` in `scorecard/card.py`.
 
 A module that calls a model takes it from `tools.model()`, sends one request with a JSON
-schema (see `colors/review.py` for the pattern), and lets `cost_usd` carry the cost.
+schema (see `a11y_lens/colors/review.py` for the pattern), and lets `cost_usd` carry the cost.
 
 ## Use a module from Python
 
@@ -232,9 +235,9 @@ No builder, no app, no workspace:
 
 ```python
 from pathlib import Path
-from journey.colors import COLOURS
-from journey.llm import ClaudeCodeLLM
-from journey.module import Shot, Tools
+from a11y_lens.colors.module import COLOURS
+from journey_core.llm import ClaudeCodeLLM
+from a11y_lens.module import Shot, Tools
 
 tools = Tools(ClaudeCodeLLM("claude-opus-5-5", "medium"))
 result = COLOURS.judge_shot(tools, Shot(png=Path("shot.png").read_bytes()))
@@ -248,11 +251,11 @@ the screen and picture the module reads) and call `judge`.
 
 ## Lift a module into its own project
 
-1. Copy the module's package, `module.py`, `screen.py`, `platform/` and, if it uses a
-   model, `llm/` (with `errors.py` and `imaging.py`, which `llm/` uses).
-2. Rename the imports (`journey.colors` to the new package's name).
-3. Take its tests and the fakes they use from `tests/fakes.py`.
+1. Copy the module's package and `a11y_lens/module.py`, and depend on mobile-journey-core
+   for the screen types, the platform profiles and (if it uses a model) `journey_core.llm`.
+2. Rename the imports (`a11y_lens.colors` to the new package's name).
+3. Take its tests; their fakes come from `journey_core.testing`.
 4. Keep the Apache-2.0 `LICENSE` and the `NOTICE` file with the credit, and a citation
    file pointing back to journey.
 
-In journey, depend on the new package and keep the one line in `modules.py`.
+In mobile-a11y-lens, depend on the new package and keep the one line in `a11y_lens/modules.py`.

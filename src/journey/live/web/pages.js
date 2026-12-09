@@ -67,7 +67,9 @@ export function buildCommand(state, picked, value, journeyId) {
   const names = all.filter(c => picked.has(c.pick))
     .map(c => c.value ? `${c.pick}:${(value || DEFAULT_VALUE).trim() || DEFAULT_VALUE}` : c.pick);
   if (!names.length) return "";
-  return `journey build ${state.app.id} --with ${names.join(",")}` + (journeyId ? ` --journey ${journeyId}` : "");
+  // the platform the page shows: the command's own default is android
+  const platform = state.app.platform && state.app.platform !== "android" ? ` --platform ${state.app.platform}` : "";
+  return `journey build ${state.app.id}${platform} --with ${names.join(",")}` + (journeyId ? ` --journey ${journeyId}` : "");
 }
 
 // The picks in three short groups, by what running them takes.

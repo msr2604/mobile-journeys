@@ -7,13 +7,13 @@ authors:
     given-names: Mayuresh
     orcid: "https://orcid.org/0009-0009-4209-4029"
     website: "https://github.com/msr2604"
-version: 0.2.0
-date-released: 2026-12-08
+version: 0.2.1
+date-released: 2026-12-09
 doi: 10.5281/zenodo.24984264
 identifiers:
   - type: doi
     value: 10.5281/zenodo.24984264
-    description: "This version (0.2.0)"
+    description: "This version (0.2.1)"
   - type: doi
     value: 10.5281/zenodo.24921515
     description: "All versions; always points to the latest"

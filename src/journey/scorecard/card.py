@@ -165,11 +165,16 @@ def markdown(card: Scorecard, title: str = "Accessibility scorecard") -> str:
              "| WCAG 2.2 | Level | In plain words | Result | Findings | Journeys | Example |",
              "|---|---|---|---|---|---|---|"]
     for r in card.rows:
-        example = r.examples[0].replace("|", "/") if r.examples else ""
-        lines.append(f"| {r.id} {r.name} | {r.level} | {r.means} | {r.status} | "
+        example = _cell(r.examples[0]) if r.examples else ""
+        lines.append(f"| {r.id} {_cell(r.name)} | {r.level} | {_cell(r.means)} | {r.status} | "
                      f"{_found(r)} | {r.journeys or ''} | {example} |")
     lines += ["", f"_{card.to_dict()['note']}_"]
     return "\n".join(lines)
+
+
+def _cell(text: str) -> str:
+    """Text that stays in its table cell: on one line, with no "|" to end the cell."""
+    return " ".join(text.split()).replace("|", "/")
 
 
 def _found(r: Row) -> str:

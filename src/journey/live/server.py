@@ -31,6 +31,7 @@ even start again.
 
 import contextlib
 import hashlib
+import importlib.util
 import json
 import logging
 import re
@@ -65,17 +66,31 @@ THUMB_SIDE = 520
 NOTES = "pages"                  # your own notes: workspace/pages/*.md, shown as tabs
 NOTE_BYTES = 200_000
 CODE_ROOT = Path(__file__).resolve().parents[1]      # journey's own package folder
+# The packages journey is made of besides its own: a change to any of them on disk (an
+# editable install, a pip upgrade) is a change to the code this server runs.
+SISTERS = ("journey_core", "journey_finder", "journey_walker", "a11y_lens", "mobile_screen_graph")
+
+
+def code_roots() -> tuple[Path, ...]:
+    """journey's own package folder and each installed sister package's."""
+    roots = [CODE_ROOT]
+    for name in SISTERS:
+        spec = importlib.util.find_spec(name)
+        if spec is not None and spec.submodule_search_locations:
+            roots.append(Path(next(iter(spec.submodule_search_locations))).resolve())
+    return tuple(roots)
 CODE_FILES = ("*.py", "*.js", "*.html", "*.css", "*.toml")
 CODE_CHECK_SECONDS = 3.0
 UPDATED = ("journey was updated on disk since this dashboard started: restart it "
            "(Ctrl-C in its terminal, then journey serve again).")
 
 
-def code_stamp(root: Path = CODE_ROOT) -> str:
-    """A fingerprint of journey's own code on disk: every source file's path, size and
-    modification time. A file added, removed or changed gives another fingerprint."""
+def code_stamp(*roots: Path) -> str:
+    """A fingerprint of journey's code on disk (`roots`: its own package and the sister
+    packages', by default): every source file's path, size and modification time. A file
+    added, removed or changed gives another fingerprint."""
     parts = []
-    for pattern in CODE_FILES:
+    for root, pattern in ((r, p) for r in roots or code_roots() for p in CODE_FILES):
         for path in root.rglob(pattern):
             if "__pycache__" in path.parts:
                 continue
@@ -83,7 +98,8 @@ def code_stamp(root: Path = CODE_ROOT) -> str:
                 stat = path.stat()
             except OSError:              # removed while we looked: the next look sees it
                 continue
-            parts.append(f"{path.relative_to(root)}:{stat.st_size}:{stat.st_mtime_ns}")
+            parts.append(f"{root.name}/{path.relative_to(root)}:{stat.st_size}:"
+                         f"{stat.st_mtime_ns}")
     return hashlib.sha1("\n".join(sorted(parts)).encode(),
                         usedforsecurity=False).hexdigest()[:16]
 
@@ -189,7 +205,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
         try:
             picture = app_state(self.workspace, app, platform, run_id, self.modules,
                                 self.walks, self.judged_on)
-        except (ValueError, KeyError, TypeError, OSError) as err:
+        except (JourneyError, ValueError, KeyError, TypeError, OSError) as err:
             # a saved file that is damaged or was edited by hand: say which app and why
             where = self.workspace.app(app, platform).root
             self._failed(f"A saved file of {app.name} could not be read "

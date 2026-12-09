@@ -25,6 +25,7 @@ for modules can also be asked for by name (`run="walk:light"`, or one run of it:
 and the runs of each walk made for modules, each with the `run=` that asks for it.
 """
 
+import copy
 import hashlib
 import json
 from collections.abc import Callable, Mapping, Sequence
@@ -394,19 +395,48 @@ def latest_full_run(space: AppSpace) -> RunSpace | None:
     return space.latest_run()
 
 
+# The page is rebuilt on every change in the workspace, and most files in it (an old run's
+# meta, the events of an app nobody is walking) have not changed since the last time: each is
+# read again only when its size or modification time differs.
+_JSON_SEEN: dict[Path, tuple[tuple[int, int], dict[str, Any]]] = {}
+_ADDED_SEEN: dict[Path, tuple[tuple[int, int], dict[str, str]]] = {}
+_SEEN_MAX = 4096
+
+
+def _stamp(path: Path) -> tuple[int, int] | None:
+    try:
+        stat = path.stat()
+    except OSError:
+        return None
+    return (stat.st_mtime_ns, stat.st_size)
+
+
 def _read_json(path: Path) -> dict[str, Any]:
+    stamp = _stamp(path)
+    if stamp is None:
+        return {}
+    seen = _JSON_SEEN.get(path)
+    if seen is not None and seen[0] == stamp:
+        return copy.deepcopy(seen[1])        # a caller may change what it was given
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
-    return data if isinstance(data, dict) else {}
+    found = data if isinstance(data, dict) else {}
+    if len(_JSON_SEEN) >= _SEEN_MAX:
+        _JSON_SEEN.clear()
+    _JSON_SEEN[path] = (stamp, found)
+    return copy.deepcopy(found)
 
 
 def _source_summary(space: AppSpace) -> dict[str, Any] | None:
     raw = _read_json(space.source)
     if not raw:
         return None
-    source = SourceMap.from_dict(raw)
+    try:
+        source = SourceMap.from_dict(raw)
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return None                      # damaged: `journey analyze` writes it again
     return {**source.summary(), "notes": source.notes, "commit": source.commit}
 
 
@@ -447,7 +477,10 @@ def _coverage(space: AppSpace, runs: Sequence[RunSpace] | None,
         return None
     if not any(size for _, size in key[2]):
         return None
-    return _measured(*key)
+    try:
+        return _measured(*key)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):  # damaged or old
+        return None                      # no numbers rather than no page
 
 
 @lru_cache(maxsize=64)
@@ -525,12 +558,21 @@ SAID = {**ENDED, "journey completed": "unverified"}
 
 
 def _added(space: AppSpace) -> dict[str, str]:
-    """When each journey was first added to the list, from the app's events."""
+    """When each journey was first added to the list, from the app's events (read again
+    only when the events file has changed)."""
+    stamp = _stamp(space.events)
+    seen = _ADDED_SEEN.get(space.events)
+    if stamp is not None and seen is not None and seen[0] == stamp:
+        return dict(seen[1])
     added: dict[str, str] = {}
     for event in read_events(space, 0):
         if event.get("kind") == "added" and event.get("journey_id"):
             added.setdefault(str(event["journey_id"]), str(event.get("at", "")))
-    return added
+    if stamp is not None:
+        if len(_ADDED_SEEN) >= _SEEN_MAX:
+            _ADDED_SEEN.clear()
+        _ADDED_SEEN[space.events] = (stamp, added)
+    return dict(added)
 
 
 def _show_run(book: dict[str, Any], steps: list[dict[str, Any]], run_id: str,

@@ -172,7 +172,9 @@ def test_each_state_says_whether_the_code_on_disk_is_newer(
 
 def test_a_failure_with_newer_code_says_to_restart(
         server: str, ws: Workspace, code: tuple[Stamps, FakeClock]) -> None:
-    write_json(ws.app(APP, Platform.ANDROID).source, {"app": "wikipedia", "screens": [{}]})
+    space = ws.app(APP, Platform.ANDROID)
+    space.root.mkdir(parents=True, exist_ok=True)
+    space.book.write_text("{edited by hand")
     stamps, clock = code
     stamps.now = "v2"
     clock.advance(1)

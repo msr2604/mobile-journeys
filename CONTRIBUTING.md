@@ -25,10 +25,11 @@ Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) first. The short version:
   a model. It also lists every part and what it may use (`ALLOWED`), so any part can be
   split into its own repository ([docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), "Parts and
   how to split them"). If a change trips one, move the code rather than loosen the rule.
-- The journey list (`book/`) is the only shared state, and every change to it goes through
+- The journey list (`journey_core/book/`, in mobile-journey-core) is the only shared state, and every change to it goes through
   `Book`.
-- A module (`screenreader/`, `colors/`, `localization/`...) knows the contract in
-  `module.py` and nothing else in journey but the screen types and the platform profiles.
+- A module (`screenreader/`, `colors/`, `localization/`..., in mobile-a11y-lens) knows the
+  contract in `a11y_lens/module.py` and nothing else but the screen types and the platform
+  profiles.
   The builder and the dashboard know no module.
 - What differs from Android to iOS (how ids are written, the system's own packages,
   dialog ids, widget classes, the back button) lives in `platform/`, one profile each,
@@ -39,7 +40,7 @@ Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) first. The short version:
 
 ## Tests
 
-Tests use the fakes in `tests/fakes.py` (a scripted model, a clock you move by hand, a phone
+Tests use the fakes in `journey_core/testing.py` (in mobile-journey-core) (a scripted model, a clock you move by hand, a phone
 that is a small state machine), not mocks. No test needs the network, an emulator or a
 model, and the whole suite runs in a few seconds.
 
@@ -57,7 +58,7 @@ and `fetch` so they stay testable; anything that touches the page belongs in `ap
 [docs/WRITING_A_MODULE.md](docs/WRITING_A_MODULE.md) has the contract and a complete
 example. In short: a
 package with a `Module` (a `judge` for a walked journey, a `judge_shot` for one
-screenshot, or both), one line in `modules.py`, its entry in `ALLOWED`, and tests with
+screenshot, or both) in mobile-a11y-lens, one line in `a11y_lens/modules.py`, its entry in `ALLOWED`, and tests with
 fakes. Nothing in the builder, the commands or the dashboard changes. A module's prompt
 carries a `VERSION` like the others, and the module passes it as its `version`. A change
 to how a module judges bumps its `version`: `journey build` judges again only what an
@@ -79,7 +80,7 @@ older version judged, or what was walked again since.
 
 ## Changing what the agents are told
 
-Prompts live in `research/prompts.py` and `explore/prompts.py`. Bump `VERSION` in the file
+Prompts live in `journey_finder/prompts.py` and `journey_walker/explore/prompts.py` (in mobile-journey-finder and mobile-journey-walker). Bump `VERSION` in the file
 when the wording changes; every run records the version that produced it.
 
 ## Settings
@@ -121,7 +122,7 @@ when its body changes.
 
 ## Changing the safety rules
 
-The words are in `safety/rules.py`, the logic in `safety/guard.py`, and which packages are
+The words are in `journey_walker/safety/rules.py`, the logic in `journey_walker/safety/guard.py` (in mobile-journey-walker), and which packages are
 the system's own (and how a dialog is named) in each platform's profile in `platform/`.
 Loosening a rule needs a test showing what is now allowed and a line in
 [docs/SAFETY.md](docs/SAFETY.md) saying why. Rules are never moved from code into a prompt.

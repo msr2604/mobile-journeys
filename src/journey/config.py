@@ -1,5 +1,6 @@
 """Settings in one place. Defaults are the product's choices; the environment may override."""
 
+import math
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -19,11 +20,27 @@ RESETS = ("clear", "snapshot")
 # command counters and "2" run summaries too, sent only to an OpenTelemetry endpoint the
 # person sets themselves (JOURNEY_OTEL_ENDPOINT). Without an endpoint, 1 and 2 send nothing.
 TELEMETRY_LEVELS = ("off", "local", "1", "2")
+# What marks a folder named "workspace" as journey's: its apps, or your own app list. A
+# folder holding only telemetry/ is not one (any command used to make that, wherever it ran).
+WORKSPACE_MARKS = ("apps", "apps.toml")
+
+
+def find_home(start: Path | None = None) -> Path:
+    """The workspace when JOURNEY_HOME is not set: the nearest `workspace` folder that is
+    journey's, in the current folder or one above it (as git finds its repository), so
+    `journey stop` or `journey serve` from a sub-folder uses the same one. With none, a new
+    `workspace` in the current folder. Always an absolute path."""
+    here = (start or Path.cwd()).resolve()
+    for folder in (here, *here.parents):
+        candidate = folder / "workspace"
+        if any((candidate / mark).exists() for mark in WORKSPACE_MARKS):
+            return candidate
+    return here / "workspace"
 
 
 @dataclass(frozen=True, slots=True)
 class Settings:
-    home: Path = field(default_factory=lambda: Path("workspace"))
+    home: Path = field(default_factory=find_home)
     backend: str = "plan"
     model: str = "claude-opus-5-5"
     effort: str = "high"             # research and list tidy-up: few calls, most judgement
@@ -74,17 +91,27 @@ class Settings:
                               f"{self.telemetry!r}")
         if self.otel_endpoint and not self.otel_endpoint.startswith(("http://", "https://")):
             raise ConfigError("JOURNEY_OTEL_ENDPOINT must start with http:// or https://")
-        if self.quiet_seconds <= 0 or self.research_parallel < 1:
-            raise ConfigError("quiet_seconds must be positive and research_parallel at least 1")
+        for name, value in (("JOURNEY_QUIET_SECONDS", self.quiet_seconds),
+                            ("JOURNEY_SETTLE_SECONDS", self.settle_seconds)):
+            if not math.isfinite(value):
+                raise ConfigError(f"{name} must be a number of seconds, not {value!r}")
+        if self.quiet_seconds <= 0 or self.settle_seconds < 0:
+            raise ConfigError("JOURNEY_QUIET_SECONDS must be more than 0 and "
+                              "JOURNEY_SETTLE_SECONDS 0 or more")
+        if self.research_parallel < 1 or self.max_moves_per_journey < 1:
+            raise ConfigError("JOURNEY_RESEARCH_PARALLEL and JOURNEY_MAX_MOVES must be 1 or more")
+        if self.max_free_moves < 0 or self.model_image_side < 0:
+            raise ConfigError("JOURNEY_MAX_FREE_MOVES and JOURNEY_IMAGE_SIDE must be 0 or more")
 
 
 def load_settings(env: dict[str, str] | None = None) -> Settings:
     """Settings from JOURNEY_* environment variables on top of the defaults."""
     e = os.environ if env is None else env
-    base = Settings()
+    base = Settings(home=Path())             # the defaults; home is found below
     try:
         return Settings(
-            home=Path(e.get("JOURNEY_HOME", str(base.home))).expanduser(),
+            home=Path(e["JOURNEY_HOME"]).expanduser().absolute() if e.get("JOURNEY_HOME")
+            else find_home(),
             backend=e.get("JOURNEY_BACKEND", base.backend),
             model=e.get("JOURNEY_MODEL", base.model),
             effort=e.get("JOURNEY_EFFORT", base.effort),

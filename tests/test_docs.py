@@ -2,6 +2,8 @@
 every part has its own README, and the top-level README stays short."""
 
 import ast
+import importlib
+import importlib.util
 import re
 from pathlib import Path
 
@@ -200,3 +202,62 @@ def test_the_pictures_the_documents_show_are_there() -> None:
             assert (page.parent / picture).resolve().exists(), f"{page.name}: {picture}"
             assert re.search(rf"!\[[^\]]{{15,}}\]\({re.escape(picture)}\)", text_of(page)), \
                 f"{page.name}: {picture} needs words that say what it shows"
+
+
+# ---- names of files and modules in the docs ------------------------------------------
+# Pages that describe the code as it is now (the changelog is history: it keeps old names).
+CODE_PAGES = [ROOT / "README.md", ROOT / "CONTRIBUTING.md", ROOT / "SECURITY.md",
+              *sorted((ROOT / "docs").glob("*.md"))]
+PACKAGES = ("journey", "journey_core", "journey_finder", "journey_walker", "a11y_lens",
+            "mobile_screen_graph")
+# a path with a folder in it; a bare "book.py" is read with the folder its sentence names
+FILE_NAME = re.compile(r"`((?:[\w.-]+/)+[\w-]+\.py)`")
+EXAMPLES = {"crowding/__init__.py"}      # the module WRITING_A_MODULE.md has you write
+# TELEMETRY.md's metric names ("journey.run.moves") are names of numbers, not modules
+MODULE_NAME = re.compile(r"`((?:" + "|".join(PACKAGES) + r")(?:\.\w+)+)`")
+
+
+def package_roots() -> list[Path]:
+    """Where a file name may start: this checkout, its package, and the folder above each
+    installed sister package (so its own name comes first: `journey_walker/explore/x.py`)."""
+    roots = [ROOT, ROOT / "src" / "journey"]
+    for name in PACKAGES[1:]:
+        spec = importlib.util.find_spec(name)
+        if spec is not None and spec.submodule_search_locations:
+            roots.append(Path(next(iter(spec.submodule_search_locations))).parent)
+    return roots
+
+
+def file_exists(name: str, roots: list[Path]) -> bool:
+    """`name` is a file under one of `roots`, by its whole path from there."""
+    return any((root / name).is_file() for root in roots)
+
+
+def module_exists(dotted: str) -> bool:
+    """`dotted` names a module, or a name inside one ("journey_core.llm.LLM")."""
+    parts = dotted.split(".")
+    for cut in range(len(parts), 0, -1):
+        try:
+            found: object = importlib.import_module(".".join(parts[:cut]))
+        except ImportError:
+            continue
+        for attr in parts[cut:]:
+            if not hasattr(found, attr):
+                return False
+            found = getattr(found, attr)
+        return True
+    return False
+
+
+def test_files_and_modules_the_docs_name_exist() -> None:
+    """A file or module named in backticks is where the page says: after a part moved to
+    a package of its own, the page names it there (`journey_walker/explore/replay.py`)."""
+    roots = package_roots()
+    stale = []
+    for page in CODE_PAGES:
+        text = page.read_text(encoding="utf-8")
+        stale += [f"{page.name}: {n}" for n in FILE_NAME.findall(text)
+                  if n not in EXAMPLES and not file_exists(n, roots)]
+        stale += [f"{page.name}: {n}" for n in MODULE_NAME.findall(text)
+                  if page.name != "TELEMETRY.md" and not module_exists(n)]
+    assert stale == []

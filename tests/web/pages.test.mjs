@@ -103,6 +103,11 @@ test("the builder writes the command and starts nothing", () => {
   assert.equal(buildCommand(s, new Set(["localization", "reader"]), " ar ", "a"),
                "journey build demo --with reader,localization:ar --journey a");
   assert.equal(buildCommand(s, new Set(["localization"]), "", ""), "journey build demo --with localization:fr");
+  // an iOS app's command says so: without it the command would run on the Android one
+  const ios = {...s, app: {...s.app, platform: "ios"}};
+  assert.equal(buildCommand(ios, new Set(["keys"]), "", ""), "journey build demo --platform ios --with keys");
+  assert.equal(buildCommand({...s, app: {...s.app, platform: "android"}}, new Set(["keys"]), "", ""),
+               "journey build demo --with keys");
   const panel = builderPanel(s, {picks: new Set(["keys"]), value: "de"}, "a");
   assert.match(panel, /data-pick="keys" checked/);
   assert.match(panel, /data-pick="reader">/);

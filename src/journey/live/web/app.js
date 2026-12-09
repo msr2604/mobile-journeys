@@ -376,13 +376,22 @@ async function poll() {
   }
 }
 
+let loops = 0;                               // which call of loop() is the latest
+
 async function loop() {                      // one check, then schedule the next
   if (EMBEDDED) return;                      // a saved report has no server to ask
+  const mine = ++loops;
   clearTimeout(timer);
   try {
     if (!document.hidden) await poll();
   } finally {
-    timer = setTimeout(loop, isRunning(state) ? POLL_MS : IDLE_POLL_MS);
+    // a call that came while this one waited (another app or run picked, the tab shown
+    // again) schedules the next check itself: only the latest one does, so the page never
+    // runs two chains of checks at once
+    if (mine === loops) {
+      clearTimeout(timer);
+      timer = setTimeout(loop, isRunning(state) ? POLL_MS : IDLE_POLL_MS);
+    }
   }
 }
 document.addEventListener("visibilitychange", () => { if (!document.hidden) loop(); });
