@@ -84,7 +84,7 @@ def test_a_mistake_in_apps_toml_is_named_plainly(tmp_path: Path, text: str, says
 def test_research_never_reads_the_hosts_that_serve_the_source(tmp_path: Path) -> None:
     acme = find_app("acme-shop", catalog(tmp_path))
     assert acme.source_hosts() == ("git.acme.internal",)
-    assert find_app("wikipedia").source_hosts() == ()      # owner/name: github, always blocked
+    assert find_app("wikipedia").source_hosts() == ("github.com",)   # owner/name is GitHub
 
 
 @pytest.mark.parametrize(("repo", "url"), [
