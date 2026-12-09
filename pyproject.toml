@@ -26,7 +26,7 @@ classifiers = [
 # Each sister package is 0.x, where a new minor version may break: each is capped below the
 # next minor this release was not tested with.
 dependencies = [
-    "mobile-journey-core>=0.1.0,<0.2",   # screens, journeys, platforms, model interface, folders
+    "mobile-journey-core>=0.1.1,<0.2",   # screens, journeys, platforms, model interface, folders
     "mobile-journey-finder>=0.1.0,<0.2", # finds journeys from public pages (stage 1)
     "mobile-screen-graph>=0.2.0,<0.4",   # counts screens and paths from source (stage 2)
     "mobile-journey-walker>=0.1.0,<0.2", # walks journeys on a phone (stage 3)

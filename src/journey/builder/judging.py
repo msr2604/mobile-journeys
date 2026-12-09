@@ -58,7 +58,9 @@ def journeys_of(book: dict[str, Any], journey_ids: Sequence[str] = ()) -> list[d
     """The journeys to judge: the named ones, or every journey the walk completed."""
     wanted = set(journey_ids)
     listed = book.get("journeys", [])
-    check_ids((j["id"] for j in listed), wanted, str(book.get("app", "APP")))
+    app = str(book.get("app", "APP"))
+    check_ids((j["id"] for j in listed), wanted, app,
+              hint=f"`journey status {app}` shows each journey's id")
     for j in listed:
         if j["id"] in wanted and j.get("status") in ("removed", "out_of_scope"):
             why = "was removed" if j["status"] == "removed" else "needs a signed-in account"

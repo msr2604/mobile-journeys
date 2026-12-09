@@ -265,7 +265,8 @@ def explore(ctx: Context, serial: str = "", snapshot: str = "", rewalk: bool = F
 def _walkable(book: Book, journey_ids: Sequence[str]) -> frozenset[str]:
     """The named journeys, checked before the phone is touched: each is listed, and can
     be walked (not removed, not one that needs an account)."""
-    check_ids((j.id for j in [*book.journeys, *book.removed]), journey_ids, book.app_id)
+    check_ids((j.id for j in [*book.journeys, *book.removed]), journey_ids, book.app_id,
+              hint=f"`journey status {book.app_id}` shows each journey's id")
     for journey_id in journey_ids:
         journey = book.get(journey_id)
         if journey is not None and (journey.needs_account or not journey.status.live):
