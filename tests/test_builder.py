@@ -113,8 +113,9 @@ def test_only_the_picked_modules_run_for_each_journey_and_are_kept(tmp_path: Pat
     results = run_modules(space, "reader,keys,words,colours", say=said.append)
     assert set(results["journeys"]["search"]["results"]) == {
         "reader", "keys", "words", "colours"}                       # and nothing else
-    # it can be done by ear, and the screen has a button with no name on the way: a look
-    assert of(results, "search", "reader")["verdict"] == "check"
+    # it can be done by ear, but the screen has a button with no name on the way: that
+    # fails the screen, as it does on one screenshot
+    assert of(results, "search", "reader")["verdict"] == "fails"
     assert of(results, "menu", "reader")["verdict"] == "fails"      # the button it needs
     assert of(results, "search", "keys")["verdict"] == "passes"
     assert of(results, "menu", "keys")["verdict"] == "fails"        # and cannot take focus
@@ -123,7 +124,7 @@ def test_only_the_picked_modules_run_for_each_journey_and_are_kept(tmp_path: Pat
     reader = of(results, "search", "reader")
     assert (reader["module"], reader["walk"], reader["run"]) == ("reader", "light", "run-1")
     assert builder.read_results(space)["journeys"] == results["journeys"]
-    assert "Search and read: Screen reader, replayed: check" in said
+    assert "Search and read: Screen reader, replayed: fails" in said
     assert "Open the menu: Keyboard: fails" in said
 
 
@@ -152,7 +153,7 @@ def test_running_one_module_on_one_journey_keeps_everything_else(tmp_path: Path)
     write_json(space.results, {**builder.read_results(space), "kept": True})
     again = run_modules(space, "keys", model(), ("menu",))
     assert again["kept"] is True
-    assert of(again, "search", "reader")["verdict"] == "check"
+    assert of(again, "search", "reader")["verdict"] == "fails"
     assert set(again["journeys"]["menu"]["results"]) == {"reader", "keys"}
     assert "keys" not in again["journeys"]["search"]["results"]
     with pytest.raises(ConfigError, match="unknown journeys: nope"):
@@ -575,7 +576,7 @@ def test_the_second_pass_watches_each_new_kind_of_screen_for_motion(tmp_path: Pa
     results = pipeline.build(ctx, modules.picks("motion"), llm=walker([]), device=phone())
     motion = of(results, "search", "motion")
     assert motion["verdict"] == "passes"
-    assert "screens were watched" in motion["summary"]
+    assert "screens watched for movement" in motion["summary"]
     run = ctx.space.captures.latest_run()                    # the pass along the saved route
     assert run is not None
     watched = [s for s in read_steps(run) if s["probe"]]
