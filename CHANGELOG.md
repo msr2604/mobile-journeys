@@ -1,14 +1,15 @@
 # Changelog
 
-## Unreleased
+## 0.2.2 (2026-12-10)
 
-- Uses core 0.1.1 and lens 0.2.0. All tests pass against the newest sister packages.
+- Needs the newest sister packages, for their safety and reading fixes: core 0.1.1,
+  finder 0.1.1, walker 0.1.1, a11y-lens 0.2.0 and screen-graph 0.3.1.
 - CI also runs once with every sister package at the lowest version the pins allow.
 - Tests no longer depend on how core words an unknown-journey refusal, only on
   journey's own hint in it.
 - `make version V=x.y.z` writes a new version everywhere it is written, in one go.
 - Each journey starts with the guard's memory of typed text cleared, as the app's data
-  is (with journey-walker 0.1.1 or later).
+  is.
 
 Fixes from a fourth review:
 
@@ -41,6 +42,8 @@ Fixes from a fourth review:
   does the same. SAFETY.md lists everything the dashboard serves.
 
 ## 0.2.1 (2026-12-09)
+
+Not released on its own: these changes went out with 0.2.2.
 
 Fixes from a review of 0.2.0.
 
