@@ -68,7 +68,7 @@ screens show them; "journeys" is how many journeys they turned up in.
 | 1.4.11 Non-text Contrast | fails | 4 fail, 20 to look at | 33 |
 | 2.1.1 Keyboard | to look at | 1 | 4 |
 | 2.2.1 Timing Adjustable | to look at | 5 | 4 |
-| 2.2.2 Pause, Stop, Hide | no problem found | | |
+| 2.2.2 Pause, Stop, Hide | not checked (motion: 41 of 42 journeys) | | |
 | 2.4.6 Headings and Labels | fails | 1 fail, 108 to look at | 41 |
 | 2.5.1 Pointer Gestures | no problem found | | |
 | 2.5.8 Target Size (Minimum) | no problem found | | |
@@ -76,7 +76,9 @@ screens show them; "journeys" is how many journeys they turned up in.
 | 4.1.2 Name, Role, Value | fails | 3 fail, 4 to look at | 26 |
 
 "Fails" means at least one finding breaks the rule (the count says how many do); "to look at" means a person should
-judge it; "no problem found" does not show the rule is met. A few of the findings:
+judge it; "no problem found" does not show the rule is met. "Not checked" means no module
+that covers the rule judged every completed journey: here the motion pass did not reach
+one of the 42. A few of the findings:
 
 - **1.4.3**: "Add Wikipedia languages" on the search screen is 4.32 to 1 (#72777d on
   #f9fafb); the rule asks for 4.5.
@@ -99,21 +101,25 @@ ear, French, dark colours, largest text, motion) and the modules' judging. "In s
 leaves out journeys that need an account; "rules" counts the 14 WCAG 2.2 rules on the
 scorecard.
 
-| App | Built with | Version | Screens in source | Completed / in scope | Rules that fail | To look at | No problem found |
-|---|---|---|---|---|---|---|---|
-| [Wikipedia](https://github.com/wikimedia/apps-android-wikipedia) | native | 50619-r-2026-11-18 | 113 | 42 / 56 | 6 | 4 | 4 |
-| [Pocket Casts](https://github.com/Automattic/pocket-casts-android) | native | 8.26 | 126 | 56 / 85 | 7 | 3 | 4 |
-| [OneBusAway](https://github.com/OneBusAway/onebusaway-android) | native | 26.4.2 | 18 | 37 / 57 | 4 | 4 | 6 |
-| [MBTA Go](https://github.com/mbta/mobile_app) | native | 2.2.2 | 9 | 7 / 15 | 5 | 4 | 5 |
-| [Joplin](https://github.com/laurent22/joplin) | React Native | 3.7.14 | 16 | 36 / 61 | 6 | 3 | 5 |
-| [Open Food Facts](https://github.com/openfoodfacts/smooth-app) | Flutter | 4.24.0 | 58 | 21 / 33 | 7 | 2 | 5 |
+| App | Built with | Version | Screens in source | Completed / in scope | Rules that fail | To look at | No problem found | Not checked |
+|---|---|---|---|---|---|---|---|---|
+| [Wikipedia](https://github.com/wikimedia/apps-android-wikipedia) | native | 50619-r-2026-11-18 | 113 | 42 / 56 | 6 | 4 | 3 | 1 |
+| [Pocket Casts](https://github.com/Automattic/pocket-casts-android) | native | 8.26 | 126 | 56 / 85 | 7 | 3 | 3 | 1 |
+| [OneBusAway](https://github.com/OneBusAway/onebusaway-android) | native | 26.4.2 | 18 | 37 / 57 | 4 | 4 | 5 | 1 |
+| [MBTA Go](https://github.com/mbta/mobile_app) | native | 2.2.2 | 9 | 7 / 15 | 5 | 4 | 5 | 0 |
+| [Joplin](https://github.com/laurent22/joplin) | React Native | 3.7.14 | 16 | 36 / 61 | 6 | 3 | 5 | 0 |
+| [Open Food Facts](https://github.com/openfoodfacts/smooth-app) | Flutter | 4.24.0 | 58 | 21 / 33 | 7 | 2 | 5 | 0 |
+
+A rule is "not checked" when the one module that covers it missed a journey: motion on
+1 of Wikipedia's 42 (2.2.2), the screen reader check on 1 of Pocket Casts' 56 (2.5.8) and
+on 1 of OneBusAway's 37 (1.1.1).
 
 What did not complete is mostly one of three things: the safety guard stopped a step
 that would send, publish, pay, install or delete (MBTA Go's "Call MBTA customer support",
 Joplin's "Record an audio note"); the journey left the app (a share sheet, the dialer, a
 browser); or the app lacks what research expected (MBTA Go has no language setting).
 
-Every app failed at least four rules. Text contrast (1.4.3) failed in all six, and text
+In every app at least four rules had findings against them. Text contrast (1.4.3) failed in all six, and text
 that does not grow (1.4.4) in five. No app had a finding against pointer gestures (2.5.1).
 Each walk is one build on one emulator: a different phone, region or build can differ.
 

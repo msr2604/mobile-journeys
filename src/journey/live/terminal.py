@@ -83,6 +83,9 @@ def _lines(state: dict[str, Any], width: int) -> str:
                      f"{source.get('screens_safety', 0)} are behind a safety limit"
                      + (f", {source['screens_unseen']} are screens the referee cannot "
                         "tell apart" if source.get("screens_unseen") else "") + ")")
+    if not source and (state.get("app") or {}).get("has_source") is False:
+        lines.append("  coverage: unavailable (no source code for this app, so there is no "
+                     "list of screens to measure against)")
     if coverage:
         walks = coverage.get("walks", 1)
         lines.append(f"  covered{f' across {walks} walks' if walks > 1 else ''}: "

@@ -64,9 +64,11 @@ device and is several times faster. The fast one is optional; if it dies mid-run
 emulator snapshot load kills it) it reconnects once and then hands over to the plain one.
 
 The boundaries on this page are checked, not just described: `tests/test_architecture.py`
-reads every import and fails when research imports the source reader or the explorer,
-when the explorer imports the source map, when anything but `pipeline.py` picks a real
-tool, or when the dashboard imports more than each stage's records.
+reads every import in this repository and fails when anything but `pipeline.py` picks a
+real tool, when the dashboard imports more than each stage's records, or when a part uses
+one it is not listed for. The rules about research, the explorer and the guard (research
+never reads the source, the explorer never sees the source map) are checked by the same
+kind of test in their own repositories.
 
 iOS is source-count only today: research and the source reader work for iOS, and nothing
 walks an iOS app. Adding iOS driving means one new `Device` adapter in `device/ios/` (empty
@@ -264,11 +266,11 @@ folder layout as its input and output:
 | [mobile-a11y-lens](https://github.com/msr2604/mobile-a11y-lens) | the module contract and the seven modules | `a11y-lens shot screen.png` |
 | mobile-journeys (this repository) | the program, the dashboard, coverage, the builder, scoring, lessons, telemetry | `journey` |
 
-`tests/test_architecture.py` still holds one map of who may use whom (`ALLOWED`) for the
-whole program: a part keeps its name in it wherever it lives (`journey_core.screen` is the
-part `screen`), and the test fails when a part imports anything else, or when two parts
-would depend on each other. Rules about a package's insides are checked in its own
-repository.
+`tests/test_architecture.py` holds the map of who may use whom (`ALLOWED`) for the parts
+in this repository: a part they use keeps its name in it wherever it lives
+(`journey_core.screen` is the part `screen`), and the test fails when a part imports
+anything else, or when two parts would depend on each other. Rules about a package's
+insides are checked in its own repository.
 
 | Part | Folder | Its job | Uses | Lives in |
 |---|---|---|---|---|

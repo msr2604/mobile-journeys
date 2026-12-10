@@ -108,7 +108,9 @@ def app_state(ws: Workspace, app: App, platform: Platform, run_id: str = "",
                                     or bool(journey.get("app_note")))
     return {
         "app": {"id": app.id, "name": app.name, "kind": app.kind, "platform": platform.value,
-                "account": app.account, "first_party": [*app.sites, *STORES]},
+                "account": app.account, "first_party": [*app.sites, *STORES],
+                # no repository for this platform: coverage cannot be measured at all
+                "has_source": bool(app.repo(platform))},
         "book": book,
         "estimate": _estimate(book),
         "lessons": _lessons(ws),
@@ -528,7 +530,8 @@ def _results(space: AppSpace, judged_on: JudgedOn | None = None) -> dict[str, An
     walk it was judged on and whether it is out of date, and `out_of_date` counts those
     (None without it). It reads the app's own list as saved: not the one shown, which may
     have been made to show an earlier run. `judged_on` also leaves out the results of
-    journeys that do not count (no longer completed), and works the scorecard out again."""
+    journeys that do not count (no longer completed), works the scorecard out again, and
+    reads each verdict in today's words (a file saved before 0.2.2 says "passes")."""
     found = _read_json(space.results)
     stale = judged_on(space, found) if judged_on is not None and found else None
     if not found.get("journeys"):

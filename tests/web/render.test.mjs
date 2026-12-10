@@ -146,6 +146,10 @@ test("a few numbers are tiles; the rest is one click away", () => {
   assert.match(numbersFold(s, 0, new Set()), /^<details data-key="more"><summary>More numbers<\/summary><ul><li>/);
   assert.match(numbersFold(s, 0, new Set(["more"])), /^<details data-key="more" open>/);   // stays open when drawn again
   assert.match(moreNumbers(state([]), 0).join(" | "), /the source is not analysed/);
+  // an app with no source at all: coverage is said to be unavailable, on a tile too
+  const closed = {...state([]), app: {id: "x", has_source: false}};
+  assert.match(moreNumbers(closed, 0).join(" | "), /Coverage: unavailable \(no source code/);
+  assert.match(tiles(closed, 0), /<small>Screens covered<\/small><b>unavailable<\/b>/);
   assert.equal(tiles({...state([]), book: null, run: null}, 0), "");
   // coverage of several walks of the app, all together, says so
   const walks = {...s, coverage: {...s.coverage, walks: 2}};

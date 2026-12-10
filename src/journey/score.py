@@ -97,8 +97,10 @@ def init_key(path: Path, book: dict[str, Any]) -> tuple[int, int]:
         if j.get("status") in CLAIMED:
             entry.setdefault("shown", None)
             # the walk a hand-filled "shown" is about: the journey's last walk, kept with
-            # the answer; while nothing is decided it follows the newest walk
-            if entry.get("shown") is None or "shown_run" not in entry:
+            # the answer; while nothing is decided it follows the newest walk. A decided
+            # answer with no walk recorded is about an unknown walk: it gets none here,
+            # so it stays unscored until it is asked again (`shown_of`)
+            if entry.get("shown") is None:
                 entry["shown_run"] = str(j.get("run_id") or "")
     write_json(path, key)
     return len(entries), added

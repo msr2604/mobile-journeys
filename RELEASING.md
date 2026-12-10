@@ -27,17 +27,6 @@ by a workflow.
    <https://zenodo.org> with GitHub and switch the repository on there. Do this *before*
    the first release: only releases made afterwards are archived. The repository must be
    public for it.
-4. **You: the traffic token (optional).** GitHub keeps a repository's views and clones
-   for 14 days. The `traffic` workflow saves them daily to the `traffic` branch. It needs
-   a token it can read them with:
-   - *Settings → Developer settings → Personal access tokens → Fine-grained tokens →
-     Generate new token*
-   - Repository access: only `mobile-journeys`
-   - Repository permissions: **Administration: Read-only** (nothing else)
-   - Save it as the repository secret **`TRAFFIC_TOKEN`** (*Settings → Secrets and
-     variables → Actions*)
-
-   Without the secret the workflow runs, says the token is not set, and saves nothing.
 
 ## Each release
 

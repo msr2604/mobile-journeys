@@ -15,8 +15,8 @@ any module. For each rule that some module can speak to it says:
 - to look at: a module found something a person should look at, which does not by
   itself show the rule is broken (a control that may only need scrolling to, a text
   field whose edge is faint). The modules say which of their findings are which.
-- no problem found: the modules that cover it ran and found nothing
-- not checked: none of the modules that cover it ran
+- no problem found: a module that covers it ran in full and found nothing
+- not checked: no module that covers it ran in full; the row says how far each got
 
 It is a pure function over plain data. It runs no check, calls no model, and knows nothing
 of where the findings came from. A new module joins the scorecard by naming rules; nothing
@@ -100,6 +100,8 @@ class Row:
     journeys: int = 0                # how many journeys they show up in
     examples: list[str] = field(default_factory=list)
     covered_by: tuple[str, ...] = ()
+    why: str = ""                    # on a "not checked" row whose modules ran in part:
+    #                                  how far each got ("motion: 41 of 42 journeys")
 
     def to_dict(self) -> dict[str, Any]:
         return {**asdict(self), "covered_by": list(self.covered_by)}
@@ -108,7 +110,8 @@ class Row:
 @dataclass(frozen=True, slots=True)
 class Scorecard:
     rows: list[Row]
-    checks_run: tuple[str, ...]
+    checks_run: tuple[str, ...]      # every module that ran at all
+    partly: Mapping[str, str] = field(default_factory=dict)   # of those: not in full
 
     @property
     def counts(self) -> dict[str, int]:
@@ -117,7 +120,7 @@ class Scorecard:
 
     def to_dict(self) -> dict[str, Any]:
         return {"rows": [r.to_dict() for r in self.rows], "counts": self.counts,
-                "checks_run": list(self.checks_run),
+                "checks_run": list(self.checks_run), "partly": dict(self.partly),
                 "note": f"Evidence on {len(self.rows)} WCAG 2.2 rules, not a claim of "
                         "conformance: \"fails\" means a finding that breaks the rule, "
                         "\"to look at\" one that a person should judge, and no finding "
@@ -128,11 +131,15 @@ class Scorecard:
 Rules = Mapping[str, Mapping[str, tuple[str, ...]]]
 
 
-def build(evidence: list[Evidence], rules: Rules,
-          ran: set[str] | frozenset[str]) -> Scorecard:
+def build(evidence: list[Evidence], rules: Rules, ran: set[str] | frozenset[str],
+          partly: Mapping[str, str] | None = None) -> Scorecard:
     """Lay `evidence` against the rules. `rules`: for each module, the rules each of its
     kinds of finding bears on ({"colours": {"contrast": ("1.4.3",)}}). `ran`: the modules
-    that were run at all, which is what tells "no problem found" from "not checked"."""
+    that ran in full, which is what tells "no problem found" from "not checked".
+    `partly`: the modules that ran, but not in full, each with how far it got in a few
+    words ("41 of 42 journeys"). What they found counts; their rules stay "not checked",
+    and the row says why."""
+    partly = dict(partly or {})
     rows = []
     for c in CRITERIA:
         covers = tuple(sorted(module for module, kinds in rules.items()
@@ -145,14 +152,18 @@ def build(evidence: list[Evidence], rules: Rules,
         # the findings that break the rule are shown first: they are why it "fails"
         ordered = sorted(against, key=lambda e: not e.breaks)
         examples = list(dict.fromkeys(_example(e) for e in ordered))[:MAX_EXAMPLES]
+        # a module that ran in part says how far it got; "" when none of them ran at all
+        why = "; ".join(f"{m}: {partly.get(m, 'not run')}" for m in covers) \
+            if status == UNCHECKED and any(m in partly for m in covers) else ""
         rows.append(Row(id=c.id, name=c.name, level=c.level, means=c.means, status=status,
-                        # by screen too: a nameless button on two screens is two findings
-                        findings=len({(e.check, e.kind, e.where, e.detail) for e in against}),
-                        failing=len({(e.check, e.kind, e.where, e.detail) for e in against
+                        # not by `where`: it is the walk's own name for the screen, free
+                        # text, so one button on one screen would count once per wording
+                        findings=len({(e.check, e.kind, e.detail) for e in against}),
+                        failing=len({(e.check, e.kind, e.detail) for e in against
                                      if e.breaks}),
                         journeys=len({e.journey for e in against if e.journey}),
-                        examples=examples, covered_by=covers))
-    return Scorecard(rows=rows, checks_run=tuple(sorted(ran)))
+                        examples=examples, covered_by=covers, why=why))
+    return Scorecard(rows=rows, checks_run=tuple(sorted({*ran, *partly})), partly=partly)
 
 
 def markdown(card: Scorecard, title: str = "Accessibility scorecard") -> str:
@@ -162,15 +173,21 @@ def markdown(card: Scorecard, title: str = "Accessibility scorecard") -> str:
              f"{counts[FAILS]} rules with evidence against them, {counts[LOOK]} with "
              f"something to look at, {counts[CLEAR]} with no problem found, "
              f"{counts[UNCHECKED]} not checked. Checks run: "
-             f"{', '.join(card.checks_run) or 'none'}.", "",
+             f"{', '.join(_ran(m, card.partly) for m in card.checks_run) or 'none'}.", "",
              "| WCAG 2.2 | Level | In plain words | Result | Findings | Journeys | Example |",
              "|---|---|---|---|---|---|---|"]
     for r in card.rows:
         example = _cell(r.examples[0]) if r.examples else ""
-        lines.append(f"| {r.id} {_cell(r.name)} | {r.level} | {_cell(r.means)} | {r.status} | "
+        status = f"{r.status} ({_cell(r.why)})" if r.why else r.status
+        lines.append(f"| {r.id} {_cell(r.name)} | {r.level} | {_cell(r.means)} | {status} | "
                      f"{_found(r)} | {r.journeys or ''} | {example} |")
     lines += ["", f"_{card.to_dict()['note']}_"]
     return "\n".join(lines)
+
+
+def _ran(module: str, partly: Mapping[str, str]) -> str:
+    """A module in the "Checks run" line: one that did not run in full says how far."""
+    return f"{module} ({partly[module]})" if module in partly else module
 
 
 def _cell(text: str) -> str:

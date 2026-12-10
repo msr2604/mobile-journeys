@@ -1,5 +1,5 @@
-"""The repository's own housekeeping: the traffic archive, the package check, and the
-version, which is written in four places that must agree."""
+"""The repository's own housekeeping: the package check, the workflows, and the version,
+which is written in four places that must agree."""
 
 import importlib.util
 import io
@@ -10,7 +10,6 @@ import tarfile
 import zipfile
 from pathlib import Path
 from types import ModuleType
-from typing import Any
 
 import pytest
 
@@ -29,60 +28,15 @@ def script(name: str) -> ModuleType:
     return module
 
 
-# ---- the traffic archive ----------------------------------------------------------------------
-def test_traffic_days_are_added_and_a_newer_number_replaces_an_older_one(
-        tmp_path: Path) -> None:
-    traffic = script("traffic")
-    answer = {"count": 9, "uniques": 4, "views": [
-        {"timestamp": "2026-11-27T00:00:00Z", "count": 5, "uniques": 2},
-        {"timestamp": "2026-11-28T00:00:00Z", "count": 4, "uniques": 2}]}
-    first = traffic.parse(answer, "views")
-    assert first == {"2026-11-27": (5, 2), "2026-11-28": (4, 2)}
-    path = tmp_path / "views.csv"
-    traffic.write(path, first)
-    assert path.read_text() == "date,count,uniques\n2026-11-27,5,2\n2026-11-28,4,2\n"
-    later = {"2026-11-28": (11, 6), "2026-11-29": (3, 1)}    # the 28th had still been growing
-    kept = traffic.merge(traffic.read(path), later)
-    assert kept == {"2026-11-27": (5, 2), "2026-11-28": (11, 6), "2026-11-29": (3, 1)}
-    assert list(kept) == sorted(kept)                        # in date order, whatever came first
-    assert traffic.read(tmp_path / "missing.csv") == {}
-    assert traffic.parse({"message": "Not Found"}, "views") == {}
-
-
-def test_a_token_github_turns_away_says_what_to_fix_not_a_traceback(
-        monkeypatch: Any, tmp_path: Path, capsys: Any) -> None:
-    traffic = script("traffic")
-    monkeypatch.setenv("TRAFFIC_TOKEN", "t")
-    monkeypatch.setenv("GITHUB_REPOSITORY", "owner/name")
-
-    def not_found(repo: str, kind: str, token: str) -> None:
-        raise traffic.urllib.error.HTTPError("u", 404, "Not Found", {}, None)
-
-    monkeypatch.setattr(traffic, "fetch", not_found)
-    assert traffic.main(["traffic.py", str(tmp_path)]) == 1
-    said = capsys.readouterr().err
-    assert "cannot read the traffic of owner/name" in said
-    assert "Administration" in said
-
-
-def test_the_traffic_script_does_nothing_without_a_token(monkeypatch: Any,
-                                                         tmp_path: Path) -> None:
-    traffic = script("traffic")
-    monkeypatch.delenv("TRAFFIC_TOKEN", raising=False)
-    monkeypatch.setenv("GITHUB_REPOSITORY", "owner/name")
-    assert traffic.main(["traffic.py", str(tmp_path)]) == 2
-    assert list(tmp_path.iterdir()) == []
-
-
 NETWORK = re.compile(r"^\s*(?:import|from)\s+(urllib\.request|http\.client|requests|httpx|"
                      r"aiohttp|socket|anthropic)\b", re.MULTILINE)
 
 
 def test_the_tool_itself_reports_its_use_nowhere_of_its_own() -> None:
-    """Traffic is read from GitHub about the repository. Within journey, the one part that
-    reaches out over the network is telemetry's sender, which sends only to the address a
-    person set (docs/TELEMETRY.md): it holds no address of its own. (Reading public pages
-    is the finder's job and calling a model the core's; each lives in its own package.)"""
+    """Within journey, the one part that reaches out over the network is telemetry's
+    sender, which sends only to the address a person set (docs/TELEMETRY.md): it holds no
+    address of its own. (Reading public pages is the finder's job and calling a model the
+    core's; each lives in its own package.)"""
     source = ROOT / "src" / "journey"
     callers = {path.relative_to(source).as_posix() for path in source.rglob("*.py")
                if NETWORK.search(path.read_text(encoding="utf-8"))}
@@ -146,12 +100,10 @@ def test_the_version_is_the_same_everywhere_it_is_written() -> None:
 
 def test_the_workflows_name_what_the_documents_tell_a_maintainer_to_set_up() -> None:
     release = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
-    traffic = (ROOT / ".github/workflows/traffic.yml").read_text(encoding="utf-8")
     guide = (ROOT / "RELEASING.md").read_text(encoding="utf-8")
     assert "environment: pypi" in release
     assert "id-token: write" in release
     assert "password" not in release.replace("No password", "")   # nothing is stored
-    assert "secrets.TRAFFIC_TOKEN" in traffic
     # what is published cannot be taken back: the released commit is tested first, and the
     # action that publishes is named by a commit, not by a tag or branch that can move
     assert re.search(r"build:\n\s+needs: check\n", release)
@@ -160,10 +112,7 @@ def test_the_workflows_name_what_the_documents_tell_a_maintainer_to_set_up() -> 
     publish = re.search(r"uses: pypa/gh-action-pypi-publish@(\S+)", release)
     assert publish is not None
     assert re.fullmatch(r"[0-9a-f]{40}", publish.group(1)), publish.group(1)
-    # the token goes to the steps that use it, not to every step of the job
-    job_env = re.search(r"runs-on: \S+\n\s+env:", traffic)
-    assert job_env is None
-    for named in ("`pypi`", "`release.yml`", "`TRAFFIC_TOKEN`", "Administration: Read-only"):
+    for named in ("`pypi`", "`release.yml`"):
         assert named in guide, named
 
 

@@ -249,8 +249,50 @@ def test_doctor_names_the_risk_of_an_account_on_the_phone(monkeypatch: pytest.Mo
     assert "an account" in signed_in.detail
     assert "com.google" in signed_in.detail
     assert "signs itself in" in signed_in.detail
+    assert "refuse to delete or clear" in signed_in.detail    # what a walk really does
+    assert "deletes there is real" not in signed_in.detail
     Phone.kinds = ()
     signed_out = doctor._signed_out()
     assert signed_out.ok
     assert not signed_out.note
     assert "no account" in signed_out.detail
+
+
+def test_no_walk_leaves_out_the_walk_stage(monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+                                           capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.setenv("JOURNEY_HOME", str(tmp_path))
+
+    def never(*args: Any, **kwargs: Any) -> None:
+        raise AssertionError("the phone is not walked with --no-walk")
+
+    monkeypatch.setattr(pipeline, "explore", never)
+    assert cli.main(["build", "wikipedia", "--with", "walk", "--no-walk"]) == 0
+    assert "--no-walk" in capsys.readouterr().out
+
+
+def test_run_says_it_ran_no_accessibility_check_and_what_to_run_next(
+        monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+        capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.setenv("JOURNEY_HOME", str(tmp_path))
+    monkeypatch.setenv("JOURNEY_TELEMETRY", "off")
+    done = argparse.Namespace(journeys=3, rounds=1, probes=2, stopped="no new journey")
+    walked = argparse.Namespace(moves=12, stopped="walked the named journeys")
+    monkeypatch.setattr(pipeline, "check_phone", lambda *a, **k: None)
+    monkeypatch.setattr(pipeline, "research", lambda ctx: done)
+    monkeypatch.setattr(pipeline, "analyze_source", lambda *a, **k: argparse.Namespace(
+        summary=lambda: {}, notes=[]))
+    monkeypatch.setattr(cli, "_source_line", lambda summary: "source: counted")
+    monkeypatch.setattr(pipeline, "explore", lambda *a, **k: walked)
+    assert cli.main(["run", "wikipedia"]) == 0
+    last = capsys.readouterr().out.strip().splitlines()[-1]
+    assert "accessibility checks have not been run" in last
+    assert last.endswith("Next: journey build wikipedia")
+    # and before anything is run: the help says it too
+    with pytest.raises(SystemExit):
+        cli.main(["--help"])
+    listed = " ".join(capsys.readouterr().out.split())
+    assert "It does not run the accessibility checks: `journey build APP` does" in listed
+    readme = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
+    assert "journey run wikipedia       # finds the journeys and walks them: no " \
+           "accessibility checks yet" in readme
+    assert "journey build wikipedia     # the accessibility checks" in readme

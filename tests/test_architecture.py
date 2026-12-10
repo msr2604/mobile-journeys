@@ -1,13 +1,21 @@
 """The module boundaries that docs/ARCHITECTURE.md promises, checked from the imports.
 
-These rules are what keeps the design honest as the code grows: research never reads the
-app's source, the explorer never sees the measuring stick, only the composition root picks
-real tools, and the dashboard only reads.
+These rules are what keeps the design honest as the code grows: only the composition root
+picks real tools, the dashboard only reads, telemetry is handed facts, and each part uses
+only what the map (`ALLOWED`) lists for it.
+
+They are about the parts in this repository. Research, the explorer, the phone, the guard,
+the journey list and the modules live in packages of their own, and the rules about their
+insides (research never reads the app's source, the explorer never sees the measuring
+stick) are checked there. A rule here that names a part with no file here would pass on
+nothing, so `offenders` refuses one.
 """
 
 import ast
 import importlib.util
 from pathlib import Path
+
+import pytest
 
 SRC = Path(__file__).resolve().parents[1] / "src" / "journey"
 # Parts that grew into packages of their own keep their part names here, so one map of
@@ -101,28 +109,29 @@ def uses(module: str, *targets: str) -> set[str]:
             if any(i == f"journey.{t}" or i.startswith(f"journey.{t}.") for i in IMPORTS[module])}
 
 
+PARTS = {package(m) for m in IMPORTS}         # the parts that have a file in this repository
+
+
 def offenders(modules_in: str, *targets: str) -> dict[str, set[str]]:
+    """The files of the part `modules_in` that import one of `targets`, with what they
+    import. The part must be one of this repository's: a rule about files that are not
+    here looks at nothing, and could never fail."""
+    assert modules_in in PARTS, f"no part {modules_in!r} here: this rule would pass on nothing"
     return {m: hit for m in IMPORTS if package(m) == modules_in and (hit := uses(m, *targets))}
 
 
-def test_research_never_reads_the_app_or_its_source() -> None:
-    assert offenders("research", "source", "explore", "device", "coverage", "safety",
-                     "live", "lessons", "pipeline") == {}
-
-
-def test_the_explorer_never_sees_the_source_map_or_the_research_code() -> None:
-    assert offenders("explore", "source", "research", "live", "lessons", "pipeline") == {}
+def test_a_rule_about_a_part_that_is_not_here_is_refused() -> None:
+    """The explorer, research and the guard moved to packages of their own: a rule that
+    still named one here would look at no file."""
+    for gone in ("explore", "research", "safety", "book", "device", "llm"):
+        with pytest.raises(AssertionError, match="would pass on nothing"):
+            offenders(gone, "pipeline")
 
 
 def test_the_lower_layers_know_nothing_of_the_stages_above_them() -> None:
     stages = ("research", "explore", "live", "lessons", "pipeline", "cli")
-    for layer in ("book", "device", "llm", "safety", "source", "coverage"):
+    for layer in ("source", "coverage", "scorecard", "score", "telemetry"):
         assert offenders(layer, *stages) == {}, layer
-
-
-def test_the_journey_list_and_the_guard_stand_alone() -> None:
-    assert offenders("book", "llm", "device", "safety", "source", "coverage") == {}
-    assert offenders("safety", "llm", "book", "source", "coverage") == {}
 
 
 def public_names(module: str) -> set[str]:
@@ -234,10 +243,11 @@ def test_nothing_reaches_back_into_the_pipeline_or_the_command_line() -> None:
             assert uses(module, "pipeline", "cli") == set(), module
 
 
-# Every part of journey and what it may import from the rest. A part can be lifted into a
-# repository of its own together with what it lists here (and what those list), and
-# nothing else; docs/ARCHITECTURE.md, "Parts and how to split them", says which parts are
-# meant to stand alone. A new import between parts must be added here on purpose.
+# Every part in this repository and what it may import from the rest of the program. A
+# part can be lifted into a repository of its own together with what it lists here (and
+# what those list), and nothing else; docs/ARCHITECTURE.md, "Parts and how to split them",
+# says which parts are meant to stand alone. A new import between parts must be added here
+# on purpose.
 KERNEL = {"errors", "catalog", "workspace", "book"}      # the journey list and where it lives
 # The modules: each one capability, in a package of its own, following a11y_lens.module.
 MODULES = {"screenreader", "colors", "layout", "words", "keys", "motion", "localization"}
@@ -248,46 +258,22 @@ STAGES_AND_BELOW = KERNEL | CHECKS | {
     "telemetry",
     "record", "screen", "source", "stopping"}
 ALLOWED: dict[str, set[str]] = {
-    # shared, depending on (almost) nothing
-    "errors": set(), "screen": set(), "imaging": set(), "stopping": set(),
-    # what differs from Android to iOS (ids, system packages, kinds of control), on top
-    # of the screen types and nothing else
-    "platform": {"screen"},
-    "catalog": {"errors"}, "workspace": {"catalog"}, "book": {"errors", "workspace"},
-    "record": {"book", "imaging", "screen", "workspace"},    # the step log of one walk
-    "config": {"errors"},
+    # what a part may use, by part name; the parts used that live in a sister package keep
+    # their name ("book" is journey_core.book, "explore" is journey_walker.explore)
+    "catalog": {"errors"},
+    # the settings; how JOURNEY_BACKEND is read is journey_core.llm's rule, for every tool
+    "config": {"errors", "llm"},
     # what a running command says it is doing: a small file next to the journey list
     "activity": {"book", "errors", "workspace"},
-    # ports and their adapters
-    "llm": {"errors", "imaging"},
-    "device": {"errors", "screen", "platform"},    # the Android adapter reads its
-    #                                                  profile (which classes scroll)
-    # the stages and checks, each standing on the shared parts only
-    "safety": {"screen", "platform"},
     "source": {"catalog", "errors"},          # a bridge to mobile-screen-graph
     "coverage": {"screen", "source"},       # the screen types and the source map's types
-    "research": KERNEL | {"journey", "llm", "stopping"},
-    "explore": KERNEL | {"device", "imaging", "llm", "platform", "record", "safety",
-                         "screen", "stopping"},
     "lessons": {"book", "errors", "llm"},
     "score": {"book", "errors"},
     # what journey records of its own use: it is handed plain facts by the program and
     # never reads a book, a step log or a lesson signal itself
     "telemetry": {"workspace"},
-    # the modules: one contract, and each module standing on it, the screen types, (where
-    # it reads a platform's names) the platform profiles and (where it uses a model) the
-    # model interface. None knows another module.
-    "module": {"screen", "llm", "platform"},
-    "screenreader": {"screen", "llm", "module", "platform"},
-    "colors": {"screen", "llm", "module", "platform"},
-    "layout": {"screen", "llm", "module"},
-    "words": {"screen", "llm", "module"},
-    "localization": {"screen", "llm", "module"},
-    "keys": {"screen", "module"},
-    "motion": {"screen", "module"},
     "scorecard": set(),
-    # the one list of every module, and the builder that feeds picked modules their walks
-    "modules": MODULES | {"errors", "module"},
+    # the builder feeds picked modules their walks; it is handed them, and knows none
     "builder": KERNEL | {"explore", "imaging", "module", "platform", "record", "scorecard",
                          "screen"},
     # the views and the program around them
@@ -300,6 +286,11 @@ ALLOWED: dict[str, set[str]] = {
     "__main__": {"cli"},
     "__init__": set(),                     # the package itself: its version and nothing else
 }
+
+
+def test_the_map_has_a_row_for_every_part_here_and_for_no_other() -> None:
+    """A row for a part with no file in this repository is a rule about nothing."""
+    assert set(ALLOWED) == PARTS, set(ALLOWED) ^ PARTS
 
 
 def parts_used(module: str) -> set[str]:
@@ -331,13 +322,6 @@ def test_no_two_parts_depend_on_each_other() -> None:
         reach(part, frozenset({part}))
 
 
-def test_the_guard_stands_alone_with_the_screen_types() -> None:
-    """The safety guard is the part most likely to be used on its own: with the screen
-    types and the platform profiles, and nothing more."""
-    assert all(parts_used(m) <= {"screen", "platform"} for m in IMPORTS
-               if package(m) == "safety")
-
-
 def test_telemetry_is_handed_facts_and_reads_no_record_itself() -> None:
     """What journey records of its own use is built from plain numbers the program hands
     it: it never opens a journey list, a step log, a lesson or a score, never a model or a
@@ -348,26 +332,11 @@ def test_telemetry_is_handed_facts_and_reads_no_record_itself() -> None:
                      "source", "research", "live") == {}
 
 
-def test_the_explorer_never_sees_the_measuring_stick() -> None:
-    assert offenders("explore", "coverage") == {}
-
-
-def test_the_explorer_knows_the_phone_by_its_interface_only() -> None:
-    """It is handed a `Device` and gets plain data back; no platform's adapter, nor the
-    parsers of a platform's own output, is ever imported by it."""
-    assert offenders("explore", "device.android", "device.ios") == {}
-
-
 def test_the_builder_and_the_dashboard_know_no_module() -> None:
     """The builder is handed picks and the dashboard a list: neither imports a module or
     the list of them, so a new module needs no change in either."""
     assert offenders("builder", *MODULES, "modules") == {}
     assert offenders("live", *MODULES, "modules", "module", "builder") == {}
-
-
-def test_the_explorer_knows_no_module() -> None:
-    """A walk is given a way of perceiving and probes from outside; it never imports them."""
-    assert offenders("explore", *CHECKS, "module", "modules", "builder") == {}
 
 
 INPUT_METHODS = ("tap", "long_press", "swipe", "type_text", "clear_text", "press_back",

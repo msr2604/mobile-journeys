@@ -196,6 +196,10 @@ The accessibility modules name the WCAG 2.2 rules their findings bear on, and th
 scorecard lays every finding against those rules: **fails** (a serious or blocking
 finding), **to look at** (only minor ones: something a person should judge, which does
 not by itself show the rule is broken), **no problem found**, or **not checked**.
+A rule reads "no problem found" only when a module that covers it judged every completed
+journey of the list. A module that judged some of them leaves the rule "not checked",
+and the row says how far it got ("motion: 41 of 42 journeys"). A finding is counted once,
+however many screens or journeys show it; the row says in how many journeys it turned up.
 
 Modules use the same model as the rest (`JOURNEY_MODEL`) at medium effort
 (`JOURNEY_ACCESS_EFFORT`). What it costs depends on the app and on the model's prices,
@@ -206,12 +210,15 @@ minutes and $0.45 (a model call for every move). The second pass along the same 
 keeping dark mode, the largest text, French and motion, took about three minutes and
 $0.21: five of its moves were replayed, and the model made six (confirming the app is
 ready, where a picture had closed a panel, and judging the end). A whole walk adds up: the
-walk of all 64 Wikipedia journeys took 3 h 03 min and $53.60. Every run's own cost is on
+walk of all 64 Wikipedia journeys took 3 h 03 min and $53.60, for the walk alone (research
+and the modules come on top). Every run's own cost is on
 the dashboard.
 
 What the screen reader says is simulated in code, from the screen's tree, not heard from a
-real one. Measured against TalkBack on 20 native Wikipedia screens it makes 249 of
-TalkBack's 250 stops, in the same order, and no stop TalkBack does not make. That says
+real one. Measured against TalkBack on 20 native Wikipedia screens (the ones it was adjusted
+on) it makes 249 of TalkBack's 250 stops, in the same order, and no stop TalkBack does not
+make. That shows it still matches those screens, not how it does on an app it has not
+seen. It says
 nothing of Flutter screens, screens drawn mostly by Compose, or web content; it does not
 read web content (so nothing inside a web page is judged), headings or the hints TalkBack
 adds

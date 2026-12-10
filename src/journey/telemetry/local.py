@@ -2,6 +2,7 @@
 `<workspace>/telemetry/events.jsonl`, read back by `journey usage` and `journey share
 --preview`. Nothing here sends anything."""
 
+import fcntl
 import json
 import math
 import os
@@ -64,17 +65,28 @@ MAX_BYTES = 1_000_000                # the record kept: past this, the older hal
 
 def append(workspace: Workspace, envelope: dict[str, Any]) -> None:
     """Add one event. The record stays under MAX_BYTES: once past it, the older half of
-    it is dropped (it is read back whole on every send, for the counters' totals)."""
+    it is dropped (it is read back whole on every send, for the counters' totals).
+
+    Adding and trimming happen under one lock on a file beside the record, so several
+    journey commands ending together each keep their event and none reads a record that
+    is half replaced."""
     path = workspace.telemetry
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8") as f:
-        f.write(json.dumps(envelope, ensure_ascii=False, sort_keys=True) + "\n")
-    if path.stat().st_size > MAX_BYTES:
-        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-        kept = lines[len(lines) // 2:]
-        part = path.with_name(path.name + ".part")
-        part.write_text("".join(line + "\n" for line in kept), encoding="utf-8")
-        os.replace(part, path)           # all at once: never half a record
+    line = json.dumps(envelope, ensure_ascii=False, sort_keys=True) + "\n"
+    with path.with_name(path.name + ".lock").open("w", encoding="utf-8") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)         # let go when the file is closed
+        with path.open("a", encoding="utf-8") as f:
+            f.write(line)
+        if path.stat().st_size > MAX_BYTES:
+            lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+            kept = lines[len(lines) // 2:]
+            # a name of this writer's own: no two processes ever write the same part file
+            part = path.with_name(f"{path.name}.{os.getpid()}.{secrets.token_hex(4)}.part")
+            try:
+                part.write_text("".join(row + "\n" for row in kept), encoding="utf-8")
+                os.replace(part, path)           # all at once: never half a record
+            finally:
+                part.unlink(missing_ok=True)     # left only when the write failed
 
 
 def read(workspace: Workspace, last: int = 0) -> list[dict[str, Any]]:

@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 from a11y_lens import modules
 from journey_core.book import write_json
-from journey_core.errors import ConfigError, NotRestoredError
+from journey_core.errors import ConfigError, DeviceError, NotRestoredError
 from journey_core.llm import Request
 from journey_core.testing import ONBOARDED, FakeLLM, FakePhone, FakeScreen, el
 from journey_core.workspace import Workspace
@@ -386,6 +386,75 @@ def test_a_phone_with_an_account_is_walked_with_one_warning_kept_with_the_run(
     signed_out = context(tmp_path / "out")
     pipeline.explore(signed_out, rewalk=True, llm=model(phone(), {}), device=phone())
     assert "accounts" not in run_extra(signed_out)
+
+
+def guards_made(monkeypatch: pytest.MonkeyPatch) -> list[Guard]:
+    """Every guard the walks below are given."""
+    made: list[Guard] = []
+    make = pipeline.guard_for
+
+    def keeping(*args: Any, **kwargs: Any) -> Guard:
+        made.append(make(*args, **kwargs))
+        return made[-1]
+
+    monkeypatch.setattr(pipeline, "guard_for", keeping)
+    return made
+
+
+@pytest.mark.parametrize("unreadable", [False, True])
+def test_a_walk_from_a_snapshot_says_once_why_it_will_not_delete(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
+        unreadable: bool) -> None:
+    """A phone with an account, or whose accounts cannot be read: the guard refuses
+    deletes though there is a snapshot. The walk says why and keeps it in run.json, on
+    the walk of the list and on a walk made for the modules."""
+    made = guards_made(monkeypatch)
+    ctx, device = context(tmp_path), phone()
+    set_up(device)
+    device.signed_in = ("com.google",)
+    device.save_snapshot("clean")
+    if unreadable:
+        def no_answer() -> tuple[str, ...]:
+            raise DeviceError("dumpsys account failed")
+        device.accounts = no_answer                           # type: ignore[method-assign]
+    with caplog.at_level("WARNING"):
+        pipeline.explore(ctx, rewalk=True, llm=model(device, {}), device=device,
+                         snapshot="clean")
+    said = [r.getMessage() for r in caplog.records
+            if r.getMessage() == pipeline.NOT_RESTORABLE]
+    assert len(said) == 1
+    assert "deleting and clearing are refused" in said[0]
+    assert "save the snapshot with no account" in said[0]
+    assert run_extra(ctx)["deletes"] == pipeline.NOT_RESTORABLE
+    assert [g.restorable for g in made] == [False]
+    pipeline.walk_for_modules(ctx, "by-ear", ("search",), llm=model(device, {}),
+                              device=device, snapshot="clean")
+    run = ctx.space.walk("by-ear").latest_run()
+    assert run is not None
+    assert json.loads(run.meta.read_text())["extra"]["deletes"] == pipeline.NOT_RESTORABLE
+    assert [g.restorable for g in made] == [False, False]
+
+
+def test_a_walk_that_may_delete_or_has_no_snapshot_says_nothing_about_deletes(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    made = guards_made(monkeypatch)
+    ctx, device = context(tmp_path / "clean"), phone()
+    set_up(device)
+    device.save_snapshot("clean")                             # no account on the phone
+    pipeline.explore(ctx, rewalk=True, llm=model(device, {}), device=device,
+                     snapshot="clean")
+    assert "deletes" not in run_extra(ctx)
+    assert made[-1].restorable
+    bare, signed_in = context(tmp_path / "bare"), phone()     # no snapshot: the guard's
+    signed_in.signed_in = ("com.google",)                     # own words are true
+    pipeline.explore(bare, rewalk=True, llm=model(signed_in, {}), device=signed_in)
+    assert "deletes" not in run_extra(bare)
+    assert not made[-1].restorable
+
+
+def test_the_account_warning_no_longer_says_deletes_are_real() -> None:
+    assert "deletes there is real" not in pipeline.SIGNED_IN
+    assert "to delete or clear" in pipeline.SIGNED_IN
 
 
 def french_by_the_phone(device: FakePhone, languages: list[str | None] | None = None) -> FakeLLM:

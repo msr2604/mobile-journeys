@@ -14,6 +14,7 @@ from journey.score import (
     read_key,
     score,
     second_looks,
+    shown_of,
 )
 
 
@@ -279,3 +280,56 @@ def test_an_answer_typed_at_the_missed_prompt_is_not_a_journeys_name(
     monkeypatch.setattr("builtins.input", lambda prompt: next(replies))
     assert main(["score", "wikipedia", "--fill"]) == 0
     assert (read_key(space / "answer_key.json") or {})["missed"] == ["Read offline"]
+
+
+def test_a_hand_filled_shown_answer_is_about_the_last_walk(tmp_path: Path) -> None:
+    path = tmp_path / "answer_key.json"
+    book = {"journeys": [{"id": "s", "name": "s", "status": "completed", "run_id": "run-7"}]}
+    init_key(path, book)
+    key = read_key(path)
+    assert key is not None
+    key["journeys"]["s"]["shown"] = True                     # a person fills it in by hand
+    path.write_text(json.dumps(key), encoding="utf-8")
+    entry = read_key(path)["journeys"]["s"]                  # type: ignore[index]
+    assert shown_of(entry, "run-7") is True
+    # walked again: the hand answer is about run-7, and is not taken for run-8
+    init_key(path, {"journeys": [{**book["journeys"][0], "run_id": "run-8"}]})
+    entry = read_key(path)["journeys"]["s"]                  # type: ignore[index]
+    assert shown_of(entry, "run-8") is None
+
+
+def test_an_old_decided_answer_with_no_walk_recorded_is_not_tied_to_todays_walk(
+        tmp_path: Path) -> None:
+    """A key filled in before answers named their walk: "shown" is decided, and nothing
+    says which walk it was about. `--init` and `--fill` must not say it is today's."""
+    path = tmp_path / "answer_key.json"
+    old = {"schema": 1, "how_to": "fill in every null", "missed": [], "journeys": {
+        "search": {"name": "Search", "real": True, "shown": True, "status": "completed"},
+        "saved": {"name": "Saved", "real": True, "shown": False, "status": "completed"},
+        "open": {"name": "Open", "real": None, "shown": None, "status": "completed"},
+        "feed": {"name": "Feed", "real": True, "status": "blocked"}}}
+    path.write_text(json.dumps(old), encoding="utf-8")
+    listed = {"journeys": [
+        {"id": "search", "name": "Search", "status": "completed", "run_id": "run-9"},
+        {"id": "saved", "name": "Saved", "status": "completed", "run_id": "run-9"},
+        {"id": "open", "name": "Open", "status": "completed", "run_id": "run-9"},
+        {"id": "feed", "name": "Feed", "status": "blocked", "run_id": "run-9"}]}
+    assert score(old, listed).checks == 0                    # about no known walk: unscored
+    assert init_key(path, listed) == (4, 0)
+    key = read_key(path)
+    assert key is not None
+    entries = key["journeys"]
+    assert "shown_run" not in entries["search"]              # decided: still about no walk
+    assert "shown_run" not in entries["saved"]
+    assert (entries["search"]["shown"], entries["saved"]["shown"]) == (True, False)
+    assert entries["open"]["shown_run"] == "run-9"           # undecided: follows the newest
+    after = score(key, listed)
+    assert after.checks == 0                                 # still not scored by guess
+    assert [(q.journey_id, q.field) for q in questions(key, listed)] == [
+        ("search", "shown"), ("saved", "shown"), ("open", "real"), ("open", "shown")]
+    # asked again and answered: now it is about run-9, and counts
+    answer(path, next(q for q in questions(key, listed) if q.journey_id == "search"), True)
+    key = read_key(path)
+    assert key is not None
+    assert key["journeys"]["search"]["shown_run"] == "run-9"
+    assert score(key, listed).checks == 1

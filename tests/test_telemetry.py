@@ -4,12 +4,17 @@ set it up, the preview is what would be sent, and a failed send never breaks a c
 No test here reaches the network: the sender is handed a fake, or a server on 127.0.0.1.
 """
 
+import _thread
+import fcntl
 import json
+import os
 import random
 import socket
 import ssl
 import threading
+import time
 import urllib.error
+import urllib.request
 from collections.abc import Iterator
 from dataclasses import fields
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -684,3 +689,190 @@ def test_an_endpoint_with_a_query_keeps_it_last_and_plain_http_with_a_key_is_war
                       Posts())
     assert caplog.text.count("plain http") == 1
     assert "SECRET" not in caplog.text
+
+
+def test_a_local_collector_is_reached_without_the_system_proxy(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    built: list[tuple[Any, ...]] = []
+
+    class Opener:
+        def open(self, *args: Any, **kwargs: Any) -> Any:
+            raise OSError("not sent in a test")
+
+    def build_opener(*handlers: Any) -> Opener:
+        built.append(handlers)
+        return Opener()
+
+    monkeypatch.setattr(urllib.request, "build_opener", build_opener)
+    for url in ("http://localhost:4318/v1/logs", "https://otlp.example.com/v1/logs"):
+        with pytest.raises(OSError, match="not sent in a test"):
+            otel._post(url, b"{}", {}, 1.0)
+    local_proxies = [h for h in built[0] if isinstance(h, urllib.request.ProxyHandler)]
+    remote_proxies = [h for h in built[1] if isinstance(h, urllib.request.ProxyHandler)]
+    assert len(local_proxies) == 1
+    assert local_proxies[0].proxies == {}
+    assert remote_proxies == []                    # a remote one may need the proxy
+
+
+def test_a_send_is_cut_off_at_its_time_however_slowly_the_reply_comes(
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(otel, "_warned", [])
+
+    def drip(*args: Any) -> int:
+        time.sleep(2)
+        return 200
+
+    began = time.monotonic()
+    assert not otel.send("https://otlp.example.com", "", [("v1/logs", {})], drip,
+                         timeout=0.2)
+    assert time.monotonic() - began < 1
+
+
+def test_ctrl_c_during_a_send_gives_it_up_at_once_and_raises_nothing(
+        monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
+    monkeypatch.setattr(otel, "_warned", [])
+
+    def hangs(*args: Any) -> int:
+        _thread.interrupt_main()                   # Ctrl-C, while the send is waited for
+        time.sleep(6)
+        return 200
+
+    began = time.monotonic()
+    try:
+        with caplog.at_level("WARNING"):
+            taken = otel.send("https://otlp.example.com", "", [("v1/logs", {})], hangs,
+                              timeout=6)
+    except KeyboardInterrupt:
+        pytest.fail("Ctrl-C during a telemetry send reached the command")
+    assert not taken
+    # well before the whole 6 seconds (a wide margin: a busy machine is not a failure)
+    assert time.monotonic() - began < 3
+    assert "logs not sent: interrupted" in caplog.text
+
+
+def test_ctrl_c_while_the_use_is_recorded_leaves_the_commands_result_alone(
+        monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+        capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.setenv("JOURNEY_HOME", str(tmp_path))
+
+    def interrupted(*args: Any) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(cli, "_record_use", interrupted)
+    assert cli.main(["apps"]) == 0                 # no traceback, and its own exit code
+    assert "wikipedia" in capsys.readouterr().out
+
+
+def test_the_telemetry_folder_is_never_committed(tmp_path: Path) -> None:
+    space = Workspace(tmp_path / "workspace")
+    space.home.mkdir(parents=True)                           # made by hand, before journey
+    telemetry.local.install_id(space)
+    assert (space.install.parent / ".gitignore").read_text(encoding="utf-8") == "*\n"
+
+
+def test_home_folders_with_spaces_and_short_tokens_are_scrubbed() -> None:
+    scrub = redact.scrub
+    assert scrub("/Users/Jane Doe/projects/x") == "~/projects/x"
+    assert "Doe" not in scrub("C:\\Users\\Jane Doe\\x")
+    assert scrub("ghp_ab12cd34") == "[token]"
+    assert scrub("key a1b2c3d4e5f6a7b8c9") == "key [token]"
+    assert scrub("claude-sonnet-4-5-20250929") == "claude-sonnet-4-5-20250929"
+    assert scrub("screen_read_median_s") == "screen_read_median_s"
+
+
+def test_an_own_apps_label_is_recorded_as_it_was_made() -> None:
+    """The label is journey's own salted hash, made to be recorded. Neither the rule for
+    short tokens nor the one for long numbers may take it out."""
+    assert redact.scrub("app-3f9c1a2b4d5e") == "app-3f9c1a2b4d5e"     # looks like a token
+    assert redact.scrub("app-123456789012") == "app-123456789012"     # looks like a number
+    assert redact.scrub("app-12ab34567890") == "app-12ab34567890"     # a number inside it
+    labels = [redact.app_label(f"com.acme.app{n}", False, "a salt") for n in range(2000)]
+    assert [label for label in labels if redact.scrub(label) != label] == []
+    label = labels[0]
+    assert redact.body("run_summary", {"app": label, "moves": 3}) == {"app": label, "moves": 3}
+    assert redact.body("score", {"app": label})["app"] == label
+    assert redact.body("benchmark", {"sources": [{"app": label, "screens": 4}]}) \
+        == {"sources": [{"app": label, "screens": 4}]}
+    assert redact.scrub(f"walk of {label} ended") == f"walk of {label} ended"
+    # only the label's own shape is kept: a longer run that starts like one is still a token
+    assert redact.scrub("app-3f9c1a2b4d5e6f708192") == "[token]"
+    assert redact.scrub("myapp-3f9c1a2b4d5e99") == "[token]"
+
+
+def test_the_events_file_stays_small(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(telemetry.local, "MAX_BYTES", 2_000)
+    space = Workspace(tmp_path)
+    for n in range(100):
+        telemetry.local.append(space, {"kind": "command", "n": n,
+                                       "body": {"command": "status"}})
+    assert space.telemetry.stat().st_size <= 2_100
+    kept = telemetry.local.read(space)
+    assert kept[-1]["n"] == 99                               # the newest is kept
+
+
+def test_an_event_is_added_and_the_file_trimmed_under_one_lock(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Another journey command is in the middle of adding its event (it holds the lock):
+    this one waits, and writes only when the other is done."""
+    space = Workspace(tmp_path)
+    telemetry.local.append(space, {"kind": "command", "n": 0, "body": {}})
+    done = threading.Event()
+
+    def add() -> None:
+        telemetry.local.append(space, {"kind": "command", "n": 1, "body": {}})
+        done.set()
+
+    lock = space.telemetry.with_name(space.telemetry.name + ".lock")
+    with lock.open("w", encoding="utf-8") as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        threading.Thread(target=add, daemon=True).start()
+        assert not done.wait(0.3)                            # it waits for the lock
+        assert [e["n"] for e in telemetry.local.read(space)] == [0]
+    assert done.wait(5)                                      # let go: now it is added
+    assert [e["n"] for e in telemetry.local.read(space)] == [0, 1]
+    # each trim writes a part file of its own, and leaves none behind
+    parts: list[str] = []
+    replace = os.replace
+
+    def seen(src: Any, dst: Any) -> None:
+        parts.append(Path(src).name)
+        replace(src, dst)
+
+    monkeypatch.setattr(telemetry.local, "MAX_BYTES", 300)
+    monkeypatch.setattr(telemetry.local.os, "replace", seen)
+    for n in range(2, 30):
+        telemetry.local.append(space, {"kind": "command", "n": n, "body": {}})
+    assert len(parts) > 1
+    assert len(set(parts)) == len(parts)
+    assert all(str(os.getpid()) in name for name in parts)
+    assert list(space.telemetry.parent.glob("*.part")) == []
+
+
+def test_commands_ending_together_each_keep_their_event(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(telemetry.local, "MAX_BYTES", 4_000)
+    space = Workspace(tmp_path)
+    failed: list[BaseException] = []
+
+    def writer(who: int) -> None:
+        try:
+            for n in range(120):
+                telemetry.local.append(space, {"kind": "command", "who": who, "n": n,
+                                               "body": {"command": "status"}})
+        except BaseException as err:
+            failed.append(err)
+
+    threads = [threading.Thread(target=writer, args=(who,)) for who in range(4)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(30)
+    assert failed == []                                      # no FileNotFoundError
+    lines = space.telemetry.read_text(encoding="utf-8").splitlines()
+    assert [json.loads(line)["kind"] for line in lines] == ["command"] * len(lines)
+    last = {}
+    for event in telemetry.local.read(space):
+        last[event["who"]] = event["n"]
+    newest = telemetry.local.read(space)[-1]
+    assert last[newest["who"]] == 119                        # the last one written is there
+    assert list(space.telemetry.parent.glob("*.part")) == []

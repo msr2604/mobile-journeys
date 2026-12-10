@@ -6,11 +6,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from journey_core.errors import ConfigError
+from journey_core.llm import BACKENDS, backend_from
 
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
-# Where model calls go: "plan" runs them through Claude Code on a signed-in Claude plan;
-# "api" sends them to the Anthropic API, billed per call to the key's account (opt-in).
-BACKENDS = ("plan", "api")
+# Where model calls go (BACKENDS): "plan" runs them through Claude Code on a signed-in
+# Claude plan; "api" sends them to the Anthropic API, billed per call to the key's account
+# (opt-in). The names, and how JOURNEY_BACKEND is read (`backend_from`), are
+# journey_core's, so every tool of the family reads it the same way.
 # How the app is put back between the journeys of a walk (journey.pipeline): its data
 # cleared ("clear"), or the emulator snapshot loaded again ("snapshot"). Loading a snapshot
 # many times in a row can crash some emulators' graphics, so clearing is the default.
@@ -112,7 +114,7 @@ def load_settings(env: dict[str, str] | None = None) -> Settings:
         return Settings(
             home=Path(e["JOURNEY_HOME"]).expanduser().absolute() if e.get("JOURNEY_HOME")
             else find_home(),
-            backend=e.get("JOURNEY_BACKEND", base.backend),
+            backend=backend_from(env=e),     # "API" is "api"; empty is the default
             model=e.get("JOURNEY_MODEL", base.model),
             effort=e.get("JOURNEY_EFFORT", base.effort),
             explore_effort=e.get("JOURNEY_EXPLORE_EFFORT", base.explore_effort),

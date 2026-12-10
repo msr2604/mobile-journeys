@@ -391,6 +391,52 @@ def test_two_builds_cannot_run_at_once_for_one_app(tmp_path: Path) -> None:
     run_modules(space, "words", FakeLLM(second), ("search",))
 
 
+def test_a_build_of_one_journey_does_not_speak_for_the_whole_app(tmp_path: Path) -> None:
+    """`journey build APP --journey search`: the other walked journey was not judged, so
+    no rule reads "no problem found" on its account, and the row says how far it got."""
+    space, _ = app_with_run(tmp_path)
+    one = run_modules(space, "keys", journey_ids=("search",))
+    assert of(one, "search", "keys")["verdict"] == "no problem found"
+    rows = {r["id"]: r for r in one["scorecard"]["rows"]}
+    assert (rows["2.5.1"]["status"], rows["2.5.1"]["why"]) == (
+        "not checked", "keys: 1 of 2 journeys")
+    assert one["scorecard"]["checks_run"] == ["keys"]       # it ran: it is listed
+    assert one["scorecard"]["partly"] == {"keys": "1 of 2 journeys"}
+    both = run_modules(space, "keys")
+    rows = {r["id"]: r for r in both["scorecard"]["rows"]}
+    assert (rows["2.5.1"]["status"], rows["2.5.1"]["why"]) == ("no problem found", "")
+    assert both["scorecard"]["partly"] == {}
+    # the views work the card out again, by the list as it stands now: the same rule
+    shown = builder.read_results(space)
+    builder.mark_judged_on(space, shown, BOOK, rules=RULES)
+    assert {r["id"]: r["status"] for r in shown["scorecard"]["rows"]}["2.5.1"] \
+        == "no problem found"
+    more = {"journeys": [*BOOK["journeys"], {"id": "new", "name": "New", "goal": "g",
+                                             "status": "completed", "run_id": "run-2"}]}
+    builder.mark_judged_on(space, shown, more, rules=RULES)  # a journey walked since
+    held = {r["id"]: r for r in shown["scorecard"]["rows"]}["2.5.1"]
+    assert (held["status"], held["why"]) == ("not checked", "keys: 2 of 3 journeys")
+
+
+def test_results_saved_with_the_old_word_are_shown_in_todays(tmp_path: Path) -> None:
+    """A results file from before 0.2.2 says "passes". The dashboard gets its results
+    through `mark_judged_on`, which reads them as a build does: "no problem found"."""
+    space = Workspace(tmp_path).app(APP, Platform.ANDROID)
+    app_with_run(space.root)
+    write_json(space.book, {"app": APP.id, "platform": "android", **BOOK})
+    run_modules(space, "keys", journey_ids=("search",))
+    saved = json.loads(space.results.read_text(encoding="utf-8"))
+    saved["journeys"]["search"]["results"]["keys"]["verdict"] = "passes"
+    space.results.write_text(json.dumps(saved), encoding="utf-8")
+    assert builder.read_results(space)["journeys"]["search"]["results"]["keys"]["verdict"] \
+        == "no problem found"
+    shown = app_state(Workspace(tmp_path), APP, Platform.ANDROID,
+                      judged_on=builder.mark_judged_on)["results"]
+    assert shown["journeys"]["search"]["results"]["keys"]["verdict"] == "no problem found"
+    assert "passes" not in json.dumps(shown)
+    assert "passes" in space.results.read_text(encoding="utf-8")   # the file is not touched
+
+
 def test_a_run_with_no_journey_to_judge_is_refused_plainly(tmp_path: Path) -> None:
     space = AppSpace(tmp_path)
     with pytest.raises(ConfigError, match="no journey to judge"):
@@ -1032,6 +1078,24 @@ def test_a_stop_asked_while_a_build_plans_is_not_cleared_by_its_first_walk(
     assert left == {"search": pipeline.STOPPED}
     assert device.inputs == []
     assert ctx.stop_requested()
+
+
+def test_a_stop_asked_in_an_earlier_stage_of_the_command_stops_the_build(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    ctx = workspace_with_a_walked_journey(tmp_path)
+    stop = ctx.space.root / "stop"
+    stop.write_text("", encoding="utf-8")
+    os.utime(stop, (ctx.began + 1, ctx.began + 1))           # asked after the command began
+    asked: list[bool] = []
+
+    def build(*args: Any) -> dict[str, Any]:
+        asked.append(args[-1]())                             # should_stop
+        return {"journeys": {}, "scorecard": {"counts": {}}}
+
+    monkeypatch.setattr(builder, "build", build)
+    monkeypatch.setattr(time, "time", lambda: ctx.began + 5)
+    pipeline.build(ctx, [], walk=False)
+    assert asked == [True]
 
 
 def test_walking_everything_again_forgets_nothing_when_the_phone_cannot_walk(

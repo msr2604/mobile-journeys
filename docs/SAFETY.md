@@ -14,9 +14,11 @@ that keep it harmless, and where each one is enforced.
    That the phone itself has no account is not required: an emulator is often signed in
    to Google so that apps can be installed from the store. When it has one, each walk says
    so once, with the risk (an app that signs itself in with the phone's account is walked
-   signed in, and what the agent saves, follows or deletes there is real), and keeps how
-   many and of which kinds in `run.json` (`accounts`, never their names); `journey doctor`
-   says it too. To be safe, remove the account before you save the snapshot.
+   signed in, and what the agent saves or follows there is real), and keeps how many and
+   of which kinds in `run.json` (`accounts`, never their names); `journey doctor` says it
+   too. On such a phone, and on one whose accounts could not be read, nothing is deleted
+   or cleared, also in a walk from a snapshot: the walk says so once and keeps the reason
+   in `run.json` (`deletes`). To be safe, remove the account before you save the snapshot.
 4. **A refusal is an answer.** The agent is told why an action was refused and picks
    another way, or ends the journey as "blocked" at the last safe screen.
 
@@ -35,7 +37,7 @@ that keep it harmless, and where each one is enforced.
 | Permission dialogs | only "deny" |
 | The system's own dialogs | on anything the system draws over the app, only deny, dismiss, close, back, no, skip and "got it" |
 | Paid context | "Subscribe", "Follow", "Continue" and similar are refused when the screen shows a price or a paid plan |
-| The user's data | "delete", "clear", "reset" only in a run started from an emulator snapshot, where the next run gets the app's local data back (not data the app keeps on a server, if it is signed in or syncs). Deleting the account: never |
+| The user's data | "delete", "clear", "reset" only in a run started from an emulator snapshot **and** on a phone read as having no account. The snapshot gives the next run the app's local data back, not data the app keeps on a server. With an account on the phone, or when its accounts could not be read, they are refused as in a run with no snapshot. Deleting the account: never |
 | Typing | 1 to 80 plain characters (a to z and plain signs: no accents, no control characters); no addresses, no links (also without "https://"), and no long numbers however they are spaced ("4242 4242 4242 4242", "+1 555-123-4567": six digits in all is long); never a field for a password, a code or a card, told by Android's password flag or by what the field calls itself (its id, its hint, or a placeholder drawn inside it), whatever was typed before, into any field; Enter only in a search field, told by a word of the field's own id or kind (never the app's package name) or by "search" in its hint, never by words typed into it earlier. The field is tapped first, and that tap is judged like any other, so nothing drawn over the field is pressed; then the screen is read once more, and the text goes only into the field that was tapped |
 | Clearing a field | emptying a text field (deleting what it holds) only in a field of the app under test where typing is allowed, never one for a password, a code or a card, by the same signs. It sends nothing: no Enter. The field is tapped first and judged as for typing, and the deleting goes only into the field that was tapped. Allowed because a field holding an old or wrong value cannot otherwise be put right: typed text must be 1 to 80 characters, so empty text stays refused |
 | The on-screen keyboard | never tapped. Its keys are not among the screen's elements, so a tap on one could not be judged (its Send key; a password typed key by key). The phone says where the keyboard begins; when it does not, the lower half of the screen is not tapped while the keyboard is up. Text goes in through typing, which is judged |
@@ -84,8 +86,11 @@ The limits, stated plainly:
 - The guard goes by words. A button that pays or publishes under a name it does not know
   ("Let's go") passes, unless a price, a question or an id beside it says more.
 - It is a guard for a signed-out walk on an emulator. It is not a reason to point journey
-  at an account that matters. Nothing checks that the app itself is signed out (an app
-  may sign itself in with the phone's account); the phone's accounts are only reported.
+  at an account that matters. Nothing checks that the app itself is signed out. The
+  phone's accounts are read, and an account there (or a list that could not be read)
+  stops deleting and clearing. An app signed in to its own service, with no account on
+  the phone, cannot be seen by this check: there a delete is allowed from a snapshot and
+  is real on the server. Save the snapshot with the app signed out.
 
 ## What is allowed on purpose
 

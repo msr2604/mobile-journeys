@@ -35,6 +35,7 @@ from journey.builder.plan import Picked
 from journey.builder.results import (
                                      build_of_run,
                                      builds_line,
+                                     counting,
                                      mark_judged_on,
                                      out_of_date_line,
                                      read_results,
@@ -43,6 +44,6 @@ from journey.builder.saved import CAPTURED, material, save_walk
 from journey.builder.steps import Material
 
 __all__ = ["CAPTURED", "Material", "Picked", "Rules", "Walker", "Watch", "build",
-           "build_of_run", "builds_line", "journeys_of", "judge_shot", "load_screen",
-           "mark_judged_on", "material", "out_of_date_line", "read_results", "save_walk",
-           "scorecard"]
+           "build_of_run", "builds_line", "counting", "journeys_of", "judge_shot",
+           "load_screen", "mark_judged_on", "material", "out_of_date_line", "read_results",
+           "save_walk", "scorecard"]

@@ -320,7 +320,8 @@ function ruleRow(r, ui) {
   return `<tr class="${r.status === "fails" ? "bad" : ""}"><td>${esc(r.means)}<br><span class="fine">${esc(r.id)} ${esc(r.name)} · level ${esc(r.level)}</span></td>` +
     `<td>${r.status === "fails" ? found : r.status === "to look at" ? `${verdictChip("", r.status)} ${found}` : verdictChip("", r.status)}` +
     (r.examples.length ? fold(`card:examples:${r.id}`, "examples", list(r.examples.map(esc)), ui) : "") +
-    (r.status === "not checked" ? `<br><span class="fine">run: ${esc((r.covered_by || []).join(", "))}</span>` : "") + `</td></tr>`;
+    // a module that ran on some journeys only says how far it got; else which to run
+    (r.status === "not checked" ? `<br><span class="fine">${esc(r.why || `run: ${(r.covered_by || []).join(", ")}`)}</span>` : "") + `</td></tr>`;
 }
 
 function ruleTable(rows, second, ui) {

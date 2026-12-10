@@ -118,6 +118,12 @@ def _words(text: str) -> str:
     return " ".join(re.findall(r"[a-z0-9]+", text.lower()))
 
 
+def _only_from(old: "Lesson", apps: tuple[str, ...]) -> bool:
+    """Every app on the lesson `old` is one of `apps` (the apps now asking), and there is
+    one: its wording is still theirs alone to change."""
+    return bool(old.apps) and set(old.apps) <= set(apps)
+
+
 def _run(sighting: dict[str, str]) -> tuple[str, ...]:
     """Which run a sighting is: reflecting on one run twice is one sighting, not two."""
     if sighting.get("run_id"):
@@ -165,9 +171,10 @@ class LessonBook:
         else to the family's open one (which takes the newer wording). A lesson a person has
         decided on keeps its decision and its wording, and takes only the sighting; a
         different proposal after a decision is a new lesson of its own, never swallowed.
-        Nor is another app's different proposal: the open one takes new wording only from
-        an app that already raised it, so "seen in 2 apps" means two apps asked for the
-        same change."""
+        Nor is another app's different proposal: the open one takes new wording only while
+        the app asking is the only app on it. Once two apps share a lesson its wording is
+        fixed, and a different proposal from either is a new lesson, so "seen in 2 apps"
+        means two apps asked for the same change."""
         with self._locked():
             return self._file(lesson)
 
@@ -176,7 +183,7 @@ class LessonBook:
         family = [i for i, old in enumerate(lessons) if _family(old.id) == lesson.id]
         same = [i for i in family if _words(lessons[i].proposal) == _words(lesson.proposal)]
         open_ = [i for i in family if lessons[i].decision is Decision.PROPOSED
-                 and (not lesson.apps or set(lesson.apps) & set(lessons[i].apps))]
+                 and (not lesson.apps or _only_from(lessons[i], lesson.apps))]
         if not same and not open_:
             taken = {lessons[i].id for i in family}
             ident, n = lesson.id, 2

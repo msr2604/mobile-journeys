@@ -4,11 +4,14 @@ the scorecard."""
 from typing import Any
 
 from a11y_lens import modules
+from a11y_lens.module import MODEL_FAILED
 from journey_core.llm import Request
 from journey_core.screen import Element, Observation
 from journey_core.testing import PNG, FakeClock, FakeLLM, el
 
+from journey import builder
 from journey.scorecard import CRITERIA, Evidence, build, markdown
+from journey.scorecard.card import CLEAR, UNCHECKED
 
 
 def screen(*elements: Element) -> Observation:
@@ -228,9 +231,91 @@ def test_a_module_joins_the_scorecard_by_naming_rules_alone() -> None:
         ("1.4.3", "fails", 1, ("mine",))]
 
 
+# ---- the scorecard, from a results file -------------------------------------------------------
+RULES = {"reader": {"unlabeled": ("4.1.2",)}}
 
 
+def result(verdict: str = "no problem found", findings: tuple[dict[str, Any], ...] = (),
+           module: str = "reader", **facts: Any) -> dict[str, Any]:
+    return {"module": module, "verdict": verdict, "findings": list(findings), "facts": facts}
 
 
+def row(results: dict[str, Any], rule: str = "4.1.2") -> Any:
+    card = builder.scorecard(results, RULES)
+    return next(r for r in card.rows if r.id == rule)
 
 
+def test_no_problem_found_needs_every_journey_judged_in_full() -> None:
+    both = {"journeys": {"a": {"name": "A", "results": {"reader": result()}},
+                         "b": {"name": "B", "results": {"reader": result()}}}}
+    assert row(both).status == CLEAR
+    one = {"journeys": {"a": {"name": "A", "results": {"reader": result()}},
+                        "b": {"name": "B", "results": {}}}}
+    assert row(one).status == UNCHECKED                     # B was never judged
+    failed = {"journeys": {"a": {"name": "A", "results": {"reader": result()}},
+                           "b": {"name": "B", "results": {
+                               "reader": result(**{MODEL_FAILED: 2})}}}}
+    assert row(failed).status == UNCHECKED                  # the model failed on B
+    unknown = {"journeys": {"a": {"name": "A", "results": {"reader": result()}},
+                            "b": {"name": "B", "results": {
+                                "reader": result("not checked")}}}}
+    assert row(unknown).status == UNCHECKED
+
+
+def test_no_problem_found_needs_every_journey_that_counts_not_only_those_with_a_result() -> None:
+    """`journey build APP --journey a` on an app with three walked journeys: b and c have
+    no entry at all, and still hold the rule back."""
+    one = {"journeys": {"a": {"name": "A", "results": {"reader": result()}}}}
+    assert row(one).status == CLEAR                         # no list given: a is all there is
+    card = builder.scorecard(one, RULES, journeys={"a", "b", "c"})
+    held = next(r for r in card.rows if r.id == "4.1.2")
+    assert (held.status, held.why) == (UNCHECKED, "reader: 1 of 3 journeys")
+    assert card.checks_run == ("reader",)                   # it did run, in part
+    table = markdown(card)
+    assert "not checked (reader: 1 of 3 journeys)" in table
+    assert "Checks run: reader (1 of 3 journeys)." in table
+    # a journey that does not count (walked again and blocked, or removed) says nothing
+    fails = result("fails", ({"kind": "unlabeled", "where": "Home", "detail": "no name"},))
+    gone = {"journeys": {**one["journeys"], "gone": {"name": "Gone", "results": {
+        "reader": fails}}}}
+    kept = next(r for r in builder.scorecard(gone, RULES, journeys={"a"}).rows
+                if r.id == "4.1.2")
+    assert (kept.status, kept.findings) == (CLEAR, 0)
+
+
+def test_checks_run_lists_every_module_that_ran_and_a_row_says_how_far_it_got() -> None:
+    rules = {"reader": {"unlabeled": ("4.1.2",)}, "motion": {"moves": ("2.2.2",)},
+             "keys": {"unreachable": ("2.1.1",)}}
+    results = {"journeys": {
+        "a": {"name": "A", "results": {"reader": result(), "motion": result(module="motion")}},
+        "b": {"name": "B", "results": {"reader": result(),
+                                       "motion": result("not checked", module="motion")}}}}
+    card = builder.scorecard(results, rules)
+    assert card.checks_run == ("motion", "reader")          # motion ran, on one journey
+    assert dict(card.partly) == {"motion": "1 of 2 journeys"}
+    rows = {r.id: r for r in card.rows}
+    assert (rows["2.2.2"].status, rows["2.2.2"].why) == (UNCHECKED, "motion: 1 of 2 journeys")
+    assert (rows["2.1.1"].status, rows["2.1.1"].why) == (UNCHECKED, "")   # keys never ran
+    assert rows["4.1.2"].status == CLEAR
+    saved = card.to_dict()
+    assert saved["partly"] == {"motion": "1 of 2 journeys"}
+    assert next(r for r in saved["rows"] if r["id"] == "2.2.2")["why"] \
+        == "motion: 1 of 2 journeys"
+    # a module with no verdict anywhere did not run at all
+    never = {"journeys": {"a": {"name": "A", "results": {
+        "motion": result("not checked", module="motion")}}}}
+    assert builder.scorecard(never, rules).checks_run == ()
+
+
+def test_one_finding_is_counted_once_whatever_the_walk_called_its_screen() -> None:
+    """`where` is the walk's own name for the screen: free text, worded anew in every
+    journey. One button on one screen is one finding, seen in that many journeys."""
+    evidence = [Evidence("unlabeled", "reader", f"Journey {n}", f"Article open, take {n}",
+                         "a button with no name") for n in range(37)]
+    card = build(evidence, RULES, {"reader"})
+    found = next(r for r in card.rows if r.id == "4.1.2")
+    assert (found.findings, found.failing, found.journeys) == (1, 1, 37)
+    assert "| fails | 1 | 37 |" in markdown(card)           # the journeys stand beside it
+    other = Evidence("unlabeled", "reader", "Journey 0", "Home", "a switch with no name")
+    assert next(r for r in build([*evidence, other], RULES, {"reader"}).rows
+                if r.id == "4.1.2").findings == 2           # another problem is another finding

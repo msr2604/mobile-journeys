@@ -64,7 +64,8 @@ seen before, so the agent keeps going while it still reaches new parts of the ap
 ## One move of the agent
 
 Every action passes a **guard** written in code before it can touch the phone, and every
-"done" gets a **second look** from a separate check that sees only the screenshots.
+"done" gets a **second look** from a separate check that sees the screenshots and the
+names the agent gave the screens, not the agent's reasoning.
 
 ```mermaid
 sequenceDiagram

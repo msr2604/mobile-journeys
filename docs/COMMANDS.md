@@ -15,7 +15,7 @@ counted from source, and every command that walks an app is Android only.
 | `journey apps` | list the apps journey knows: built-in and yours |
 | `journey doctor` | check that this machine is ready |
 | `journey snapshot save NAME` / `journey snapshot list` | save the emulator as it is now, for walks to start from; list its snapshots |
-| `journey run APP [--snapshot NAME] [--reset clear\|snapshot] [--rewalk] [--capture LIST] [--serial ID] [--source FOLDER]` | all three stages, then coverage and the report. The emulator and the app are checked first, before research spends anything, including that the phone and the app are in English (see [SAFETY.md](SAFETY.md), "Another language"). With `--platform ios`: research and the source count, no walk |
+| `journey run APP [--snapshot NAME] [--reset clear\|snapshot] [--rewalk] [--capture LIST] [--serial ID] [--source FOLDER]` | all three stages, then coverage and the report. It does not run the accessibility checks: `journey build APP` does, and `run` ends by saying so. The emulator and the app are checked first, before research spends anything, including that the phone and the app are in English (see [SAFETY.md](SAFETY.md), "Another language"). With `--platform ios`: research and the source count, no walk |
 | `journey research APP` | stage 1: journeys from public information |
 | `journey analyze APP [--platform ios] [--source FOLDER] [--version-tag V]` | stage 2: screens and paths from the source code (cloned, or a folder you name; with `--version-tag`, at the tag for that app version: a clone that is already there is moved to it, and when no tag matches, that is said) |
 | `journey explore APP [--snapshot NAME] [--reset clear\|snapshot] [--rewalk] [--journey ID] [--capture LIST] [--serial ID]` | stage 3: the agent walks the journeys (Android only); `--rewalk` walks every journey again, not only new ones. `--journey ID` (may be given more than once) walks only those journeys, again even when they were walked, and looks for nothing more; the other journeys keep their walks. An id that is not on the list stops the command before the phone is touched (`journey status APP` shows each id). A named journey keeps its walk and verdict until its own walk starts, and such a run is not shown as the latest full run. `--snapshot` names the starting point for this run instead of the one that is set. `--reset` says how the app is put back between journeys: its data cleared (the default) or the snapshot loaded again ([SAFETY.md](SAFETY.md)). `--capture` also keeps each new screen another way during this walk: `dark`, `large-text`, `motion`, `language=CODE` (default: nothing; `journey build` makes one second pass for what its modules need) |
@@ -40,7 +40,7 @@ How a command ends, for scripts:
 | Exit code | Meaning |
 |---|---|
 | 0 | it ran its course (or a person stopped it with `journey stop`) |
-| 1 | a stage gave up because the model or the phone kept failing; `journey doctor` found something to fix |
+| 1 | a stage gave up because the model or the phone kept failing, or the app cannot be used signed out past its first screens (no journey was walked); `journey doctor` found something to fix |
 | 2 | it could not start: a wrong name, a missing emulator or app, a setting |
 | 3 | it paused at the plan's limit: run it again later and it carries on |
 | 130 | interrupted with Ctrl-C |

@@ -285,6 +285,9 @@ def _post(url: str, body: bytes, headers: dict[str, str], timeout: float) -> int
         raise Refused(err.code, detail) from None
 
 
+WAIT_TURN = 0.1                      # seconds: how long one wait for a send's thread is
+
+
 def _within(seconds: float, post: Post, *args: Any) -> int:
     """`post(*args)`, given at most `seconds` in all: a socket timeout bounds each read,
     not a reply that comes a byte at a time. Past the time it is left to end on its own
@@ -299,7 +302,10 @@ def _within(seconds: float, post: Post, *args: Any) -> int:
 
     thread = threading.Thread(target=run, name="telemetry-send", daemon=True)
     thread.start()
-    thread.join(seconds)
+    ends = time.monotonic() + seconds
+    # waited for in short turns, so Ctrl-C is heard at once and not after the whole time
+    while thread.is_alive() and (left := ends - time.monotonic()) > 0:
+        thread.join(min(left, WAIT_TURN))
     if not box:
         raise TimeoutError
     if isinstance(box[0], BaseException):
@@ -320,7 +326,8 @@ def send(endpoint: str, headers: str, sent: list[tuple[str, dict[str, Any]]],
          post: Post | None = None, timeout: float = TIMEOUT) -> bool:
     """Send each payload to `endpoint`, within `timeout` seconds in all. True when all were
     taken. Any failure is logged once per process, saying which part went and which did
-    not, and never raised; after it this process sends nothing more."""
+    not, and never raised (Ctrl-C during a send included: the send is given up); after
+    it this process sends nothing more."""
     if not endpoint.startswith(("http://", "https://")) or not sent or _warned:
         return False
     post = post or _post
@@ -344,6 +351,10 @@ def send(endpoint: str, headers: str, sent: list[tuple[str, dict[str, Any]]],
             if not 200 <= status < 300:
                 raise Refused(status)
             said.append(f"{part} sent")
+        except KeyboardInterrupt:        # Ctrl-C while sending: given up at once, and the
+            taken = False                # command still ends with its own result
+            said.append(f"{part} not sent: interrupted")
+            break
         except Exception as err:         # whatever it was, the command goes on
             taken = False
             said.append(f"{part} {_why(err)}")

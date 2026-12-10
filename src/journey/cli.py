@@ -56,7 +56,7 @@ def build_parser() -> argparse.ArgumentParser:
     analyze.add_argument("--version-tag", default="",
                          help="app version to match a git tag against when cloning")
     explore = app_command("explore", "stage 3: the AI agent walks the journeys on a device")
-    for p in (explore, app_command("run", "all three stages, then the report")):
+    for p in (explore, app_command("run", RUN_HELP)):
         p.add_argument("--serial", default="", help="emulator serial (default: the only one)")
         p.add_argument("--snapshot", default="",
                        help="emulator snapshot to start from (default: the app's own in "
@@ -215,7 +215,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     finally:
         try:
             _record_use(args, given, code, time.monotonic() - started, failure)
-        except Exception as err:             # bookkeeping never fails a command
+        # bookkeeping never fails a command, nor does Ctrl-C while it is being done:
+        # no traceback, and the command's own exit code
+        except (Exception, KeyboardInterrupt) as err:
             logging.getLogger(__name__).debug("telemetry: %s", type(err).__name__)
     return code
 
@@ -248,7 +250,8 @@ def _dispatch(args: argparse.Namespace) -> int:
 def exit_code(stopped: str) -> int:
     """What a stage's own account of how it ended means for a script: 0 it ran its course
     (or a person stopped it), 3 it paused at the plan's limit and can be run again later,
-    1 it gave up because the model or the phone kept failing."""
+    1 it gave up: the model or the phone kept failing, or the app showed a sign-in wall
+    at its first screens and no journey was walked."""
     return {PAUSED: 3, FAILED: 1}.get(how_ended(stopped), 0)
 
 
@@ -385,6 +388,14 @@ def _snapshot(settings: Settings, workspace: Workspace, args: argparse.Namespace
     return 0
 
 
+# `journey run` finds, counts and walks. It asks no module anything, and says so: in its
+# help, and in the line it ends with, which names the command that does.
+RUN_HELP = ("all three stages, then the report. It does not run the accessibility "
+            "checks: `journey build APP` does, afterwards")
+RUN_NEXT = ("run: the journeys are found and walked; the accessibility checks have not "
+            "been run. Next: journey build {app}")
+
+
 def _run(ctx: pipeline.Context, args: argparse.Namespace) -> int:
     """All three stages, one after the other. On iOS: research and the source count; the
     walk drives Android only."""
@@ -413,7 +424,9 @@ def _run(ctx: pipeline.Context, args: argparse.Namespace) -> int:
             print("walk: skipped (the explorer drives Android today; iOS is counted from "
                   "source only)")
             return 0
-        return _explore(ctx, args)
+        code = _explore(ctx, args)
+        print(RUN_NEXT.format(app=ctx.app.id))
+        return code
 
 
 def _status(ctx: pipeline.Context, args: argparse.Namespace) -> None:
@@ -525,7 +538,8 @@ def _scorecard(ctx: pipeline.Context, args: argparse.Namespace) -> None:
     line = _out_of_date(ctx, results)
     if not results.get("journeys"):
         raise JourneyError(f"no results yet: `journey build {ctx.app.id}` first")
-    card = builder.scorecard(results, modules.rules())
+    card = builder.scorecard(results, modules.rules(),
+                             builder.counting(read_book(ctx.space)))
     text = scorecard.markdown(card, f"Accessibility scorecard: {ctx.app.name}")
     if args.save:
         args.save.write_text(text + "\n", encoding="utf-8")

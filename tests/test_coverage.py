@@ -217,3 +217,14 @@ def test_walks_of_one_app_are_covered_all_together() -> None:
     assert cov.covered_paths == ["Main -> Search", "Main -> Settings"]
     assert measure(source, first).walks == 1
     assert measure_walks(source, [first]).to_dict() == measure(source, first).to_dict()
+
+
+def test_two_screens_seen_only_by_their_words_make_no_path() -> None:
+    def screen(name: str) -> SourceScreen:
+        return SourceScreen(name, "destination", f"{name}.kt", 1, Scope.IN)
+
+    source = SourceMap(app="demo", platform="android", root="", commit="", start="Main",
+                       screens=[screen("Main"), screen("Feed"), screen("Profile")],
+                       paths=[SourcePath("Main", "Feed"), SourcePath("Feed", "Profile")])
+    got = measure(source, [Seen(("Main",), True, ("Feed", "Profile"))])
+    assert got.covered_paths == ["Main -> Feed"]             # Main hosts Feed; not Feed -> Profile

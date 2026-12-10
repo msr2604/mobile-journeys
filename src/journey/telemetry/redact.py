@@ -71,18 +71,23 @@ _SCRUB = (
 # A model's name ("claude-sonnet-4-5-20250929") is public and says which model ran: its
 # date is not a long number to take out.
 MODEL_NAME = re.compile(r"\b(?:claude|gpt|gemini)-[a-z0-9]+(?:[.-][a-z0-9]+)*\b")
+# The label of an app that is not in the catalog (`app_label`): journey's own salted hash,
+# made to be recorded. It is not a token or a long number to take out.
+OWN_APP = re.compile(r"\bapp-[0-9a-f]{12}\b")
+KEPT = re.compile(f"{MODEL_NAME.pattern}|{OWN_APP.pattern}")
 
 
 def scrub(text: str) -> str:
     """Text with tokens, e-mail addresses, home folders and long numbers taken out (a
-    model's name kept as it is), and cut to MAX_TEXT characters."""
+    model's name and an own app's label kept as they are), and cut to MAX_TEXT
+    characters."""
     kept: list[str] = []
 
     def keep(match: re.Match[str]) -> str:
         kept.append(match.group(0))
         return f"\x00{len(kept) - 1}\x00"
 
-    text = MODEL_NAME.sub(keep, text.replace("\x00", ""))
+    text = KEPT.sub(keep, text.replace("\x00", ""))
     for pattern, repl in _SCRUB:
         text = pattern.sub(repl, text)
     text = re.sub(r"\x00(\d+)\x00", lambda m: kept[int(m.group(1))], text)

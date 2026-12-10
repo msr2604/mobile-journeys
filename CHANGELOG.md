@@ -1,5 +1,76 @@
 # Changelog
 
+## Unreleased
+
+- Needs the newest sister packages, for their fixes: core 0.1.2, finder 0.1.2, walker
+  0.1.2, a11y-lens 0.2.1 and screen-graph 0.4.0.
+
+- **Coverage says "unavailable" when an app has no source.** The dashboard tile and
+  `journey status` say so in words, where before the number was just missing.
+
+Safety:
+
+- A walk from a snapshot on a phone that has an account, or whose accounts could not be
+  read, refuses to delete or clear (as before), and now says why: one line when the walk
+  starts, and `deletes` in `run.json`. The account warning and `journey doctor` no longer
+  say that deletes there are real. `docs/SAFETY.md` gives the real rule (a snapshot and a
+  phone with no account), and says what the check cannot see: an app signed in to its own
+  service with no account on the phone.
+
+The scorecard:
+
+- A finding is counted once again, however many screens or journeys show it. 0.2.2
+  counted it once per screen name, and a screen's name is the walk's own free text, so
+  one nameless button could count 37 times. The number of journeys stays beside it.
+- "No problem found" needs every completed journey of the list, not only those that
+  already have a result: `journey build APP --journey ID` no longer speaks for the whole
+  app.
+- "Checks run" lists every module that ran at all. One that judged only some journeys
+  says how far it got ("motion (41 of 42 journeys)"), and so does each rule it leaves
+  "not checked", in the table and on the dashboard.
+- `docs/EXAMPLE.md` has the numbers these rules give.
+
+Results and scoring:
+
+- The dashboard shows results saved before 0.2.2 as "no problem found", not "passes".
+- `journey score --init` and `--fill` leave an old "shown" answer that names no walk as
+  it is: it is asked again, not counted for today's walk. An answer still open follows
+  the newest walk, as before.
+
+How a command ends:
+
+- A walk that stops at a sign-in wall on the first screens, with no journey walked, ends
+  as failed (exit code 1), not as done.
+- A second Ctrl-C is recorded as stopped, and a walk that was killed as failed.
+- `journey run` says, in its help and in its last line, that it does not run the
+  accessibility checks, and names the command that does: `journey build APP`.
+
+Telemetry:
+
+- An own app's label (`app-` and 12 characters) is recorded as it was made. 0.2.2
+  replaced every one with `[token]`.
+- An event is added, and the file trimmed, under one lock, so several commands ending
+  together each keep their event.
+- Ctrl-C during a send gives the send up at once. It never prints a traceback or changes
+  the command's exit code.
+
+Lessons:
+
+- Once two apps share a lesson, its wording is fixed: a different proposal from either
+  app is a new lesson. Before, the app that joined could still rewrite it.
+
+Settings:
+
+- `JOURNEY_BACKEND` is read the way the sister tools read it (`journey_core.llm`): `API`
+  means `api`, an empty value means the default, and the API backend says at once when
+  its library or key is missing.
+
+Housekeeping:
+
+- The daily `traffic` workflow and its script are gone: its work is done elsewhere.
+- The architecture test no longer has rules about parts that moved to other packages,
+  and refuses a rule that would look at no file. Tests sit in the file for their topic.
+
 ## 0.2.2 (2026-12-10)
 
 - Needs the newest sister packages, for their safety and reading fixes: core 0.1.1,

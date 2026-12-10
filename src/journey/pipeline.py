@@ -31,7 +31,8 @@ from journey_core.errors import (
     NotRestoredError,
     PlanLimitError,
 )
-from journey_core.llm import LLM, AnthropicAPILLM, ClaudeCodeLLM
+from journey_core.llm import LLM
+from journey_core.llm import make_llm as backend_llm
 from journey_core.platform import ANDROID, PlatformProfile, profile_for
 from journey_core.stopping import QuietWindow
 from journey_core.workspace import CAPTURE_WALK, AppSpace, Workspace
@@ -65,7 +66,15 @@ from journey_walker.explore.agent import CLEAR, NO_SNAPSHOT, SNAPSHOT
 from journey_walker.safety import Guard
 
 from journey import builder, score, telemetry
-from journey.activity import DONE, FAILED, PAUSED, Activity, how_ended, running
+from journey.activity import (
+    DONE,
+    FAILED,
+    PAUSED,
+    Activity,
+    how_ended,
+    how_run_ended,
+    running,
+)
 from journey.catalog import App, Platform, all_apps
 from journey.config import Settings
 from journey.coverage import Affected, Coverage, measure, screens_by_journey, seen_from_steps
@@ -86,10 +95,11 @@ log = logging.getLogger(__name__)
 
 
 def make_llm(s: Settings, effort: str = "") -> LLM:
-    """The model behind the configured backend, at `effort` (or the default one)."""
-    if s.backend == "api":
-        return AnthropicAPILLM(s.model, effort or s.effort, image_max_side=s.model_image_side)
-    return ClaudeCodeLLM(s.model, effort or s.effort, image_max_side=s.model_image_side)
+    """The model behind the configured backend, at `effort` (or the default one), made
+    the way every tool of the family makes it (journey_core.llm.make_llm): the API
+    backend says at once when its library or its key is missing."""
+    return backend_llm(s.backend, s.model, effort or s.effort,
+                       image_max_side=s.model_image_side)
 
 
 # How a stage ends when a person asked it to stop (`journey stop`).
@@ -231,6 +241,7 @@ def explore(ctx: Context, serial: str = "", snapshot: str = "", rewalk: bool = F
                                           # not a run of the whole list (journey.live)
                                           **({"only": sorted(only)} if only else {})})
                 signed_out = _warn_if_signed_in(phone, record)
+                _say_deletes_are_refused(snapshot, signed_out, record)
                 variants, probes = _capturing(capture, phone, package)
                 guard = guard_for(ctx, package, snapshot, signed_out)
                 fresh_phone, kind = _resetting(phone, snapshot, package, ctx.reset(reset),
@@ -314,9 +325,19 @@ def _in_english(phone: AndroidDevice, package: str) -> None:
 # emulator is often signed in to Google so that apps can be installed from the store.
 SIGNED_IN = ("{serial} has {count} on it ({kinds}). Walks are meant for a signed-out "
              "phone: an app that signs itself in with the phone's account is walked "
-             "signed in, and what the agent saves, follows or deletes there is real. The "
-             "guard still refuses to pay, publish or send. To be safe, remove the account "
-             "(Settings > Passwords & accounts) before you save the snapshot")
+             "signed in, and what the agent saves or follows there is real. The guard "
+             "still refuses to pay, publish or send, and on this phone to delete or "
+             "clear. To be safe, remove the account (Settings > Passwords & accounts) "
+             "before you save the snapshot")
+
+# What a walk from a snapshot says, once, when the phone has an account or its accounts
+# could not be read: deleting and clearing are refused, as in a walk with no snapshot.
+# The guard's own words for each refusal ("start from a snapshot to allow it") do not
+# say this, so the walk does, and keeps it with the run (`deletes` in run.json).
+NOT_RESTORABLE = ("the phone may be signed in, so deleting and clearing are refused, "
+                  "though this walk starts from a snapshot: a snapshot puts the phone "
+                  "back, but not what an app synced to a server. To allow them, save the "
+                  "snapshot with no account on the phone")
 
 
 def _warn_if_signed_in(phone: AndroidDevice, record: RunRecord) -> bool:
@@ -341,6 +362,15 @@ def _warn_if_signed_in(phone: AndroidDevice, record: RunRecord) -> bool:
                                 "kinds": sorted(set(kinds)), "warning": warning}
     log.warning("%s", warning)
     return False
+
+
+def _say_deletes_are_refused(snapshot: str, signed_out: bool, record: RunRecord) -> None:
+    """A walk from a snapshot that may still not delete or clear (`guard_for`) says why,
+    once, and keeps it with the run (`deletes` in run.json), as mobile-journey-walker's
+    own set-up does."""
+    if snapshot and not signed_out:
+        record.extra["deletes"] = NOT_RESTORABLE
+        log.warning("%s", NOT_RESTORABLE)
 
 
 # The steps a command's record names (journey.activity): (key, what a person reads).
@@ -738,6 +768,7 @@ def _walk(ctx: Context, kind: str, chosen: list[dict[str, Any]], main: dict[str,
                            app_version=phone.app_version(package), snapshot=snapshot,
                            extra={"walk": kind, builder.CAPTURED: list(capture)})
         signed_out = _warn_if_signed_in(phone, record)
+        _say_deletes_are_refused(snapshot, signed_out, record)
         changed = build_changed(ctx.space, chosen, record.app_version, ctx.profile)
         if changed:
             log.warning(changed)
@@ -1013,7 +1044,7 @@ def run_summary(ctx: Context, command: str, app_label: str,
     signals = collect(book, steps, read_events(ctx.space, 5000))
     return telemetry.RunSummary(
         command=command, app=app_label, platform=ctx.platform.value,
-        toolkit=ctx.app.framework, ended=how_ended(str(meta.get("stopped", ""))),
+        toolkit=ctx.app.framework, ended=how_run_ended(str(meta.get("stopped", ""))),
         model=str(meta.get("model", "")), effort=str(meta.get("effort", "")),
         prompt_versions=(str(meta.get("prompt_version", "")), research_prompts.VERSION),
         moves=int(meta.get("moves", len(steps))),

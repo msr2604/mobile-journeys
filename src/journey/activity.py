@@ -56,15 +56,26 @@ _FAILED_RX = re.compile(r"\b(?:failed|no answer)\b.*\bin a row\b")
 
 def how_ended(stopped: str) -> str:
     """What a stage's own account of how it ended means: DONE (it ran its course), PAUSED
-    (the plan's limit: run it again later), FAILED (the model or the phone kept failing)
-    or STOPPED (a person asked)."""
+    (the plan's limit: run it again later), FAILED (the model or the phone kept failing,
+    or the walk gave up before any journey) or STOPPED (a person asked)."""
     if stopped.startswith("paused"):
         return PAUSED
     # "the model or the phone failed 3 times in a row", "no answer from the model in 2
     # rounds in a row"; not a quiet finish ("no new journey in 2 rounds in a row")
     if stopped.startswith("failed") or _FAILED_RX.search(stopped):
         return FAILED
-    return STOPPED if stopped.startswith(("stopped by a person", "interrupted")) else DONE
+    # "stopped: the app cannot be used signed out without ...": the walk itself gave up
+    # at the first screens, and no journey was walked
+    if stopped.startswith("stopped:"):
+        return FAILED
+    by_a_person = ("stopped by a person", "stopped at once by a person", "interrupted")
+    return STOPPED if stopped.startswith(by_a_person) else DONE
+
+
+def how_run_ended(stopped: str) -> str:
+    """The same, for what a saved walk says of itself (`stopped` in run.json). A run that
+    never wrote how it ended was killed before it could: FAILED, not DONE."""
+    return how_ended(stopped) if stopped else FAILED
 
 
 def alive(pid: int) -> bool:

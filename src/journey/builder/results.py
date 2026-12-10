@@ -34,12 +34,18 @@ def read_results(space: AppSpace) -> dict[str, Any]:
         return {}
     if not isinstance(data, dict) or not isinstance(data.get("journeys", {}), dict):
         return {}
-    # a result saved when a clean verdict was still worded "passes" reads as today's word
-    for entry in data.get("journeys", {}).values():
+    return in_todays_words(data)
+
+
+def in_todays_words(results: dict[str, Any]) -> dict[str, Any]:
+    """`results` with each verdict in today's words, changed in place: a result saved
+    when a clean verdict was still worded "passes" reads "no problem found". For every
+    reader of the file: a build, the scorecard, and the dashboard (`mark_judged_on`)."""
+    for entry in (results.get("journeys") or {}).values():
         for found in (entry.get("results", {}) if isinstance(entry, dict) else {}).values():
             if isinstance(found, dict) and isinstance(found.get("verdict"), str):
                 found["verdict"] = read_verdict(found["verdict"])
-    return data
+    return results
 
 
 @contextmanager
@@ -70,8 +76,17 @@ def save(space: AppSpace, results: dict[str, Any], rules: Rules,
     (`counted`; `book`: the app's journey list, read from `space` when not given)."""
     results["at"] = now()
     listed = book if book is not None else read_book(space)
-    results["scorecard"] = scorecard(counted(results, listed), rules).to_dict()
+    results["scorecard"] = scorecard(results, rules, counting(listed)).to_dict()
     write_json(space.results, results)
+
+
+def counting(book: dict[str, Any] | None) -> set[str] | None:
+    """The journeys that count: those the list has as completed, which is walked and in
+    scope (one that needs an account, was removed, or ended blocked is not). None with
+    no list: then every journey with a result counts."""
+    if book is None:
+        return None
+    return {j["id"] for j in book.get("journeys", []) if j.get("status") == "completed"}
 
 
 def counted(results: dict[str, Any], book: dict[str, Any] | None) -> dict[str, Any]:
@@ -79,9 +94,9 @@ def counted(results: dict[str, Any], book: dict[str, Any] | None) -> dict[str, A
     walked again that ended another way (partial, blocked), or that was removed, keeps its
     results in the file, but they say nothing about the app as it was last walked, so they
     are left out of the scorecard and the counts. With no list, every result counts."""
-    if book is None:
+    done = counting(book)
+    if done is None:
         return results
-    done = {j["id"] for j in book.get("journeys", []) if j.get("status") == "completed"}
     return {**results, "journeys": {jid: entry for jid, entry
                                     in (results.get("journeys") or {}).items() if jid in done}}
 
@@ -105,9 +120,10 @@ def mark_judged_on(space: AppSpace, results: dict[str, Any],
     the scorecard is worked out again from them, as the list stands now. A result that
     names no walk cannot be told and counts as current."""
     book = book if book is not None else read_book(space)
+    in_todays_words(results)
     results["journeys"] = counted(results, book).get("journeys", {})
     if rules is not None:
-        results["scorecard"] = scorecard(results, rules).to_dict()
+        results["scorecard"] = scorecard(results, rules, counting(book)).to_dict()
     listed = {j["id"]: j for j in (book or {}).get("journeys", [])}
     picked: dict[tuple[str, str], str] = {}
 

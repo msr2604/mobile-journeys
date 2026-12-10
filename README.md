@@ -31,7 +31,7 @@ journeys**. journey checks the journeys themselves:
 
 1. **Research.** It reads the app's store page, help pages and release notes, and makes a
    list of journeys, such as "search for an article and read it".
-2. **Source.** It counts the app's screens from its code. That gives an honest number for
+2. **Source.** It counts the app's screens from its code. That gives a number for
    how much of the app the walks reached.
 3. **Explore.** An AI agent does each journey on an Android emulator, like a person would,
    and saves a screenshot of every step.
@@ -45,8 +45,9 @@ Each step is also a package you can use on its own:
 ♿ [a11y-lens](https://github.com/msr2604/mobile-a11y-lens), all standing on
 🧩 [mobile-journey-core](https://github.com/msr2604/mobile-journey-core).
 
-**It is safe by design.** Every tap goes through a guard written in code first. The guard
-refuses to pay, sign in, post, delete an account or contact anyone.
+**Careful by design.** Every tap first goes through a guard written in code, which refuses
+to pay, sign in, post, delete an account or contact anyone. It is a filter, not a
+guarantee: use an emulator with no account or payment method on it.
 [More on safety](https://github.com/msr2604/mobile-journeys/blob/main/docs/SAFETY.md).
 
 ## What you see
@@ -57,7 +58,7 @@ A live dashboard shows each run as it happens:
 
 Each journey gets its own page, with every step and screenshot:
 
-![One journey's page: how it ended, a strip of screenshots with what the agent did at each step, and what each module found, such as colour and contrast fails or keyboard passes](https://raw.githubusercontent.com/msr2604/mobile-journeys/main/docs/images/journey-page.png)
+![One journey's page: how it ended, a strip of screenshots with what the agent did at each step, and what each module found, such as "fails" for colour and contrast or "no problem found" for the keyboard](https://raw.githubusercontent.com/msr2604/mobile-journeys/main/docs/images/journey-page.png)
 
 Real results from six open-source apps (Wikipedia, Pocket Casts, Joplin and more) are in
 the [example](https://github.com/msr2604/mobile-journeys/blob/main/docs/EXAMPLE.md).
@@ -71,8 +72,8 @@ Claude plan or an Anthropic API key.
 git clone https://github.com/msr2604/mobile-journeys && cd mobile-journeys
 make setup && source .venv/bin/activate
 journey doctor              # checks your machine and says what to fix
-journey run wikipedia       # finds the journeys and walks them
-journey build wikipedia     # asks the default questions about each walk
+journey run wikipedia       # finds the journeys and walks them: no accessibility checks yet
+journey build wikipedia     # the accessibility checks: the default questions about each walk
 journey serve               # in a second terminal: the dashboard, at http://127.0.0.1:8787
 ```
 
@@ -83,17 +84,16 @@ Step by step, with the emulator set-up:
 
 | Module | The question |
 |---|---|
-| `reader` | Would a screen reader lead someone through it? |
-| `keys` | Can it be done with a keyboard alone? |
+| `reader` | Would a screen reader (simulated in code) lead someone through it? |
+| `keys` | Do the controls it needs say they can take keyboard focus? |
 | `colours`, `colours:dark` | Is there enough contrast, in light and dark mode? |
 | `words` | Are the words plain and clear? |
 | `layout` | Does it still fit with the largest text? |
 | `motion` | Does anything move or vanish on its own? |
-| `by-ear` | Can the agent do it with no picture at all, by sound only? |
+| `by-ear` | Can the agent do it with no picture, from what a simulated screen reader says? |
 | `localization:fr` | Is it properly translated? (any language) |
 
-Findings are matched to the WCAG 2.2 accessibility rules on a scorecard. You can write
-your own module in one file:
+Findings are matched to the WCAG 2.2 rules on a scorecard. You can write your own module:
 [Modules](https://github.com/msr2604/mobile-journeys/blob/main/docs/MODULES.md).
 
 ## Good to know
@@ -101,8 +101,8 @@ your own module in one file:
 - **Android only for now.** It walks apps on an Android emulator. For iOS apps it can
   find journeys and count screens, but not walk them yet.
 - **Signed out only.** It never signs in, so it skips anything behind an account.
-- **It takes time and costs money.** Walking all 64 Wikipedia journeys took about 3 hours
-  and $54 of model use at API prices. On a Claude plan it uses your plan's limits.
+- **It takes time and costs money.** The walk alone of all 64 Wikipedia journeys took about
+  3 hours and $54 at API prices; research and checks come on top. A Claude plan uses its limits.
 - **It is not an audit.** It gives evidence from one walk, and a person should check it.
   Read [this](https://github.com/msr2604/mobile-journeys/blob/main/docs/SAFETY.md#using-it-on-someone-elses-app)
   before using it on someone else's app.

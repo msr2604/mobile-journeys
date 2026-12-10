@@ -103,21 +103,24 @@ def _adb() -> Check:
 def _signed_out() -> Check:
     """A walk is meant for a phone with no account on it. One that has an account is not
     refused (an emulator is often signed in to Google to install apps from the store),
-    so this is a note, with the risk named."""
+    so this is a note, with the risk named and what a walk does about it: it refuses to
+    delete or clear, as it does when the accounts cannot be read."""
     try:
         phone = AndroidDevice(adb=Adb(exe=find_adb()))
         kinds = phone.accounts()
     except JourneyError as err:
         return Check("signed out", True, "could not ask the emulator for its accounts "
-                     f"({str(err)[:80]})", note=True)
+                     f"({str(err)[:80]}): a walk that cannot read them refuses to delete "
+                     "or clear, also from a snapshot", note=True)
     if not kinds:
         return Check("signed out", True, f"{phone.serial} has no account on it")
     count = "an account" if len(kinds) == 1 else f"{len(kinds)} accounts"
     return Check("signed out", True, f"{phone.serial} has {count} on it "
                  f"({', '.join(sorted(set(kinds)))}): an app that signs itself in with it "
-                 "is walked signed in, and what the agent saves or deletes there is real. "
-                 "Remove it (Settings > Passwords & accounts) before saving the snapshot "
-                 "to be safe; walks still run, and say so each time", note=True)
+                 "is walked signed in, and what the agent saves there is real. Walks "
+                 "still run, say so each time, and refuse to delete or clear on this "
+                 "phone, also from a snapshot. Remove the account (Settings > Passwords & "
+                 "accounts) before saving the snapshot", note=True)
 
 
 def _git() -> Check:

@@ -12,6 +12,14 @@ The numbers are the app's, not one run's: every walk of its journey list made on
 version walked last, all together. A short walk of one journey again after a long walk
 adds what it reached and takes nothing away. See [All walks together](#all-walks-together).
 
+## When there is no source
+
+Coverage is a share of the screens counted in the app's source code. For an app with no
+repository listed there is nothing to measure against, so journey says **"Coverage:
+unavailable"** on the dashboard and in `journey status`. It never shows 0% and never leaves
+the number out without saying why. Everything else (journeys, walks, accessibility checks)
+works the same without source.
+
 ## What a screen and a path are
 
 Read from source, without building the app, by one reader for each UI toolkit

@@ -83,12 +83,19 @@ function tile(label, value, sub) {
   return `<div class="tile"><small>${label}</small><b>${value}</b>${sub ? `<span>${sub}</span>` : ""}</div>`;
 }
 
+// Coverage is a share of the screens counted in the app's source. An app with no source
+// listed has nothing to measure against: that is said, never shown as 0% or left out.
+const NO_SOURCE = "unavailable (no source code for this app, so there is no list of screens to measure against)";
+const noSource = (state) => !!state.app && state.app.has_source === false;
+
 // The few numbers most people want, one tile each. The rest is in `moreNumbers`.
 export function tiles(state, now) {
   const out = [], cov = state.coverage, src = state.source, run = state.run;
   if (cov && src) {
     out.push(tile("Screens covered", pct(cov.screen_share),
       `<button type="button" class="link" data-open="coverage">${esc(cov.screens_reached)} of ${esc(src.screens_in_scope)}</button>${across(cov)}`));
+  } else if (state.book && noSource(state)) {
+    out.push(tile("Screens covered", "unavailable", "no source code for this app"));
   }
   const t = run ? timing(state, now) : null;
   if (t && (t.finished || t.going)) out.push(tile(t.finished ? "Time" : "Running for", `<span id="elapsed">${span(t.elapsedMs)}</span>`, ""));
@@ -115,6 +122,7 @@ export function moreNumbers(state, now) {
   const c = counts(journeysOf(state));
   if (src && cov) out.push(`Paths covered: ${pct(cov.path_share)} (${cov.paths_covered} of ${src.paths_in_scope} in scope)${across(cov)}`);
   else if (src) out.push(`Coverage: not walked yet (${src.screens_in_scope} screens and ${src.paths_in_scope} paths in scope)`);
+  else if (state.book && noSource(state)) out.push(`Coverage: ${NO_SOURCE}`);
   else if (state.book) out.push("Coverage: the source is not analysed (journey analyze)");
   if (run) {
     out.push(`Moves: ${run.moves} · ${run.refused} refused by the guard` + (run.missed ? ` · ${run.missed} did not work` : ""));

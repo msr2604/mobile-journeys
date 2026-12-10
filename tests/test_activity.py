@@ -1,5 +1,6 @@
 """What a command is doing, written down by the command and read by the views."""
 
+import importlib.util
 import json
 import os
 from datetime import UTC, datetime, timedelta
@@ -11,7 +12,18 @@ from journey_core.book import write_json
 from journey_core.workspace import CAPTURE_WALK, AppSpace
 
 from journey import activity as record
-from journey.activity import DONE, FAILED, PAUSED, RUNNING, STOPPED, Activity, how_ended, running
+from journey import cli
+from journey.activity import (
+    DONE,
+    FAILED,
+    PAUSED,
+    RUNNING,
+    STOPPED,
+    Activity,
+    how_ended,
+    how_run_ended,
+    running,
+)
 from journey.live.progress import DIED, progress
 from journey.pipeline import walk_step
 
@@ -85,6 +97,72 @@ def test_a_command_that_did_not_finish_says_how_and_where(tmp_path: Path) -> Non
 ])
 def test_a_stages_own_words_say_how_it_ended(stopped: str, kind: str) -> None:
     assert how_ended(stopped) == kind
+
+
+FINDER, WALKER = "journey_finder.researcher", "journey_walker.explore.agent"
+# Every way a stage says it ended: the file that says it, its words as they stand in that
+# file, one whole sentence of it, and what journey takes it to mean. The words are looked
+# for in the file, so a sentence worded anew in a sister package fails here.
+ENDINGS = [
+    (FINDER, "round limit reached (",
+     "round limit reached (12); found 12 of an estimated 15 journeys", DONE),
+    (FINDER, '"stopped by a person"', "stopped by a person", STOPPED),
+    (FINDER, 'f"paused: {err}"', "paused: Claude plan limit: resets at 5 pm", PAUSED),
+    (FINDER, "no answer from the model in ",
+     "no answer from the model in 2 rounds in a row", FAILED),
+    (FINDER, "no new journey in ",
+     "no new journey in 2 rounds in a row (40 s; rule: 2 rounds and 30 s); found 12 of an "
+     "estimated 15 journeys", DONE),
+    (FINDER, "no new journey in ",                # as an earlier finder worded its estimate
+     "no new journey in 2 rounds in a row (40 s; rule: 2 rounds and 30 s); about 12 "
+     "journeys in all", DONE),
+    (WALKER, 'ONLY_DONE = "walked the named journeys"', "walked the named journeys", DONE),
+    (WALKER, "looked around for ",
+     "looked around for 40 moves and found nothing new to walk", DONE),
+    (WALKER, "no new journey or screen for ",
+     "no new journey or screen for 120 s (rule: 120 s)", DONE),
+    (WALKER, '"stopped by a person"', "stopped by a person", STOPPED),
+    (WALKER, "the model or the phone failed ",
+     "the model or the phone failed 3 times in a row", FAILED),
+    (WALKER, 'f"paused: {err}"', "paused: the plan's limit was reached", PAUSED),
+    (WALKER, 'f"failed: {err}"', "failed: org.example is gone after the reset", FAILED),
+    (WALKER, "failed: the phone could not be put back to the ",
+     "failed: the phone could not be put back to the snapshot, so nothing more was walked "
+     "on it (the emulator did not come back)", FAILED),
+    (WALKER, "failed: the phone could not be put back after the look in Settings ",
+     "failed: the phone could not be put back after the look in Settings and menus, so no "
+     "journey was walked on it (pm clear failed)", FAILED),
+    # nothing was walked: not "done", and not exit code 0
+    (WALKER, "stopped: the app cannot be used signed out without ",
+     "stopped: the app cannot be used signed out without an account at its first screens, "
+     "so no journey was walked", FAILED),
+    (WALKER, '"stopped at once by a person"', "stopped at once by a person", STOPPED),
+    (WALKER, 'f"failed: {type(err).__name__}: {err}"', "failed: OSError: disk full", FAILED),
+    ("journey.pipeline", "stopped by a person (`journey stop`) before this walk began",
+     "stopped by a person (`journey stop`) before this walk began", STOPPED),
+]
+
+
+@pytest.mark.parametrize(("module", "words", "stopped", "kind"), ENDINGS)
+def test_every_ending_a_stage_can_give_is_read_right(module: str, words: str, stopped: str,
+                                                     kind: str) -> None:
+    origin = importlib.util.find_spec(module).origin          # type: ignore[union-attr]
+    assert origin is not None
+    assert words in Path(origin).read_text(encoding="utf-8"), f"{module} no longer says it"
+    assert how_ended(stopped) == kind
+    assert how_run_ended(stopped) == kind
+
+
+def test_a_walk_with_nothing_walked_fails_the_command() -> None:
+    wall = ("stopped: the app cannot be used signed out without an account at its first "
+            "screens, so no journey was walked")
+    assert cli.exit_code(wall) == 1
+    assert not cli.ran_its_course(wall)
+
+
+def test_a_saved_run_that_never_said_how_it_ended_was_killed() -> None:
+    assert how_run_ended("") == FAILED                   # run.json of a run that was killed
+    assert how_ended("") == DONE                         # a stage with nothing to say
 
 
 def test_a_second_command_never_writes_over_a_living_ones_record(tmp_path: Path) -> None:

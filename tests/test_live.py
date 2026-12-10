@@ -7,6 +7,7 @@ import time
 import urllib.error
 import urllib.request
 from collections.abc import Iterator
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -91,6 +92,19 @@ def test_the_app_list_says_which_apps_have_data(ws: Workspace) -> None:
     assert listed["wikipedia"] == ["android"]
     assert listed["joplin"] == []
     assert len(listed) == 6
+
+
+def test_an_app_with_no_source_says_coverage_is_unavailable(ws: Workspace) -> None:
+    """No source, no list of screens to measure against: said in words, never shown as
+    0% and never left out."""
+    closed = replace(APP, android_repo="", ios_repo="")
+    ws.app(APP, Platform.ANDROID).source.unlink()
+    state = app_state(ws, closed, Platform.ANDROID)
+    assert state["app"]["has_source"] is False
+    assert state["coverage"] is None
+    assert "coverage: unavailable (no source code for this app" in render(state)
+    # an app that has a repository, not yet analysed, is not called unavailable
+    assert "unavailable" not in render(app_state(ws, APP, Platform.ANDROID))
 
 
 def test_the_terminal_view_shows_the_same_picture(ws: Workspace) -> None:

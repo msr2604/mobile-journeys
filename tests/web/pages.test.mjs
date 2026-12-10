@@ -200,6 +200,17 @@ test("issues, not findings: one row per kind of problem, with the journeys it wa
   assert.match(issuesPage(state([], {results: null}), OPEN), /No module has been run yet.*journey build demo/);
 });
 
+test("a rule held back by a module that ran in part says how far it got", () => {
+  const partly = {...RESULTS, scorecard: {...RESULTS.scorecard, rows: [
+    {id: "2.2.2", name: "Pause, Stop, Hide", level: "A", means: "motion can be paused", status: "not checked", findings: 0, journeys: 0,
+     examples: [], covered_by: ["motion"], why: "motion: 41 of 42 <journeys>"},
+    {id: "2.1.1", name: "Keyboard", level: "A", means: "keys work", status: "not checked", findings: 0, journeys: 0, examples: [], covered_by: ["keys"], why: ""}]}};
+  const html = scorecardPage(state([journey("a", "completed")], {results: partly, modules: MODULES}), OPEN);
+  assert.ok(html.includes("motion: 41 of 42 &lt;journeys&gt;"));     // the reason, escaped
+  assert.ok(!html.includes("run: motion"));                           // it did run
+  assert.ok(html.includes("run: keys"));                              // this one never did
+});
+
 test("the issues page groups the walks that stopped short by why", () => {
   const s = state([journey("a", "partial", {name: "Plan a trip", stopped_by: "precondition",
                                              stop_note: "only offered in some regions"}),

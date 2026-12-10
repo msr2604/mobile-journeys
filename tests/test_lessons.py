@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 from journey_core.book import BookStore, JourneyOp, Origin, Status, write_json
+from journey_core.errors import ConfigError
 from journey_core.llm import Request
 from journey_core.testing import FakeLLM
 from journey_core.workspace import Workspace
@@ -17,6 +18,10 @@ from journey.config import Settings
 from journey.lessons import Area, Decision, LessonBook, Reflection, collect, reflect
 from journey.lessons.lesson import Lesson, lesson_id
 from journey.lessons.reflect import NAMES_THE_APP, NO_REASON, VERSION, names
+from test_fresh_start import context as walk_context
+from test_fresh_start import model as walk_model
+from test_fresh_start import phone as walk_phone
+from test_fresh_start import set_up
 
 APP = find_app("wikipedia")
 SIGHTING = {"app": "wikipedia", "platform": "android", "run_id": "run-1", "at": "t"}
@@ -424,3 +429,66 @@ def test_stop_reasons_count_other_apart_and_say_what_it_was() -> None:
     assert found.count == 3
     assert "1 of them fitted none of the fixed reasons (other)" in found.fact
     assert found.examples == ("a dialog would not close",)
+
+
+def test_explore_hands_its_model_to_the_lessons(tmp_path: Path,
+                                                monkeypatch: pytest.MonkeyPatch) -> None:
+    ctx, device = walk_context(tmp_path), walk_phone()
+    set_up(device)
+    llm = walk_model(device, {})
+    given: list[Any] = []
+    monkeypatch.setattr(pipeline, "lessons", lambda c, run, m=None: given.append(m))
+    pipeline.explore(ctx, rewalk=True, llm=llm, device=device)
+    assert given == [llm]
+
+
+def lesson_from(app: str, proposal: str) -> Lesson:
+    return Lesson(id=lesson_id(Area.EXPLORER, "unverified_claims"), area=Area.EXPLORER,
+                  title="t", problem="p", proposal=proposal, test="t", confidence="low",
+                  signals=({"id": "unverified_claims", "count": 1},),
+                  seen_in=({"app": app, "platform": "android", "run_id": f"{app}-1"},))
+
+
+def test_another_apps_different_proposal_is_its_own_lesson(tmp_path: Path) -> None:
+    book = LessonBook(tmp_path / "lessons.json")
+    book.file(lesson_from("wikipedia", "check claims twice"))
+    book.file(lesson_from("firefox", "ask for a screenshot of the result"))
+    lessons = book.all()
+    assert len(lessons) == 2
+    assert [x.proposal for x in lessons] == ["check claims twice",
+                                             "ask for a screenshot of the result"]
+    assert all(len(x.apps) == 1 for x in lessons)
+    # the same app with new words still updates its own open lesson
+    book.file(lesson_from("wikipedia", "check every claim twice"))
+    assert len(book.all()) == 2
+    # and another app asking for the same change joins it
+    book.file(lesson_from("firefox", "check every claim twice"))
+    assert book.all()[0].apps == ("firefox", "wikipedia")
+
+
+def test_a_lesson_two_apps_share_is_not_reworded_by_one_of_them(tmp_path: Path) -> None:
+    """"Seen in 2 apps" must mean both asked for this change. Once a second app has joined
+    a lesson, new words from either app are a lesson of their own."""
+    book = LessonBook(tmp_path / "lessons.json")
+    book.file(lesson_from("wikipedia", "check claims twice"))
+    book.file(lesson_from("firefox", "check claims twice"))          # firefox joins it
+    assert book.all()[0].apps == ("firefox", "wikipedia")
+    for app in ("firefox", "wikipedia"):                             # neither may rewrite it
+        filed = book.file(lesson_from(app, f"something only {app} asked for"))
+        assert filed.apps == (app,)
+        assert filed.id != book.all()[0].id
+    shared = book.all()[0]
+    assert shared.proposal == "check claims twice"
+    assert shared.apps == ("firefox", "wikipedia")
+    assert len(book.all()) == 3
+    # each app's own new lesson is still its own to reword
+    book.file(lesson_from("firefox", "firefox thought again"))
+    assert [x.proposal for x in book.all()] == [
+        "check claims twice", "firefox thought again", "something only wikipedia asked for"]
+
+
+def test_a_damaged_lessons_file_is_a_clear_error(tmp_path: Path) -> None:
+    path = tmp_path / "lessons.json"
+    path.write_text("{not json", encoding="utf-8")
+    with pytest.raises(ConfigError, match=r"lessons\.json is damaged"):
+        LessonBook(path).all()
