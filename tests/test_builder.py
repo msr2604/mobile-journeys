@@ -156,7 +156,7 @@ def test_running_one_module_on_one_journey_keeps_everything_else(tmp_path: Path)
     assert of(again, "search", "reader")["verdict"] == "fails"
     assert set(again["journeys"]["menu"]["results"]) == {"reader", "keys"}
     assert "keys" not in again["journeys"]["search"]["results"]
-    with pytest.raises(ConfigError, match="unknown journeys: nope"):
+    with pytest.raises(ConfigError, match=r"\bnope\b"):
         run_modules(space, "keys", model(), ("nope",))
 
 
@@ -789,7 +789,7 @@ def test_an_unknown_walk_module_or_journey_is_refused(tmp_path: Path) -> None:
     ctx = workspace_with_a_walked_journey(tmp_path)
     with pytest.raises(ConfigError, match="unknown walk"):
         pipeline.walk_for_modules(ctx, "sideways", ("search",), llm=walker([]), device=phone())
-    with pytest.raises(ConfigError, match="unknown journeys: nope"):
+    with pytest.raises(ConfigError, match=r"\bnope\b"):
         pipeline.build(ctx, modules.picks("by-ear"), ("nope",), llm=walker([]), device=phone())
     with pytest.raises(ConfigError, match="unknown module 'sideways'"):
         modules.picks("sideways")

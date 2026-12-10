@@ -1,6 +1,6 @@
 PY ?= .venv/bin/python
 
-.PHONY: setup check lint types test test-web serve bench
+.PHONY: setup check lint types test test-web serve bench version
 
 setup:            ## create the virtual environment and install journey with its dev tools
 	python3 -m venv .venv
@@ -25,3 +25,6 @@ bench:            ## offline benchmark: saved source maps and answer keys -> ben
 
 serve:            ## the live dashboard at http://127.0.0.1:8787
 	$(PY) -m journey serve
+
+version:          ## write a new version everywhere at once: make version V=0.2.2
+	$(PY) .github/scripts/bump.py $(V)

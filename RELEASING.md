@@ -41,9 +41,11 @@ by a workflow.
 
 ## Each release
 
-1. Set the version in `src/journey/__init__.py` (`__version__`), in `CITATION.cff`
-   (`version`, `date-released`) and in the citation entry in `README.md`, and give
-   `CHANGELOG.md` a section for it. A test fails when the four disagree.
+1. `make version V=0.2.2` writes the version in `src/journey/__init__.py`, in
+   `CITATION.cff` (`version`, `date-released`) and in the citation entry in `README.md`,
+   and adds a `CHANGELOG.md` heading. Fill in the CHANGELOG and commit all of it in one
+   commit, so main never has the version in one place and not another. A test fails
+   when the four disagree.
 2. `make check`, then commit and push. CI also builds the package and checks what is in
    it.
 3. **You:** on GitHub, *Releases → Draft a new release*, with the tag `v` plus the version

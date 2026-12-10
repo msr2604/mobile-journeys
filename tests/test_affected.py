@@ -170,8 +170,9 @@ def test_only_the_named_journey_is_walked_again_and_the_others_keep_their_walk(
 
 def test_an_unknown_journey_is_refused_before_the_phone_is_touched(tmp_path: Path) -> None:
     ctx, device = context(tmp_path), phone()
-    with pytest.raises(ConfigError, match=r"unknown journeys: nope\. `journey status "
-                                          r"wikipedia` shows each journey's id"):
+    # core words the refusal; journey's part is its hint, which must be in it
+    with pytest.raises(ConfigError, match=r"\bnope\b.*`journey status wikipedia` shows "
+                                          r"each journey's id"):
         pipeline.explore(ctx, llm=model(device, {}), device=device, journey_ids=("nope",))
     assert device.inputs == []
 
@@ -179,7 +180,7 @@ def test_an_unknown_journey_is_refused_before_the_phone_is_touched(tmp_path: Pat
 def test_build_and_explore_refuse_an_unknown_journey_the_same_way(tmp_path: Path) -> None:
     book = read_book(context(tmp_path).space)
     assert book is not None
-    with pytest.raises(ConfigError, match=r"unknown journeys: nope\. `journey status wikipedia`"):
+    with pytest.raises(ConfigError, match=r"\bnope\b.*`journey status wikipedia`"):
         builder.journeys_of(book, ["nope"])
 
 

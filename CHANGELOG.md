@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Uses core 0.1.1 and lens 0.2.0. All tests pass against the newest sister packages.
+- CI also runs once with every sister package at the lowest version the pins allow.
+- Tests no longer depend on how core words an unknown-journey refusal, only on
+  journey's own hint in it.
+- `make version V=x.y.z` writes a new version everywhere it is written, in one go.
+
 ## 0.2.1 (2026-12-09)
 
 Fixes from a review of 0.2.0.
