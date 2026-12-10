@@ -17,7 +17,7 @@ from journey_core.book import read_book, write_json
 from journey_core.errors import ConfigError, DeviceError, LLMError, NotRestoredError
 from journey_core.llm import Request
 from journey_core.screen import Observation, screen_from_dict, screen_to_dict
-from journey_core.testing import PNG, FakeClock, FakeLLM, FakePhone, FakeScreen, el
+from journey_core.testing import DARK_PNG, PNG, FakeClock, FakeLLM, FakePhone, FakeScreen, el
 from journey_core.workspace import CAPTURE_WALK, AppSpace, RunSpace, Workspace
 from journey_walker.device.android import Adb, AndroidDevice
 from journey_walker.device.android.settings import AndroidChanges as Condition
@@ -113,8 +113,9 @@ def test_only_the_picked_modules_run_for_each_journey_and_are_kept(tmp_path: Pat
     results = run_modules(space, "reader,keys,words,colours", say=said.append)
     assert set(results["journeys"]["search"]["results"]) == {
         "reader", "keys", "words", "colours"}                       # and nothing else
-    # it can be done by ear, and the screen has a button with no name on the way: a look
-    assert of(results, "search", "reader")["verdict"] == "check"
+    # it can be done by ear, but the screen has a button with no name on the way: that
+    # fails the screen, as it does on one screenshot
+    assert of(results, "search", "reader")["verdict"] == "fails"
     assert of(results, "menu", "reader")["verdict"] == "fails"      # the button it needs
     assert of(results, "search", "keys")["verdict"] == "passes"
     assert of(results, "menu", "keys")["verdict"] == "fails"        # and cannot take focus
@@ -123,7 +124,7 @@ def test_only_the_picked_modules_run_for_each_journey_and_are_kept(tmp_path: Pat
     reader = of(results, "search", "reader")
     assert (reader["module"], reader["walk"], reader["run"]) == ("reader", "light", "run-1")
     assert builder.read_results(space)["journeys"] == results["journeys"]
-    assert "Search and read: Screen reader, replayed: check" in said
+    assert "Search and read: Screen reader, replayed: fails" in said
     assert "Open the menu: Keyboard: fails" in said
 
 
@@ -152,7 +153,7 @@ def test_running_one_module_on_one_journey_keeps_everything_else(tmp_path: Path)
     write_json(space.results, {**builder.read_results(space), "kept": True})
     again = run_modules(space, "keys", model(), ("menu",))
     assert again["kept"] is True
-    assert of(again, "search", "reader")["verdict"] == "check"
+    assert of(again, "search", "reader")["verdict"] == "fails"
     assert set(again["journeys"]["menu"]["results"]) == {"reader", "keys"}
     assert "keys" not in again["journeys"]["search"]["results"]
     with pytest.raises(ConfigError, match="unknown journeys: nope"):
@@ -575,7 +576,7 @@ def test_the_second_pass_watches_each_new_kind_of_screen_for_motion(tmp_path: Pa
     results = pipeline.build(ctx, modules.picks("motion"), llm=walker([]), device=phone())
     motion = of(results, "search", "motion")
     assert motion["verdict"] == "passes"
-    assert "screens were watched" in motion["summary"]
+    assert "screens watched for movement" in motion["summary"]
     run = ctx.space.captures.latest_run()                    # the pass along the saved route
     assert run is not None
     watched = [s for s in read_steps(run) if s["probe"]]
@@ -915,10 +916,16 @@ def scratch_walk(space: AppSpace, kind: str, run_id: str, statuses: dict[str, di
 def second_pass(space: AppSpace, run_id: str, statuses: dict[str, dict[str, str]],
                 steps_of: tuple[str, ...], ways: tuple[str, ...] = ("dark",)) -> RunSpace:
     """A second pass along the light route (`walks/capture/`), saved the way the pipeline
-    saves one: each screen also kept every way in `ways` (here, the same picture)."""
+    saves one: each screen also kept every way in `ways` (a dark one near black, as a phone
+    in night mode shows it)."""
     run = scratch_walk(space, CAPTURE_WALK, run_id, statuses, steps_of)
-    steps = [{**s, "variants": {w: {"shot": s["shot"], "tree": s["tree"]} for w in ways}}
-             for s in read_steps(run)]
+
+    def kept(step: dict[str, Any], way: str) -> dict[str, str]:
+        shot = step["shot"].replace(".png", f".{way}.png")
+        (run.root / shot).write_bytes(DARK_PNG if way == "dark" else PNG)
+        return {"shot": shot, "tree": step["tree"]}
+
+    steps = [{**s, "variants": {w: kept(s, w) for w in ways}} for s in read_steps(run)]
     run.steps.write_text("".join(json.dumps(s) + "\n" for s in steps))
     write_json(run.meta, {"run_id": run_id, "extra": {"captured": list(ways)}})
     return run

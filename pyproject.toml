@@ -30,7 +30,7 @@ dependencies = [
     "mobile-journey-finder>=0.1.0,<0.2", # finds journeys from public pages (stage 1)
     "mobile-screen-graph>=0.2.0,<0.4",   # counts screens and paths from source (stage 2)
     "mobile-journey-walker>=0.1.0,<0.2", # walks journeys on a phone (stage 3)
-    "mobile-a11y-lens>=0.1.0,<0.3",      # the accessibility checks (modules)
+    "mobile-a11y-lens>=0.2.0,<0.3",      # the accessibility checks (modules)
 ]          # otherwise the standard library only; `pip install mobile-journeys[fast]` adds speed
 
 [project.optional-dependencies]
