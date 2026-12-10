@@ -1,13 +1,15 @@
 # Who uses mobile-journeys
 
-If you or your team use mobile-journeys, add a line here. It tells other people the
-project is used in practice and what it is good for, and it helps decide what to work on
-next.
+If you or your team use mobile-journeys, we would love to know. It shows other people what the
+project is good for, and it decides what gets built next.
 
-To add yourself, open a pull request that adds one row. Nothing more is asked of you.
+**The quick way:** [fill in this short form](https://github.com/msr2604/mobile-journeys/issues/new?template=using-this.yml)
+and tick "you may list us". We add the row for you.
+
+Or open a pull request that adds one row here.
 
 | Who | How you use it | Since |
 |---|---|---|
 | *your name, team or organisation (a link is welcome)* | *one line: for example "accessibility checks before each Android release"* | *month and year* |
 
-If you would rather not be listed in public, a short note in an issue is just as welcome.
+Would you rather not be listed in public? Fill in the form and leave the box unticked.

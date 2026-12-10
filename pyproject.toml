@@ -51,6 +51,7 @@ Changelog = "https://github.com/msr2604/mobile-journeys/blob/main/CHANGELOG.md"
 
 [project.scripts]
 journey = "journey.cli:main"
+mobile-journeys = "journey.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

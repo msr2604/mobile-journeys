@@ -115,7 +115,13 @@ your own module in one file:
   [Code of conduct](https://github.com/msr2604/mobile-journeys/blob/main/CODE_OF_CONDUCT.md) ·
   [Reporting a security problem](https://github.com/msr2604/mobile-journeys/blob/main/SECURITY.md) ·
   [Changes](https://github.com/msr2604/mobile-journeys/blob/main/CHANGELOG.md)
-- Using journey? Add yourself to [ADOPTERS.md](https://github.com/msr2604/mobile-journeys/blob/main/ADOPTERS.md).
+
+## 👋 Using it? Tell us
+
+If mobile-journeys helped you, even once, please
+[say so with this short form](https://github.com/msr2604/mobile-journeys/issues/new?template=using-this.yml).
+It takes a minute. Knowing who uses it, and what for, decides what gets built next. Tick
+the box and you are added to [ADOPTERS.md](https://github.com/msr2604/mobile-journeys/blob/main/ADOPTERS.md).
 
 ## How to cite
 
