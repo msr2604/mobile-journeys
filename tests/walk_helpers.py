@@ -72,7 +72,7 @@ def setup(tmp_path: Path, llm: FakeLLM, clock: FakeClock, device: FakePhone,
                         recorder=Recorder(space.run("run-1")), quiet=QuietWindow(120, clock),
                         app=APP, platform=Platform.ANDROID, record=record, clock=clock.now,
                         sleep=lambda seconds: None,
-                        **{"setup_moves": 0, "inventory_moves": 0, "background_checks": False,
+                        **{"setup_moves": 0, "inventory_moves": 0,
                            **more})
     return explorer, book, space
 

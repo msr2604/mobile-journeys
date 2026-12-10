@@ -28,6 +28,6 @@ The words journey uses, in one place.
 | **motion** | what moved or vanished while a new screen was watched for a few seconds without a touch |
 | **walk by ear** | a walk of its own, with no picture: the agent gets only what a screen reader says |
 | **theme** | light or dark. Every walk names one; code sets the phone, measures what the app really shows, and the agent switches an app that keeps its own |
-| **verdict** | what a module answers: passes, check, fails or not checked |
+| **verdict** | what a module answers: no problem found, check, fails or not checked |
 | **stop** | one item a screen reader reads out: its name, its kind, its state |
 | **by ear** | judged only from what a screen reader says, without seeing the screen |

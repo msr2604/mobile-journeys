@@ -186,7 +186,7 @@ def test_dark_mode_is_judged_from_pictures_with_no_move_decided_for_it(
     seen: list[Request] = []
     device = phone()
     found = pipeline.build(ctx, modules.picks("colours:dark"), llm=walker(seen), device=device)
-    assert of(found, "search", "colours:dark")["verdict"] == "passes"
+    assert of(found, "search", "colours:dark")["verdict"] == "no problem found"
     assert len(decisions(seen)) == 2                         # the walk's two moves, no more
     assert ctx.space.walk("dark").latest_run() is None       # there is no dark walk
     checked = [r for r in seen if "check another agent's claim" in r.system]

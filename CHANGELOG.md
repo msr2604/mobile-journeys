@@ -32,6 +32,9 @@ Fixes from a fourth review:
 - A real verdict is kept when its walk folder is gone and no phone is there to walk
   again.
 - Coverage: two screens seen only by their words make no path between them.
+- A clean result now says "no problem found", never "passes" (with a11y-lens 0.2.0): an
+  automated check can show a rule is broken, never that it is met. Results saved earlier
+  are read in the new words.
 - Deleting and clearing are allowed only from a snapshot on a phone with no account
   (before: a snapshot alone was enough in journey's own walks).
 - The citation uses the all-versions DOI until a release has its own; `make version`

@@ -43,7 +43,7 @@ def test_a_quiet_finish_of_research_is_done_and_a_failure_is_failed() -> None:
 RULES = {"reader": {"unlabeled": ("4.1.2",)}}
 
 
-def result(verdict: str = "passes", findings: tuple[dict[str, Any], ...] = (),
+def result(verdict: str = "no problem found", findings: tuple[dict[str, Any], ...] = (),
            **facts: Any) -> dict[str, Any]:
     return {"module": "reader", "verdict": verdict, "findings": list(findings),
             "facts": facts}

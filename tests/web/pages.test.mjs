@@ -27,7 +27,7 @@ const RESULTS = {
                      verdict: "check", summary: "2 screens reviewed, none fail", cost_usd: 0, facts: {},
                      findings: [{kind: "may_look", severity: "hint", where: "Home", detail: "a place to look"}]},
     "a_new_module": {module: "a_new_module", label: "Something new", walk: "light", run: "run-1", at: "",
-                     verdict: "passes", summary: "all good", cost_usd: 0, facts: {}, findings: []},
+                     verdict: "no problem found", summary: "all good", cost_usd: 0, facts: {}, findings: []},
     keys: {module: "keys", label: "Keyboard", walk: "light", run: "", at: "", verdict: "not checked",
            summary: "the walk did not save its screens", cost_usd: 0, facts: {}, findings: []},
   }}},
@@ -53,8 +53,8 @@ test("a journey's page gives the short answer first and folds the rest", () => {
   // every verdict at a glance, the ones that need attention first
   const glance = html.slice(html.indexOf('class="chips glance"'), html.indexOf("</div>", html.indexOf('class="chips glance"')));
   assert.ok(glance.indexOf("Screen reader, replayed: fails") < glance.indexOf("Colour and contrast (dark): check"));
-  assert.ok(glance.indexOf("Colour and contrast (dark): check") < glance.indexOf("Something new: passes"));
-  assert.ok(glance.indexOf("Something new: passes") < glance.indexOf("Keyboard: not checked"));
+  assert.ok(glance.indexOf("Colour and contrast (dark): check") < glance.indexOf("Something new: no problem found"));
+  assert.ok(glance.indexOf("Something new: no problem found") < glance.indexOf("Keyboard: not checked"));
   // findings are counted in the line that opens them, and closed until asked for
   assert.match(html, /<details data-key="result:a:reader"><summary>lost \(1\) · small target \(1\)<\/summary>/);
   assert.match(html, /<h4>lost <small>blocks<\/small><\/h4>.*<b>step 2 · Home<\/b>: nothing mentions &lt;b&gt;tabs&lt;\/b&gt;/s);
@@ -137,7 +137,7 @@ test("the build page lists the picks and every journey against what was run", ()
 });
 
 test("one result is a verdict and a sentence; with nothing found there is nothing to open", () => {
-  const html = resultBlock("x", {verdict: "passes", summary: "all good", findings: [], facts: {steps: 3}});
+  const html = resultBlock("x", {verdict: "no problem found", summary: "all good", findings: [], facts: {steps: 3}});
   assert.ok(html.includes("<h3>x "));
   assert.ok(html.includes("all good"));
   assert.ok(!html.includes("<details") && !html.includes("<ul"));
@@ -231,7 +231,7 @@ test("a rule with only something to look at is shown apart from the rules a find
 
 test("each result says which walk it was judged on, and when that walk is out of date", () => {
   const when = new Date("2026-11-29T10:26:29Z").toLocaleString([], {month: "short", day: "numeric", hour: "numeric", minute: "2-digit"});
-  const fresh = {verdict: "passes", summary: "ok", findings: [], walk: "dark", run: "20261129T102629Z",
+  const fresh = {verdict: "no problem found", summary: "ok", findings: [], walk: "dark", run: "20261129T102629Z",
                  judged_on: "the second pass", out_of_date: false, out_of_date_why: ""};
   // said even when nothing was found, so there is no fold to open
   const html = resultBlock("colours:dark", fresh);

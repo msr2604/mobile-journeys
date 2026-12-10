@@ -108,7 +108,7 @@ Result(verdict, summary, findings=(), facts={}, cost_usd=0.0)
 Finding(kind, severity, where, detail)
 ```
 
-- `verdict`: `passes`, `check`, `fails` or `not checked`.
+- `verdict`: `no problem found`, `check`, `fails` or `not checked`.
 - `summary`: one or two sentences a person can act on.
 - `findings`: each with the module's own word for it (`kind`), how much it matters
   (`blocks`, `serious`, `minor`, or `hint`: a place to look that counts for nothing), where

@@ -118,9 +118,9 @@ def test_only_the_picked_modules_run_for_each_journey_and_are_kept(tmp_path: Pat
     # fails the screen, as it does on one screenshot
     assert of(results, "search", "reader")["verdict"] == "fails"
     assert of(results, "menu", "reader")["verdict"] == "fails"      # the button it needs
-    assert of(results, "search", "keys")["verdict"] == "passes"
+    assert of(results, "search", "keys")["verdict"] == "no problem found"
     assert of(results, "menu", "keys")["verdict"] == "fails"        # and cannot take focus
-    assert of(results, "search", "words")["verdict"] == "passes"
+    assert of(results, "search", "words")["verdict"] == "no problem found"
     assert of(results, "search", "colours")["facts"]["screens"] == 2
     reader = of(results, "search", "reader")
     assert (reader["module"], reader["walk"], reader["run"]) == ("reader", "light", "run-1")
@@ -217,7 +217,7 @@ def test_a_module_whose_version_was_bumped_judges_again(tmp_path: Path) -> None:
 
     def judge(tools: Tools, walked: Walked) -> Result:
         calls.append(walked.id)
-        return Result("passes", "fine")
+        return Result("no problem found", "fine")
 
     def mine(version: str) -> list[modules.Pick]:
         return [modules.Pick(Module("mine", "Mine", "a test", "nobody", judge=judge,
@@ -339,7 +339,7 @@ def test_the_builder_runs_any_module_it_is_handed(tmp_path: Path) -> None:
 
     def judge(tools: Tools, walked: Walked) -> Result:
         given.append(walked)
-        return Result("passes", f"{len(walked.steps)} steps on the {walked.walk} walk")
+        return Result("no problem found", f"{len(walked.steps)} steps on the {walked.walk} walk")
 
     mine = modules.Pick(Module("mine", "Mine", "a test", "nobody", judge=judge,
                                reference=True, walk="upside-down", walks=("upside-down",)),
@@ -553,7 +553,7 @@ def test_a_walk_by_ear_gets_no_picture_and_leaves_the_real_list_alone(tmp_path: 
     assert "[0] Search, button" in moves[0].prompt           # only what is read out
     assert "Donate" not in moves[0].prefix                   # only completed journeys are walked
     blind = of(results, "search", "by-ear")
-    assert (blind["verdict"], blind["facts"]["moves"]) == ("passes", 2)
+    assert (blind["verdict"], blind["facts"]["moves"]) == ("no problem found", 2)
     assert list(results["journeys"]) == ["search"]
     assert ctx.space.book.read_text() == before              # the real list was not touched
     assert not ctx.space.runs.exists()                       # nor the real runs
@@ -568,7 +568,7 @@ def test_a_walk_under_a_setting_sets_it_and_puts_it_back(tmp_path: Path) -> None
     assert device.get_setting("system", "font_scale") == ""          # as it was: not set
     large = of(results, "search", "layout")
     assert (large["verdict"], large["walk"], large["facts"]["screens"]) == (
-        "passes", "large-text", 2)                           # the fake model reports nothing
+        "no problem found", "large-text", 2)         # the fake model reports nothing
 
 
 def test_the_second_pass_watches_each_new_kind_of_screen_for_motion(tmp_path: Path) -> None:
@@ -578,7 +578,7 @@ def test_the_second_pass_watches_each_new_kind_of_screen_for_motion(tmp_path: Pa
     os.utime(stop, (ctx.began - 60, ctx.began - 60))         # asked before the command began
     results = pipeline.build(ctx, modules.picks("motion"), llm=walker([]), device=phone())
     motion = of(results, "search", "motion")
-    assert motion["verdict"] == "passes"
+    assert motion["verdict"] == "no problem found"
     assert "screens watched for movement" in motion["summary"]
     run = ctx.space.captures.latest_run()                    # the pass along the saved route
     assert run is not None
@@ -600,7 +600,7 @@ def test_one_build_makes_each_walk_once_and_shares_it(tmp_path: Path) -> None:
     launches = len(device.inputs)
     again = pipeline.build(ctx, modules.picks("keys"), llm=walker([]), device=device)
     assert len(device.inputs) == launches                    # the saved walk: no phone
-    assert of(again, "search", "keys")["verdict"] == "passes"
+    assert of(again, "search", "keys")["verdict"] == "no problem found"
     never = pipeline.build(ctx, modules.picks("colours:dark"), llm=walker([]), device=device,
                            walk=False)
     assert of(never, "search", "colours:dark")["verdict"] == "not checked"
@@ -623,7 +623,7 @@ def test_another_language_is_photographed_and_nothing_is_pressed_in_it(
     results = pipeline.build(ctx, modules.picks("localization:fr"), llm=walker(seen),
                              device=device)
     found = of(results, "search", "localization:fr")
-    assert (found["verdict"], found["facts"]["language"]) == ("passes", "fr")
+    assert (found["verdict"], found["facts"]["language"]) == ("no problem found", "fr")
     languages = [change for change in device.setting_log if change[0] == "language"]
     assert languages                                         # each new screen: set, and put back
     assert languages[0::2] == [("language", WIKI, "fr")] * (len(languages) // 2)
@@ -651,7 +651,7 @@ def test_an_app_with_no_ids_can_be_shown_in_another_language_too(tmp_path: Path)
         FakeScreen("search", [el(0, "Moon", focusable=True, package=WIKI)], foreground=WIKI),
     ], start="home", package=WIKI)
     results = pipeline.build(ctx, modules.picks("localization:fr"), llm=walker([]), device=bare)
-    assert of(results, "search", "localization:fr")["verdict"] == "passes"
+    assert of(results, "search", "localization:fr")["verdict"] == "no problem found"
     assert ("language", WIKI, "fr") in bare.setting_log
     assert bare.language == ""
 
@@ -758,7 +758,7 @@ def test_a_screen_that_closes_when_a_setting_is_switched_is_left_to_the_agent(
     for space in (ctx.space.walk("light"), ctx.space.captures):
         book = json.loads(space.book.read_text())
         assert [j["status"] for j in book["journeys"]] == ["completed"]
-    assert of(results, "search", "colours:dark")["verdict"] == "passes"
+    assert of(results, "search", "colours:dark")["verdict"] == "no problem found"
 
 
 def test_a_phone_that_cannot_be_put_back_ends_the_walk(tmp_path: Path) -> None:
@@ -842,7 +842,7 @@ def test_the_use_command_runs_one_module_on_one_screenshot(tmp_path: Path, monke
     assert main(["use", "keys", "--png", str(tmp_path / "shot.png"),
                  "--tree", str(tmp_path / "home.json"), "--json"]) == 0        # no model needed
     result = json.loads(capsys.readouterr().out)
-    assert result["verdict"] == "passes"
+    assert result["verdict"] == "no problem found"
     assert main(["use", "keys", "--png", str(tmp_path / "shot.png")]) == 0
     assert "not checked" in capsys.readouterr().out          # a picture alone is not enough
 
@@ -976,7 +976,8 @@ def test_damaged_files_are_not_checked_not_a_crash(tmp_path: Path) -> None:
     space, run = app_with_run(tmp_path)
     (run.root / "shots" / "0003.json").write_text("{ this is not json")
     results = run_modules(space, "keys", model())
-    assert of(results, "search", "keys")["verdict"] == "passes"      # the others still judged
+    # the others are still judged
+    assert of(results, "search", "keys")["verdict"] == "no problem found"
     assert of(results, "menu", "keys")["verdict"] == "not checked"
     for damaged in ("[]", "not json at all", json.dumps({"journeys": []})):
         space.results.write_text(damaged)
@@ -1612,3 +1613,10 @@ def test_a_real_verdict_is_kept_when_its_walk_is_gone_and_none_can_be_made(
     again = run_modules(space, "reader", say=said.append)    # and no phone to walk again
     assert of(again, "search", "reader")["verdict"] == "fails"
     assert any("its walk is not on disk" in line for line in said)
+
+
+def test_a_saved_passes_reads_as_no_problem_found(tmp_path: Path) -> None:
+    space, _ = app_with_run(tmp_path)
+    write_json(space.results, {"journeys": {"search": {"name": "Search", "results": {
+        "keys": {"module": "keys", "verdict": "passes", "findings": []}}}}})
+    assert of(builder.read_results(space), "search", "keys")["verdict"] == "no problem found"

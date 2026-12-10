@@ -13,7 +13,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from a11y_lens.module import LIGHT
+from a11y_lens.module import LIGHT, read_verdict
 from journey_core.book import read_book, write_json
 from journey_core.errors import ConfigError
 from journey_core.platform import ANDROID, PlatformProfile
@@ -32,7 +32,14 @@ def read_results(space: AppSpace) -> dict[str, Any]:
         data = json.loads(space.results.read_text(encoding="utf-8"))
     except (OSError, ValueError):                # unreadable or not JSON: start afresh
         return {}
-    return data if isinstance(data, dict) and isinstance(data.get("journeys", {}), dict) else {}
+    if not isinstance(data, dict) or not isinstance(data.get("journeys", {}), dict):
+        return {}
+    # a result saved when a clean verdict was still worded "passes" reads as today's word
+    for entry in data.get("journeys", {}).values():
+        for found in (entry.get("results", {}) if isinstance(entry, dict) else {}).values():
+            if isinstance(found, dict) and isinstance(found.get("verdict"), str):
+                found["verdict"] = read_verdict(found["verdict"])
+    return data
 
 
 @contextmanager

@@ -178,9 +178,9 @@ never starts a run.
 
 ## How a verdict is reached
 
-Every module answers **passes**, **check**, **fails** or **not checked**, and every finding
-is **blocks**, **serious**, **minor** or a **hint** (a place to look that counts for
-nothing). The same rule as everywhere in journey: **code measures and compares, the model
+Every module answers **no problem found**, **check**, **fails** or **not checked**, and
+every finding is **blocks**, **serious**, **minor** or a **hint** (a place to look that
+counts for nothing). The same rule as everywhere in journey: **code measures and compares, the model
 perceives.** The model picks an item by ear, or reports what it sees in a picture and how
 serious it is. Code does the rest: it compares the pick with what the walk did, measures
 the contrast, and sets the verdict. A walk that was stopped, ran out of moves or never
@@ -219,7 +219,7 @@ adds
 
 What this is not: a replacement for testing with people who use these tools every day, or
 a statement that an app conforms to WCAG. A machine can show that a rule is broken; it
-cannot show that a rule is met. The scorecard says "no problem found", never "passes".
+cannot show that a rule is met. Modules and the scorecard say "no problem found", never "passes".
 
 ## Write your own module
 

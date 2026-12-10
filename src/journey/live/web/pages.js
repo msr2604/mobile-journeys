@@ -14,7 +14,8 @@ import { STOPPED, journeysOf, stopsByReason } from "./model.js";
 import { statusPill, shotStrip, sourceLinks, evidenceChips } from "./render.js";
 
 const VERDICT_TONE = {"passes": "ok", "no problem found": "ok", "check": "warn", "to look at": "warn", "fails": "stop"};
-const VERDICT_ORDER = {"fails": 0, "check": 1, "passes": 2};      // anything else comes last
+// anything else comes last ("passes" is how results saved before 0.2.2 said it)
+const VERDICT_ORDER = {"fails": 0, "check": 1, "no problem found": 2, "passes": 2};
 const SEVERITY_ORDER = {blocks: 0, serious: 1, minor: 2, hint: 3};
 const DEFAULT_VALUE = "fr";          // shown for a pick that takes a value (a language)
 const BACK = `<p class="back"><a href="#issues">← Issues</a></p>`;
