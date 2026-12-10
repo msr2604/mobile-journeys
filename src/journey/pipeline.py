@@ -230,9 +230,9 @@ def explore(ctx: Context, serial: str = "", snapshot: str = "", rewalk: bool = F
                                           builder.CAPTURED: list(capture),
                                           # not a run of the whole list (journey.live)
                                           **({"only": sorted(only)} if only else {})})
-                _warn_if_signed_in(phone, record)
+                signed_out = _warn_if_signed_in(phone, record)
                 variants, probes = _capturing(capture, phone, package)
-                guard = guard_for(ctx, package, snapshot)
+                guard = guard_for(ctx, package, snapshot, signed_out)
                 fresh_phone, kind = _resetting(phone, snapshot, package, ctx.reset(reset),
                                                guard, record)
                 explorer = Explorer(
@@ -319,26 +319,28 @@ SIGNED_IN = ("{serial} has {count} on it ({kinds}). Walks are meant for a signed
              "(Settings > Passwords & accounts) before you save the snapshot")
 
 
-def _warn_if_signed_in(phone: AndroidDevice, record: RunRecord) -> None:
+def _warn_if_signed_in(phone: AndroidDevice, record: RunRecord) -> bool:
     """Warn, once per walk, when the phone lists an account, and keep it with the run
     (`accounts` in run.json): how many and of which kinds, never their names. The walk
     is not refused. Nothing checks that the app itself is signed out: that is told to
-    the agent, and the guard refuses the buttons that sign in."""
+    the agent, and the guard refuses the buttons that sign in. True only when the phone
+    was read and lists no account."""
     try:
         kinds = phone.accounts()
     except DeviceError as err:
         log.warning("could not ask %s for its accounts (%s): check that it is signed out",
                     phone.serial, str(err)[:80])
         record.extra["accounts"] = {"read": False}
-        return
+        return False
     if not kinds:
-        return
+        return True
     count = "an account" if len(kinds) == 1 else f"{len(kinds)} accounts"
     warning = SIGNED_IN.format(serial=phone.serial, count=count,
                                kinds=", ".join(sorted(set(kinds))))
     record.extra["accounts"] = {"read": True, "count": len(kinds),
                                 "kinds": sorted(set(kinds)), "warning": warning}
     log.warning("%s", warning)
+    return False
 
 
 # The steps a command's record names (journey.activity): (key, what a person reads).
@@ -483,11 +485,13 @@ def judged_on(space: AppSpace, results: dict[str, Any]) -> int:
     return builder.mark_judged_on(space, results, rules=modules.rules())
 
 
-def guard_for(ctx: Context, package: str, snapshot: str = "") -> Guard:
-    """The guard for a walk of this app: one started from a snapshot may change the
-    user's data (it comes back), and in an app with no account "Save changes" stays on
-    the phone, so it may be pressed."""
-    return Guard(package, restorable=bool(snapshot), platform=ctx.profile,
+def guard_for(ctx: Context, package: str, snapshot: str = "",
+              signed_out: bool = False) -> Guard:
+    """The guard for a walk of this app. Deleting and clearing are allowed only from a
+    snapshot on a phone known to have no account (`signed_out`): a snapshot puts the phone
+    back, not a server, and an app signed in with the phone's account may sync a delete.
+    In an app with no account "Save changes" stays on the phone, so it may be pressed."""
+    return Guard(package, restorable=bool(snapshot) and signed_out, platform=ctx.profile,
                  local_saves=ctx.app.account == "none")
 
 
@@ -733,11 +737,11 @@ def _walk(ctx: Context, kind: str, chosen: list[dict[str, Any]], main: dict[str,
                            prompt_version=explore_prompts.VERSION, device=phone.serial,
                            app_version=phone.app_version(package), snapshot=snapshot,
                            extra={"walk": kind, builder.CAPTURED: list(capture)})
-        _warn_if_signed_in(phone, record)
+        signed_out = _warn_if_signed_in(phone, record)
         changed = build_changed(ctx.space, chosen, record.app_version, ctx.profile)
         if changed:
             log.warning(changed)
-        guard = guard_for(ctx, package, snapshot)
+        guard = guard_for(ctx, package, snapshot, signed_out)
         fresh_phone, reset_kind = _resetting(phone, snapshot, package, reset, guard, record)
         explorer = Explorer(
             llm=llm or ctx.llm(ctx.settings.explore_effort), device=phone,

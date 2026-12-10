@@ -293,6 +293,15 @@ def test_a_walk_lets_save_changes_through_only_for_an_app_with_no_account(
     assert not guard.restorable
 
 
+def test_deleting_needs_a_snapshot_and_a_phone_with_no_account(tmp_path: Path) -> None:
+    ctx = pipeline.Context(Settings(home=tmp_path), Workspace(tmp_path), find_app("wikipedia"),
+                           Platform.ANDROID)
+    assert pipeline.guard_for(ctx, APP, "clean", signed_out=True).restorable
+    assert not pipeline.guard_for(ctx, APP, "clean", signed_out=False).restorable
+    assert not pipeline.guard_for(ctx, APP, "clean").restorable      # not known: not allowed
+    assert not pipeline.guard_for(ctx, APP, "", signed_out=True).restorable
+
+
 
 
 def typed(guard: Guard, text: str) -> Guard:

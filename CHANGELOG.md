@@ -32,6 +32,8 @@ Fixes from a fourth review:
 - A real verdict is kept when its walk folder is gone and no phone is there to walk
   again.
 - Coverage: two screens seen only by their words make no path between them.
+- Deleting and clearing are allowed only from a snapshot on a phone with no account
+  (before: a snapshot alone was enough in journey's own walks).
 - The citation uses the all-versions DOI until a release has its own; `make version`
   does the same. SAFETY.md lists everything the dashboard serves.
 
