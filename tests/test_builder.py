@@ -17,7 +17,7 @@ from journey_core.book import read_book, write_json
 from journey_core.errors import ConfigError, DeviceError, LLMError, NotRestoredError
 from journey_core.llm import Request
 from journey_core.screen import Observation, screen_from_dict, screen_to_dict
-from journey_core.testing import PNG, FakeClock, FakeLLM, FakePhone, FakeScreen, el
+from journey_core.testing import DARK_PNG, PNG, FakeClock, FakeLLM, FakePhone, FakeScreen, el
 from journey_core.workspace import CAPTURE_WALK, AppSpace, RunSpace, Workspace
 from journey_walker.device.android import Adb, AndroidDevice
 from journey_walker.device.android.settings import AndroidChanges as Condition
@@ -916,10 +916,16 @@ def scratch_walk(space: AppSpace, kind: str, run_id: str, statuses: dict[str, di
 def second_pass(space: AppSpace, run_id: str, statuses: dict[str, dict[str, str]],
                 steps_of: tuple[str, ...], ways: tuple[str, ...] = ("dark",)) -> RunSpace:
     """A second pass along the light route (`walks/capture/`), saved the way the pipeline
-    saves one: each screen also kept every way in `ways` (here, the same picture)."""
+    saves one: each screen also kept every way in `ways` (a dark one near black, as a phone
+    in night mode shows it)."""
     run = scratch_walk(space, CAPTURE_WALK, run_id, statuses, steps_of)
-    steps = [{**s, "variants": {w: {"shot": s["shot"], "tree": s["tree"]} for w in ways}}
-             for s in read_steps(run)]
+
+    def kept(step: dict[str, Any], way: str) -> dict[str, str]:
+        shot = step["shot"].replace(".png", f".{way}.png")
+        (run.root / shot).write_bytes(DARK_PNG if way == "dark" else PNG)
+        return {"shot": shot, "tree": step["tree"]}
+
+    steps = [{**s, "variants": {w: kept(s, w) for w in ways}} for s in read_steps(run)]
     run.steps.write_text("".join(json.dumps(s) + "\n" for s in steps))
     write_json(run.meta, {"run_id": run_id, "extra": {"captured": list(ways)}})
     return run

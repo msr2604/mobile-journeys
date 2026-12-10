@@ -63,6 +63,8 @@ def ws(tmp_path: Path) -> Workspace:
     write_json(space.source, source.to_dict())
     return workspace
 
+BROKEN = b"\x89PNG\r\n\x1a\n" + b"\0" * 16          # a PNG's first bytes, then nothing
+
 
 def test_state_puts_journeys_source_run_and_coverage_together(ws: Workspace) -> None:
     state = app_state(ws, APP, Platform.ANDROID)
@@ -314,7 +316,8 @@ def test_thumbnails_are_small_and_fall_back_to_the_full_picture(server: str,
     assert max(image.open(io.BytesIO(small)).size) == 520       # made in memory, not saved
     assert not (run.root / "thumbs").exists()
     # a picture that cannot be shrunk is served as it is; a missing one is a 404
-    assert get(base + "0001.jpg") == (200, PNG, "image/png")
+    (run.shots / "0001.png").write_bytes(BROKEN)
+    assert get(base + "0001.jpg") == (200, BROKEN, "image/png")
     assert get(base + "0009.jpg")[0] == 404
     (run.root / "thumbs").mkdir()
     (run.root / "thumbs" / "0001.jpg").write_bytes(b"saved-thumbnail")
@@ -330,7 +333,8 @@ def test_a_saved_thumbnail_that_links_out_of_the_workspace_is_not_served(
     (run.root / "thumbs" / "0001.jpg").symlink_to(secret)
     status, body, _ = get(server + "/thumbs/wikipedia/android/runs/run-1/shots/0001.jpg")
     assert body != b"not for the page"
-    assert (status, body) == (200, PNG)                         # the real picture instead
+    assert status == 200
+    assert body[:2] == b"\xff\xd8"                               # one made from the real picture
 
 
 def test_every_answer_carries_a_policy_and_no_site_may_frame_the_page(server: str) -> None:
