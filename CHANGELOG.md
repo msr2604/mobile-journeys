@@ -7,6 +7,8 @@
 - Tests no longer depend on how core words an unknown-journey refusal, only on
   journey's own hint in it.
 - `make version V=x.y.z` writes a new version everywhere it is written, in one go.
+- Each journey starts with the guard's memory of typed text cleared, as the app's data
+  is (with journey-walker 0.1.1 or later).
 
 ## 0.2.1 (2026-12-09)
 

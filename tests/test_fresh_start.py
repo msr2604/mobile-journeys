@@ -424,3 +424,15 @@ def test_a_language_that_cannot_be_set_back_ends_the_walk(tmp_path: Path) -> Non
     assert "fr" in result.stopped
     book = json.loads(ctx.space.book.read_text())
     assert {j["id"]: j["status"] for j in book["journeys"]}["search"] == "proposed"
+
+
+def test_what_was_typed_is_forgotten_when_the_app_is_put_back(tmp_path: Path) -> None:
+    device = phone()
+    set_up(device)
+    guard = Guard(OWN)
+    if not hasattr(guard, "forget_typed"):
+        pytest.skip("this journey-walker does not forget typed text yet")
+    guard.note_typed("buy milk")
+    assert guard._typed_it("buy milk")
+    pipeline._restorer(device, "", OWN, "clear", guard)()
+    assert not guard._typed_it("buy milk")

@@ -826,6 +826,11 @@ def _restorer(phone: AndroidDevice, snapshot: str, package: str, kind: str, guar
             if problem:
                 raise NotRestoredError(problem)
         phone.set_night_mode(for_android(LIGHT_MODE).night)
+        # what was typed in the last journey is not on the phone any more, so it no
+        # longer excuses a row that shows it (walker 0.1.1 has this; 0.1.0 does not)
+        forget = getattr(guard, "forget_typed", None)
+        if forget is not None:
+            forget()
     return put_back
 
 
