@@ -146,8 +146,9 @@ def build(evidence: list[Evidence], rules: Rules,
         ordered = sorted(against, key=lambda e: not e.breaks)
         examples = list(dict.fromkeys(_example(e) for e in ordered))[:MAX_EXAMPLES]
         rows.append(Row(id=c.id, name=c.name, level=c.level, means=c.means, status=status,
-                        findings=len({(e.check, e.kind, e.detail) for e in against}),
-                        failing=len({(e.check, e.kind, e.detail) for e in against
+                        # by screen too: a nameless button on two screens is two findings
+                        findings=len({(e.check, e.kind, e.where, e.detail) for e in against}),
+                        failing=len({(e.check, e.kind, e.where, e.detail) for e in against
                                      if e.breaks}),
                         journeys=len({e.journey for e in against if e.journey}),
                         examples=examples, covered_by=covers))

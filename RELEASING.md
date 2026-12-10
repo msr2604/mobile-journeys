@@ -53,6 +53,7 @@ by a workflow.
 4. The `release` workflow checks that the tag matches the version, builds the package and
    publishes it to PyPI.
 5. If Zenodo is switched on, it archives the release and gives it a DOI. Put that DOI in
-   `CITATION.cff` (`doi:` and the "This version" identifier) and in the README's citation
-   entry. The all-versions DOI (10.5281/zenodo.24921515) stays in the README badge and
+   `CITATION.cff` (`doi:`, and an identifier "Version x.y.z") and in the README's citation
+   entry. Until then `make version` cites the new version by the all-versions DOI, never
+   by the DOI of the version before. The all-versions DOI (10.5281/zenodo.24921515) stays in the README badge and
    the identifiers.

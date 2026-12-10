@@ -256,7 +256,7 @@ def explore(ctx: Context, serial: str = "", snapshot: str = "", rewalk: bool = F
         activity.step(WRAP[0])           # the app's lock is free; the record goes on
         finish_run(ctx, run_id)
         try:                             # best effort: a run is complete without its lessons
-            lessons(ctx, run_id)
+            lessons(ctx, run_id, llm)    # the caller's model, if one was given
         except JourneyError as err:
             log.warning("no lessons from this run: %s", err)
     return result
@@ -513,9 +513,11 @@ def build(ctx: Context, picked: Sequence[modules.Pick], journey_ids: Sequence[st
     book = read_book(ctx.space)
     if book is None:
         raise ConfigError(f"no journeys yet: run `journey research {ctx.app.id}` first")
-    began = datetime.now(UTC).timestamp()
+    # a stop asked during this command's earlier stages (research, source, walk) counts;
+    # one asked before the command began is left over
+    began = ctx.began or datetime.now(UTC).timestamp()
 
-    def stop_asked() -> bool:                    # one asked before this build is left over
+    def stop_asked() -> bool:
         return ctx.stop_asked_since(began)
 
     walks_made = 0

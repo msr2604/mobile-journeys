@@ -32,6 +32,7 @@ def test_the_key_lists_every_journey_with_nothing_decided(tmp_path: Path) -> Non
     key = read_key(path)
     assert key is not None
     assert key["journeys"]["search"] == {"name": "search", "real": None, "status": "completed",
+                                         "shown_run": "",
                                          "shown": None}
     assert "shown" not in key["journeys"]["game"]            # not called done: nothing to judge
     assert key["missed"] == []

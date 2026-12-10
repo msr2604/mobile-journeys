@@ -22,8 +22,9 @@ always wins: nothing is written, not even the local file.
 
 The first time journey records anything in a workspace, it says so in one line on stderr:
 what is kept, where, and that `JOURNEY_TELEMETRY=off` turns it off. The workspace is
-`./workspace` unless `JOURNEY_HOME` says otherwise; when journey makes that folder itself it
-puts a `.gitignore` in it, so it is not committed with your project by mistake.
+`./workspace` unless `JOURNEY_HOME` says otherwise. The `telemetry` folder in it always has a
+`.gitignore`, and when journey makes the workspace itself it puts one there too, so neither
+is committed with your project by mistake.
 
 `journey doctor` says which level is set and the endpoint's host (never its path, never
 the headers). `journey share` says the same in two lines.

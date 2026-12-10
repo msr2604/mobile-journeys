@@ -476,7 +476,9 @@ def _build(ctx: pipeline.Context, args: argparse.Namespace) -> int:
             activity.step(pipeline.SOURCE[0])
             print(_source_line(pipeline.analyze_source(ctx).summary()))
             args.counted = True
-        if "walk" in stages and ran_its_course(ended):
+        if "walk" in stages and args.no_walk:
+            print("build: the walk stage is left out (--no-walk)")
+        elif "walk" in stages and ran_its_course(ended):
             _warn_without_snapshot(ctx, args)
             args.walked, args.walk_began = True, time.time()
             result = pipeline.explore(ctx, args.serial, args.snapshot, reset=args.reset)

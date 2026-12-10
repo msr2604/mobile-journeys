@@ -653,13 +653,13 @@ def test_after_one_failed_send_nothing_more_is_tried_and_a_send_is_time_bound() 
 
     def slow(url: str, body: bytes, headers: dict[str, str], timeout: float) -> int:
         timeouts.append(timeout)
-        threading.Event().wait(0.2)
+        threading.Event().wait(0.1)
         return 200
 
     assert otel.send("https://otlp.example.com", "", [("v1/logs", {}), ("v1/metrics", {})],
                      slow, timeout=0.3)
     assert timeouts[0] == pytest.approx(0.3, abs=0.05)
-    assert timeouts[1] < 0.15                  # what was left of the 0.3, not 0.3 again
+    assert timeouts[1] < 0.25                  # what was left of the 0.3, not 0.3 again
 
     def dead(*args: object) -> int:
         raise TimeoutError

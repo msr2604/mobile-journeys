@@ -11,6 +11,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+# a new version has no DOI of its own until Zenodo archives its release: until then it is
+# cited by the all-versions DOI, never by the DOI of the version before
+ALL_VERSIONS = "10.5281/zenodo.24921515"
 VERSION = re.compile(r"\d+\.\d+\.\d+")
 
 
@@ -31,6 +34,8 @@ def main(version: str) -> int:
     sub(ROOT / "CITATION.cff", r"^version: .*$", f"version: {version}")
     sub(ROOT / "CITATION.cff", r"^date-released: .*$", f"date-released: {today}")
     sub(ROOT / "README.md", r"^(\s*version\s*=\s*)\{.*\}", rf"\g<1>{{{version}}}")
+    sub(ROOT / "CITATION.cff", r"^doi: .*$", f"doi: {ALL_VERSIONS}")
+    sub(ROOT / "README.md", r"^(\s*doi\s*=\s*)\{.*\}", rf"\g<1>{{{ALL_VERSIONS}}}")
     changelog = ROOT / "CHANGELOG.md"
     text = changelog.read_text(encoding="utf-8")
     if not re.search(rf"^## {re.escape(version)}\b", text, re.MULTILINE):

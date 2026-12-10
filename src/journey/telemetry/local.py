@@ -4,6 +4,7 @@
 
 import json
 import math
+import os
 import re
 import secrets
 import sys
@@ -35,13 +36,19 @@ def _secret(path: Path, size: int) -> tuple[str, bool]:
 def install_id(workspace: Workspace) -> str:
     """This workspace's random id, made the first time it is asked for. It says nothing
     about the person or the machine; deleting the file makes a new one. The first time,
-    one line on stderr says what is kept and how to turn it off, and a workspace made
-    just for it gets a `.gitignore` so it is never committed by mistake."""
+    one line on stderr says what is kept and how to turn it off. The telemetry folder always
+    has a `.gitignore`, and so does a workspace made just for it, so neither is committed
+    by mistake."""
     new_home = not workspace.home.exists()
     made, new = _secret(workspace.install, 8)
+    if new_home:
+        (workspace.home / ".gitignore").write_text("*\n", encoding="utf-8")
+    # the telemetry folder is journey's own: it is never committed, in a workspace made
+    # by hand too (only written when missing, so a person's own file stays)
+    ignore = workspace.install.parent / ".gitignore"
+    if not ignore.exists():
+        ignore.write_text("*\n", encoding="utf-8")
     if new:
-        if new_home:
-            (workspace.home / ".gitignore").write_text("*\n", encoding="utf-8")
         print(NOTICE.format(where=workspace.telemetry.parent), file=sys.stderr)
     return made
 
@@ -52,11 +59,22 @@ def salt(workspace: Workspace) -> str:
     return _secret(workspace.install.parent / "salt", 16)[0]
 
 
+MAX_BYTES = 1_000_000                # the record kept: past this, the older half is dropped
+
+
 def append(workspace: Workspace, envelope: dict[str, Any]) -> None:
+    """Add one event. The record stays under MAX_BYTES: once past it, the older half of
+    it is dropped (it is read back whole on every send, for the counters' totals)."""
     path = workspace.telemetry
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as f:
         f.write(json.dumps(envelope, ensure_ascii=False, sort_keys=True) + "\n")
+    if path.stat().st_size > MAX_BYTES:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        kept = lines[len(lines) // 2:]
+        part = path.with_name(path.name + ".part")
+        part.write_text("".join(line + "\n" for line in kept), encoding="utf-8")
+        os.replace(part, path)           # all at once: never half a record
 
 
 def read(workspace: Workspace, last: int = 0) -> list[dict[str, Any]]:

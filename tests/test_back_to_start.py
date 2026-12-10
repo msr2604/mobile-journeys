@@ -22,6 +22,7 @@ from journey_walker.explore import mover, read_steps
 from journey import pipeline
 from journey.catalog import Platform
 from journey.config import Settings
+from journey.lessons.reflect import SYSTEM as LESSONS
 from test_fresh_start import APP, BG, OWN, WALKING, button
 from walk_helpers import tap, turn
 
@@ -121,6 +122,8 @@ def model(device: FakePhone, asked: list[str], starts: list[str],
     def answer(request: Request) -> dict[str, Any]:
         if "check another agent's claim" in request.system:
             return {"verdict": "confirmed", "reason": "shown"}
+        if request.system == LESSONS:                   # the run's lessons: nothing to learn
+            return {"lessons": []}
         if WALKING in request.prompt:
             if "(just started)" in request.prompt:            # its first move
                 starts.append(device.current)

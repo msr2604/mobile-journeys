@@ -52,12 +52,17 @@ KEY = re.compile(r"[a-z][a-z0-9_.-]{0,39}")     # a counter's name: a word of jo
 
 _SCRUB = (
     (re.compile(r"(?i)\b(bearer|basic)\s+\S+"), r"\1 [token]"),
-    (re.compile(r"\b(sk|pk|ghp|gho|ghs|xox[abp]|AKIA|AIza)[-_A-Za-z0-9]{8,}"), "[token]"),
+    (re.compile(r"\b(sk|pk|rk|ghp|gho|ghs|ghu|ghr|github_pat|glpat|hf|xox[abpr]|AKIA|ASIA|"
+                r"AIza)[-_A-Za-z0-9]{6,}"), "[token]"),
     (re.compile(r"(?i)\b(api[-_]?key|token|secret|password|passwd|pwd)\s*[=:]\s*\S+"),
      r"\1=[token]"),
     (re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+"), "[email]"),
-    (re.compile(r"(?i)(/Users/|/home/|[A-Z]:\\Users\\)[^/\\\s]+"), "~"),
+    # the whole folder name, spaces and all ("/Users/Jane Doe/x" -> "~/x")
+    (re.compile(r"(?i)(/Users/|/home/|[A-Z]:\\Users\\)[^/\\\n]+"), "~"),
     (re.compile(r"\b[A-Za-z0-9+/_-]{32,}={0,2}"), "[token]"),
+    # shorter random-looking runs: letters and digits mixed, 16 or more
+    (re.compile(r"\b(?=[A-Za-z0-9_-]*\d)(?=[A-Za-z0-9_-]*[A-Za-z])[A-Za-z0-9_-]{16,}\b"),
+     "[token]"),
     (re.compile(r"\d[\d ._-]{4,}\d"), lambda m: m.group(0) if sum(
         c.isdigit() for c in m.group(0)) < 6 else "[number]"),
 )

@@ -129,7 +129,7 @@ the right of the repository page) gives this entry from
   title   = {mobile-journeys: finding and walking the user journeys of mobile apps with an AI agent},
   year    = {2026},
   version = {0.2.1},
-  doi     = {10.5281/zenodo.24984264},
+  doi     = {10.5281/zenodo.24921515},
   url     = {https://github.com/msr2604/mobile-journeys},
   license = {Apache-2.0}
 }

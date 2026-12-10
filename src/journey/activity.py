@@ -34,6 +34,7 @@ journey_core.workspace
 import fcntl
 import json
 import os
+import re
 import time
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
@@ -50,6 +51,7 @@ RUNNING, DONE, PAUSED, FAILED, STOPPED = "running", "done", "paused", "failed", 
 NOW, TODO = "now", "todo"                      # a step's status, with DONE
 
 Clock = Callable[[], datetime]
+_FAILED_RX = re.compile(r"\b(?:failed|no answer)\b.*\bin a row\b")
 
 
 def how_ended(stopped: str) -> str:
@@ -58,7 +60,9 @@ def how_ended(stopped: str) -> str:
     or STOPPED (a person asked)."""
     if stopped.startswith("paused"):
         return PAUSED
-    if "in a row" in stopped or stopped.startswith("failed"):
+    # "the model or the phone failed 3 times in a row", "no answer from the model in 2
+    # rounds in a row"; not a quiet finish ("no new journey in 2 rounds in a row")
+    if stopped.startswith("failed") or _FAILED_RX.search(stopped):
         return FAILED
     return STOPPED if stopped.startswith(("stopped by a person", "interrupted")) else DONE
 

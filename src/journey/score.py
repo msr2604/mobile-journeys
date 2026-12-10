@@ -96,6 +96,10 @@ def init_key(path: Path, book: dict[str, Any]) -> tuple[int, int]:
         entry["status"] = j.get("status", "")              # kept current, for the person
         if j.get("status") in CLAIMED:
             entry.setdefault("shown", None)
+            # the walk a hand-filled "shown" is about: the journey's last walk, kept with
+            # the answer; while nothing is decided it follows the newest walk
+            if entry.get("shown") is None or "shown_run" not in entry:
+                entry["shown_run"] = str(j.get("run_id") or "")
     write_json(path, key)
     return len(entries), added
 

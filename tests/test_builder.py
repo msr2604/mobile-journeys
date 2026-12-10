@@ -2,6 +2,7 @@
 results file and the commands around it."""
 
 import json
+import os
 import shutil
 import threading
 import time
@@ -572,7 +573,9 @@ def test_a_walk_under_a_setting_sets_it_and_puts_it_back(tmp_path: Path) -> None
 
 def test_the_second_pass_watches_each_new_kind_of_screen_for_motion(tmp_path: Path) -> None:
     ctx = workspace_with_a_walked_journey(tmp_path)
-    (ctx.space.root / "stop").write_text("")                 # a stale stop request is cleared
+    stop = ctx.space.root / "stop"
+    stop.write_text("")                                      # a stale stop request is cleared:
+    os.utime(stop, (ctx.began - 60, ctx.began - 60))         # asked before the command began
     results = pipeline.build(ctx, modules.picks("motion"), llm=walker([]), device=phone())
     motion = of(results, "search", "motion")
     assert motion["verdict"] == "passes"
@@ -1597,3 +1600,15 @@ def test_results_from_two_builds_of_the_app_are_called_out(tmp_path: Path) -> No
     assert "1 on 2.0" in said
     del results["journeys"]["a"]["results"]["colours"]
     assert builder.builds_line(results) == ""
+
+
+def test_a_real_verdict_is_kept_when_its_walk_is_gone_and_none_can_be_made(
+        tmp_path: Path) -> None:
+    space, run = app_with_run(tmp_path)
+    run_modules(space, "reader")
+    assert of(builder.read_results(space), "search", "reader")["verdict"] == "fails"
+    shutil.rmtree(run.root)                                  # the walk folder is gone
+    said: list[str] = []
+    again = run_modules(space, "reader", say=said.append)    # and no phone to walk again
+    assert of(again, "search", "reader")["verdict"] == "fails"
+    assert any("its walk is not on disk" in line for line in said)

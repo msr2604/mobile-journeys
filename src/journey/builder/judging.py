@@ -188,8 +188,9 @@ def _judge_all(space: AppSpace, book: dict[str, Any], journeys: list[dict[str, A
                should_stop: Callable[[], bool]) -> dict[str, Any]:
     """Hand each picked module its walk of each journey, and file what it says. A result
     that is still current is kept as it is (unless `rejudge`). So is one whose walk was
-    made again but did not reach the journey: a real verdict is never replaced with "not
-    checked" for that (it is out of date when its walk is, `results.mark_judged_on`)."""
+    made again but did not reach the journey, or whose walk is gone and none was made: a
+    real verdict is never replaced with "not checked" for that (it is out of date when its
+    walk is, `results.mark_judged_on`)."""
     results = read_results(space)
     if not results and space.results.exists():   # unreadable: kept aside, never written over
         aside = space.results.with_name(space.results.name + ".bad")
@@ -211,10 +212,15 @@ def _judge_all(space: AppSpace, book: dict[str, Any], journeys: list[dict[str, A
                 found, plain = have.get((p.walk, j["id"])), have.get((LIGHT, j["id"]))
                 light_run = plain.run if plain is not None and p.walk != LIGHT else ""
                 old = filed.get(p.key)
-                missed = (p.walk, j["id"]) in unreached and _a_verdict(old, p)
+                # a real verdict is never replaced with "not checked" for want of a walk:
+                # not when the walk made again did not get there, nor when its saved walk
+                # is gone and none could be made (no phone)
+                gone = found is None and (p.walk, j["id"]) not in unreached
+                missed = ((p.walk, j["id"]) in unreached or gone) and _a_verdict(old, p)
                 if missed:
-                    say(f"{entry['name']}: {p.label}: kept as it was (the walk made again "
-                        "did not get to it)")
+                    say(f"{entry['name']}: {p.label}: kept as it was (" + (
+                        "its walk is not on disk and none could be made" if gone else
+                        "the walk made again did not get to it") + ")")
                 if missed or (not rejudge and still_current(old, p, found, light_run)):
                     # judged before versions were recorded: as far as is known, the way
                     # the module judges today; a later bump judges it again

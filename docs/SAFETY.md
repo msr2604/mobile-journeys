@@ -263,8 +263,10 @@ See [TELEMETRY.md](TELEMETRY.md).
 
 ## The dashboard
 
-Local only (127.0.0.1), read-only, serves nothing but the page, the JSON state and PNG
-screenshots from inside the workspace. It answers only when asked for by a local name
+Local only (127.0.0.1), read-only, serves nothing but the page, the JSON state (the
+app list and each app's live picture), your own notes pages (the Markdown files in the
+workspace's `pages/` folder, shown as tabs), and screenshots from inside the workspace:
+full-size PNGs and small JPEG thumbnails made from them. It answers only when asked for by a local name
 (`127.0.0.1`, `localhost`), so a web page elsewhere cannot reach it through a host name
 that points at your machine. Its builder panel lets a person tick modules and
 writes the `journey build` command to copy; it starts nothing and sends nothing.

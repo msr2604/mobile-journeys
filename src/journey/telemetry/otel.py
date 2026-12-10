@@ -19,6 +19,7 @@ import logging
 import os
 import ssl
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -266,8 +267,13 @@ def _post(url: str, body: bytes, headers: dict[str, str], timeout: float) -> int
         if not _contexts:
             _contexts.append(tls_context())
         context = _contexts[0]
-    opener = urllib.request.build_opener(_NoRedirect(),
-                                         urllib.request.HTTPSHandler(context=context))
+    handlers: list[urllib.request.BaseHandler] = [
+        _NoRedirect(), urllib.request.HTTPSHandler(context=context)]
+    if urllib.parse.urlsplit(url).hostname in LOOPBACK:
+        # a collector on this machine is reached directly, never through the system
+        # proxy (which would see the headers)
+        handlers.append(urllib.request.ProxyHandler({}))
+    opener = urllib.request.build_opener(*handlers)
     try:
         with opener.open(request, timeout=timeout) as reply:
             return int(reply.status)
@@ -277,6 +283,28 @@ def _post(url: str, body: bytes, headers: dict[str, str], timeout: float) -> int
         except OSError:
             detail = ""
         raise Refused(err.code, detail) from None
+
+
+def _within(seconds: float, post: Post, *args: Any) -> int:
+    """`post(*args)`, given at most `seconds` in all: a socket timeout bounds each read,
+    not a reply that comes a byte at a time. Past the time it is left to end on its own
+    (a daemon thread) and TimeoutError is raised."""
+    box: list[int | BaseException] = []
+
+    def run() -> None:
+        try:
+            box.append(post(*args))
+        except BaseException as err:
+            box.append(err)
+
+    thread = threading.Thread(target=run, name="telemetry-send", daemon=True)
+    thread.start()
+    thread.join(seconds)
+    if not box:
+        raise TimeoutError
+    if isinstance(box[0], BaseException):
+        raise box[0]
+    return box[0]
 
 
 def _why(err: Exception) -> str:
@@ -311,8 +339,8 @@ def send(endpoint: str, headers: str, sent: list[tuple[str, dict[str, Any]]],
         try:
             if left <= 0:
                 raise TimeoutError
-            status = post(url_for(endpoint, path), json.dumps(payload).encode(), head,
-                          left)
+            status = _within(left, post, url_for(endpoint, path),
+                             json.dumps(payload).encode(), head, left)
             if not 200 <= status < 300:
                 raise Refused(status)
             said.append(f"{part} sent")

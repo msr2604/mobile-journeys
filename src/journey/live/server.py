@@ -13,7 +13,7 @@
 
 It binds to 127.0.0.1 only, answers only when it is asked for by a local name (so a web
 page elsewhere cannot reach it through a host name that points here), serves nothing but
-screenshots from inside the workspace, and never writes.
+the routes above (files only from inside the workspace), and never writes.
 
 The page asks for the state every couple of seconds. The answer carries an `ETag`, a
 fingerprint of the files behind it; when the page sends that tag back and nothing changed,

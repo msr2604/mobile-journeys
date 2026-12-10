@@ -269,7 +269,7 @@ ALLOWED: dict[str, set[str]] = {
     "research": KERNEL | {"journey", "llm", "stopping"},
     "explore": KERNEL | {"device", "imaging", "llm", "platform", "record", "safety",
                          "screen", "stopping"},
-    "lessons": {"book", "llm"},
+    "lessons": {"book", "errors", "llm"},
     "score": {"book", "errors"},
     # what journey records of its own use: it is handed plain facts by the program and
     # never reads a book, a step log or a lesson signal itself

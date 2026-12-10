@@ -7,7 +7,8 @@
   the two kinds of evidence apart.
 - A path A -> B is *covered* when B came on screen right after an action taken while A was
   showing, or when B appeared inside A (A hosts B: an activity and its fragment). Reopening
-  the app starts over: the screen it opens on was not reached from the one before.
+  the app starts over: the screen it opens on was not reached from the one before. Only a
+  screen the phone named hosts another; screens seen only by their words do not.
 
 An app walked in more than one run is covered by all of them together (`measure_walks`): a
 screen any of its walks reached is reached, and so is a path. Each walk starts over, so no
@@ -118,8 +119,11 @@ def measure(source: SourceMap, steps: Iterable[Seen]) -> Coverage:
             if new in before:
                 continue
             # from a screen that was showing before the action, or from a screen that hosts
-            # the new one (`showing` lists the outermost screen first)
-            origins = (before | set(showing[:position])) - {new}
+            # the new one (`showing` lists the outermost screen first). Only a screen the
+            # phone itself named hosts another: two screens both seen only by their words
+            # at one step say nothing of a way from one to the other
+            hosts = {n for n in showing[:position] if n in named}
+            origins = (before | hosts) - {new}
             covered |= {(old, new) for old in origins if (old, new) in paths}
         seen |= now
         before = now

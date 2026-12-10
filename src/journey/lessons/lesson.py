@@ -10,14 +10,18 @@ is where a lesson starts; the same lesson from a second app is the evidence that
 general.
 """
 
+import fcntl
 import json
 import re
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field, replace
 from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
 from journey_core.book import write_json
+from journey_core.errors import ConfigError
 
 SCHEMA = 1
 RECURRING = 2                # seen in this many runs: unlikely to be a one-off
@@ -128,10 +132,27 @@ class LessonBook:
         self._path = path
 
     def all(self) -> list[Lesson]:
+        """The lessons on file. A damaged file is a ConfigError that names it (never a
+        traceback): it is the person's to fix or delete."""
         if not self._path.exists():
             return []
-        raw = json.loads(self._path.read_text(encoding="utf-8"))
-        return [Lesson.from_dict(item) for item in raw.get("lessons", [])]
+        try:
+            raw = json.loads(self._path.read_text(encoding="utf-8"))
+            return [Lesson.from_dict(item) for item in raw.get("lessons", [])]
+        except (ValueError, TypeError, KeyError, AttributeError) as err:
+            raise ConfigError(f"{self._path} is damaged ({type(err).__name__}: {err}); fix "
+                              "it, or delete it to start the lessons again") from err
+
+    @contextmanager
+    def _locked(self) -> Iterator[None]:
+        """One change at a time: two runs that end together both keep what they filed."""
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        with open(self._path.with_name(self._path.name + ".lock"), "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(lock, fcntl.LOCK_UN)
 
     def get(self, lesson_id_: str) -> Lesson | None:
         return next((x for x in self.all() if x.id == lesson_id_), None)
@@ -143,11 +164,19 @@ class LessonBook:
         `--2`, `--3`... A lesson goes to the one in its family that proposes the same change,
         else to the family's open one (which takes the newer wording). A lesson a person has
         decided on keeps its decision and its wording, and takes only the sighting; a
-        different proposal after a decision is a new lesson of its own, never swallowed."""
+        different proposal after a decision is a new lesson of its own, never swallowed.
+        Nor is another app's different proposal: the open one takes new wording only from
+        an app that already raised it, so "seen in 2 apps" means two apps asked for the
+        same change."""
+        with self._locked():
+            return self._file(lesson)
+
+    def _file(self, lesson: Lesson) -> Lesson:
         lessons = self.all()
         family = [i for i, old in enumerate(lessons) if _family(old.id) == lesson.id]
         same = [i for i in family if _words(lessons[i].proposal) == _words(lesson.proposal)]
-        open_ = [i for i in family if lessons[i].decision is Decision.PROPOSED]
+        open_ = [i for i in family if lessons[i].decision is Decision.PROPOSED
+                 and (not lesson.apps or set(lesson.apps) & set(lessons[i].apps))]
         if not same and not open_:
             taken = {lessons[i].id for i in family}
             ident, n = lesson.id, 2
@@ -168,6 +197,11 @@ class LessonBook:
         return lessons[target]
 
     def decide(self, lesson_id_: str, decision: Decision, note: str, at: str) -> Lesson | None:
+        with self._locked():
+            return self._decide(lesson_id_, decision, note, at)
+
+    def _decide(self, lesson_id_: str, decision: Decision, note: str,
+                at: str) -> Lesson | None:
         lessons = self.all()
         for i, old in enumerate(lessons):
             if old.id == lesson_id_:

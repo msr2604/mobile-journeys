@@ -10,6 +10,31 @@
 - Each journey starts with the guard's memory of typed text cleared, as the app's data
   is (with journey-walker 0.1.1 or later).
 
+Fixes from a fourth review:
+
+- A quiet end to research ("no new journey in 2 rounds in a row") counts as done, not
+  failed, so `journey run` goes on to the walk. Only "failed ... in a row" and "no answer
+  ... in a row" are failures.
+- The scorecard says "no problem found" only when a module judged every journey and the
+  model answered for every screen; otherwise the rule is "not checked". The same finding
+  on two screens counts as two.
+- `journey score --init` records which walk a "shown" answer is about, so an answer filled
+  in by hand is scored (and asked again after a new walk).
+- `explore` hands its model to the lessons too; a `journey stop` during an early stage of
+  `build` stops the build; `build --with walk --no-walk` does not walk.
+- Telemetry: a collector on this machine is reached without the system proxy; a send is
+  cut off at its time limit however slowly the reply comes; the telemetry folder always
+  has a `.gitignore`; home folders with spaces and short tokens are scrubbed;
+  `events.jsonl` stays under 1 MB (the older half is dropped).
+- Lessons: another app's different proposal is a lesson of its own, not a rewrite of
+  the open one ("seen in 2 apps" means two apps asked for the same change). A damaged
+  `lessons.json` is a clear error, and the file is changed under a lock.
+- A real verdict is kept when its walk folder is gone and no phone is there to walk
+  again.
+- Coverage: two screens seen only by their words make no path between them.
+- The citation uses the all-versions DOI until a release has its own; `make version`
+  does the same. SAFETY.md lists everything the dashboard serves.
+
 ## 0.2.1 (2026-12-09)
 
 Fixes from a review of 0.2.0.
