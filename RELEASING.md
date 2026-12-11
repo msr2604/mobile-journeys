@@ -1,13 +1,33 @@
 # Releasing
 
-How a version of mobile-journeys gets out, and the one-time setup behind it. Most of it
-is automatic; the steps marked **you** need a maintainer's own account and cannot be done
-by a workflow.
+Publishing a GitHub release starts `release.yml`, which puts the package on PyPI. There is
+no approval step: the workflow runs to the end or fails.
 
-## One-time setup
+## 🔄 What `release.yml` does
 
-1. **You: PyPI.** Create an account at <https://pypi.org>. Under *Publishing*, add a
-   pending publisher for GitHub with these values:
+```mermaid
+flowchart LR
+  R[GitHub release published] --> C1{commit on main?}
+  C1 -- no --> X[stop]
+  C1 -- yes --> C2[ruff · mypy · pytest]
+  C2 --> B1{tag = package version?}
+  B1 -- no --> X
+  B1 -- yes --> B2[build with pinned tools]
+  B2 --> B3[check the package, install it, run it]
+  B3 --> P[publish to PyPI]
+```
+
+| Job | Steps |
+|---|---|
+| `check` | the released commit must be on `main`; lint, types and tests on it |
+| `build` | tag must be `v` + the package version; pinned build tools; check, install and run the wheel |
+| `publish` | `pypi` environment, trusted publishing, action pinned by commit |
+
+What is published on PyPI cannot be taken back or replaced.
+
+## 🔧 One-time setup
+
+1. **PyPI.** Under *Publishing*, add a trusted publisher for GitHub:
 
    | Field | Value |
    |---|---|
@@ -17,32 +37,18 @@ by a workflow.
    | Workflow name | `release.yml` |
    | Environment name | `pypi` |
 
-   No password or token is stored anywhere: PyPI trusts that workflow in this repository.
-   The name is not reserved until the first release is published.
-2. **You: the `pypi` environment.** In the repository's *Settings → Environments*, create
-   an environment named `pypi`. Add yourself as a required reviewer: then a release is
-   published only after you approve it, and what is published can never be taken back or
-   replaced. The workflow tests the released commit itself before it builds anything.
-3. **You: an archive that gives each release a DOI (optional).** Sign in to
-   <https://zenodo.org> with GitHub and switch the repository on there. Do this *before*
-   the first release: only releases made afterwards are archived. The repository must be
-   public for it.
+   No password or token is stored. PyPI trusts that workflow in this repository.
+2. **The `pypi` environment.** Create it in the repository's *Settings → Environments*.
+3. **Zenodo (optional).** Switch the repository on at <https://zenodo.org> to give each
+   release a DOI. Only releases made afterwards are archived.
 
-## Each release
+## 🚀 Each release
 
-1. `make version V=0.2.2` writes the version in `src/journey/__init__.py`, in
-   `CITATION.cff` (`version`, `date-released`) and in the citation entry in `README.md`,
-   and adds a `CHANGELOG.md` heading. Fill in the CHANGELOG and commit all of it in one
-   commit, so main never has the version in one place and not another. A test fails
-   when the four disagree.
-2. `make check`, then commit and push. CI also builds the package and checks what is in
-   it.
-3. **You:** on GitHub, *Releases → Draft a new release*, with the tag `v` plus the version
-   (`v0.1.0`), and publish it.
-4. The `release` workflow checks that the tag matches the version, builds the package and
-   publishes it to PyPI.
-5. If Zenodo is switched on, it archives the release and gives it a DOI. Put that DOI in
-   `CITATION.cff` (`doi:`, and an identifier "Version x.y.z") and in the README's citation
-   entry. Until then `make version` cites the new version by the all-versions DOI, never
-   by the DOI of the version before. The all-versions DOI (10.5281/zenodo.24921515) stays in the README badge and
-   the identifiers.
+1. `make version V=0.2.2` writes the version in `src/journey/__init__.py`, `CITATION.cff`
+   and the README's citation, and adds a `CHANGELOG.md` heading.
+2. Fill in the changelog. Commit all of it in one commit, on `main`. A test fails when the
+   version differs between files.
+3. `make check`, then push.
+4. On GitHub: *Releases → Draft a new release*, tag `v0.2.2`, publish.
+5. With Zenodo on, put the new DOI in `CITATION.cff` and the README's citation. Until then,
+   `make version` cites the all-versions DOI (10.5281/zenodo.24921515).

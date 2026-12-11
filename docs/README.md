@@ -1,56 +1,80 @@
 # Documentation
 
-Start with the [README](../README.md) for what journey is. Then:
+Short pages, one topic each. Start with the [README](../README.md).
 
-| If you want to... | Read |
+## 🚀 Start
+
+| Page | About |
 |---|---|
-| see what a run gives, without running it | [Example: six apps](EXAMPLE.md) |
-| run it for the first time | [Getting started](GETTING_STARTED.md) |
-| understand what it does | [How it works](HOW_IT_WORKS.md) |
-| look up a command, a setting or a file | [Commands, settings and files](COMMANDS.md) |
-| ask questions about the walked journeys | [Modules](MODULES.md) |
-| add a question of your own | [Writing a module](WRITING_A_MODULE.md) |
-| use it on your own app | [Apps](APPS.md) |
-| know what it will never do | [Safety](SAFETY.md) |
-| know what it records of its own use, and where that goes | [Telemetry](TELEMETRY.md) |
-| trust the coverage number | [Coverage](COVERAGE.md) |
-| change the code or take a part of it | [Architecture](ARCHITECTURE.md), [Contributing](../CONTRIBUTING.md) |
-| look up a word | [Glossary](GLOSSARY.md) |
-| publish a version | [Releasing](../RELEASING.md) |
+| [Example: six apps](EXAMPLE.md) | what a run gives, without running it |
+| [Getting started](GETTING_STARTED.md) | from nothing to a first walk |
+| [Troubleshooting](troubleshooting.md) | messages and exit codes |
+| [Apps](APPS.md) | built-in apps, and adding yours |
+| [Glossary](GLOSSARY.md) | the words journey uses |
 
-## How the code is structured
+## 🧭 How it works
 
-journey is built from parts that each do one job and can be used on their own. A test
-holds the list of what each part may depend on. Every part has its own short README.
-
-| Part | What it does |
+| Page | About |
 |---|---|
-| [research](https://github.com/msr2604/mobile-journey-finder/blob/main/src/journey_finder/README.md) | journeys from public information, with checked quotes |
-| [source](https://github.com/msr2604/mobile-screen-graph) (the mobile-screen-graph package) · [coverage](../src/journey/coverage/README.md) | screens and paths from Android and iOS code; what a walk reached |
-| [explore](https://github.com/msr2604/mobile-journey-walker/blob/main/src/journey_walker/explore/README.md) | the agent's walk: one move, replay, the second look |
-| [safety](https://github.com/msr2604/mobile-journey-walker/blob/main/src/journey_walker/safety/README.md) | the guard every action passes |
-| [platform](https://github.com/msr2604/mobile-journey-core/blob/main/src/journey_core/platform/README.md) | what differs from Android to iOS: ids, system packages, kinds of control |
-| [device](https://github.com/msr2604/mobile-journey-walker/blob/main/src/journey_walker/device/README.md) · [llm](https://github.com/msr2604/mobile-journey-core/blob/main/src/journey_core/llm/README.md) | the phone and the model, each behind a small interface |
-| [book](https://github.com/msr2604/mobile-journey-core/blob/main/src/journey_core/book/README.md) | the journey list that every stage shares |
-| modules: [screenreader](https://github.com/msr2604/mobile-a11y-lens/blob/main/src/a11y_lens/screenreader/README.md) · [keys](https://github.com/msr2604/mobile-a11y-lens/blob/main/src/a11y_lens/keys/README.md) · [colors](https://github.com/msr2604/mobile-a11y-lens/blob/main/src/a11y_lens/colors/README.md) · [words](https://github.com/msr2604/mobile-a11y-lens/blob/main/src/a11y_lens/words/README.md) · [layout](https://github.com/msr2604/mobile-a11y-lens/blob/main/src/a11y_lens/layout/README.md) · [motion](https://github.com/msr2604/mobile-a11y-lens/blob/main/src/a11y_lens/motion/README.md) · [localization](https://github.com/msr2604/mobile-a11y-lens/blob/main/src/a11y_lens/localization/README.md) | one question each, same input and output |
-| [scorecard](../src/journey/scorecard/README.md) | findings laid against the WCAG 2.2 rules |
-| [builder](../src/journey/builder/README.md) | runs the picked modules on walked journeys and files what they say |
-| [live](../src/journey/live/README.md) | the dashboard, the terminal view and the report |
-| [lessons](../src/journey/lessons/README.md) | what a run suggests changing in journey itself |
-| [telemetry](../src/journey/telemetry/README.md) | what journey records of its own use; sent only where you point it |
+| [How it works](HOW_IT_WORKS.md) | the stages, one move, how a journey ends |
+| [Self-checks](self-checks.md) | how journey checks its results; lessons |
+| [Coverage](COVERAGE.md) | what the numbers mean |
+| [What is counted as a screen](coverage-sources.md) | screens and paths per toolkit |
+| [Coverage limits](coverage-limits.md) | what the numbers cannot tell you |
 
-The design and its decisions: [Architecture](ARCHITECTURE.md).
+## 🔧 Use it
 
-The design and its decisions: [Architecture](ARCHITECTURE.md).
+| Page | About |
+|---|---|
+| [Commands](COMMANDS.md) | every command |
+| [Settings](settings.md) | the `JOURNEY_*` variables |
+| [Files](files.md) | what journey writes |
+| [Dashboard](dashboard.md) | the live page and the report |
+| [Modules](MODULES.md) | the accessibility questions |
+| [Walks and the second pass](modules-walks.md) | the walks a module judges |
+| [Verdicts and the scorecard](modules-verdicts.md) | answers laid against WCAG 2.2 |
+| [Writing a module](WRITING_A_MODULE.md) | add a question of your own |
+| [The module contract](module-contract.md) | what a module takes and gives |
+| [A module, start to finish](module-example.md) | a worked example |
 
-## What works today
+## 🛡️ Safety and privacy
 
-| Stage | Android | iOS |
-|---|---|---|
-| Research | yes | yes |
-| Counting screens and paths from source | native, Compose, Flutter, React Native | native, SwiftUI, Flutter, React Native |
-| Walking the app, coverage, modules | yes | no: iOS is counted from source only |
+| Page | About |
+|---|---|
+| [Responsible use](responsible-use.md) | apps you may test, signed out, on an emulator |
+| [What leaves your machine](what-leaves-your-machine.md) | what is sent where |
+| [Telemetry](TELEMETRY.md) | what journey records of its own use |
+| [Sending telemetry](telemetry-sending.md) | to your own OpenTelemetry tool |
+| [Safety](SAFETY.md) | what keeps the agent in bounds |
+| [What the guard refuses](safety-guard.md) | the guard's rules |
+| [Limits of the guard](safety-limits.md) | what it does not catch |
+| [The phone](safety-phone.md) | emulator, snapshots, resets |
+| [Safety: data](safety-data.md) | the model call in detail |
+| [Safety: responsible use](safety-responsible-use.md) | the safety section's rules |
 
-Six open-source apps are built in, and any other app works too, including a private one:
-[Apps](APPS.md).
+## 🏗️ The code
 
+| Page | About |
+|---|---|
+| [Architecture](ARCHITECTURE.md) | the design in short |
+| [The stages](architecture-stages.md) | research, source, explore in code |
+| [Parts](architecture-parts.md) | the parts and how to split them |
+| [Ports and the book](architecture-ports.md) | phone, model, journey list |
+| [Modules and the builder](architecture-modules.md) | how modules plug in |
+| [Lessons and decisions](architecture-decisions.md) | why it is built this way |
+| [Contributing](../CONTRIBUTING.md) · [Releasing](../RELEASING.md) · [Security](../SECURITY.md) | for people who change the code |
+| [bench](../bench/README.md) | the offline benchmark |
+
+Each part has its own README:
+[builder](../src/journey/builder/README.md) ·
+[coverage](../src/journey/coverage/README.md) ·
+[lessons](../src/journey/lessons/README.md) ·
+[live](../src/journey/live/README.md) ·
+[scorecard](../src/journey/scorecard/README.md) ·
+[telemetry](../src/journey/telemetry/README.md).
+
+Other packages: [journey-finder](https://github.com/msr2604/mobile-journey-finder) ·
+[screen-graph](https://github.com/msr2604/mobile-screen-graph) ·
+[journey-walker](https://github.com/msr2604/mobile-journey-walker) ·
+[a11y-lens](https://github.com/msr2604/mobile-a11y-lens) ·
+[mobile-journey-core](https://github.com/msr2604/mobile-journey-core).

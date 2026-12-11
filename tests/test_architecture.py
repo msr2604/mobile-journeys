@@ -245,7 +245,7 @@ def test_nothing_reaches_back_into_the_pipeline_or_the_command_line() -> None:
 
 # Every part in this repository and what it may import from the rest of the program. A
 # part can be lifted into a repository of its own together with what it lists here (and
-# what those list), and nothing else; docs/ARCHITECTURE.md, "Parts and how to split them",
+# what those list), and nothing else; docs/architecture-parts.md, "Parts and how to split them",
 # says which parts are meant to stand alone. A new import between parts must be added here
 # on purpose.
 KERNEL = {"errors", "catalog", "workspace", "book"}      # the journey list and where it lives

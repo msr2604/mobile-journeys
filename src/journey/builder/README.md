@@ -1,13 +1,13 @@
 # builder
 
-Runs the modules a person picked on the journeys they picked, and files what each says.
+Runs the modules you pick on the journeys you pick, and files what each one says.
 
 | Item | What |
 |---|---|
-| **Takes in** | the journey list, the picks (a module and the walk it judges), every module's rules, the tools a module may use, and optionally a `Walker` that makes a walk that is missing |
-| **Gives back** | `results.json`: each module's result for each journey, with the run it was judged on, and the scorecard worked out from them; for each result, whether its walk is still the one to judge |
-| **Uses a model** | not itself: a picked module may |
-| **Depends on** | the kernel (`book`, `errors`, `workspace`), `explore` (to read what a walk saved), `imaging`, `module.py`, `platform`, `scorecard`, `screen.py` |
+| **Takes in** | the journey list, the picks (a module and the walk it judges), every module's rules, the tools a module may use, and optionally a `Walker` to make a missing walk |
+| **Gives back** | `results.json`: each module's result per journey, the run it was judged on, and the scorecard; for each result, whether it is out of date |
+| **Uses a model** | not itself; a picked module may |
+| **Depends on** | the kernel (`book`, `errors`, `workspace`), `explore` (to read saved walks), `imaging`, `module`, `platform`, `record`, `scorecard`, `screen` |
 
 ## Use it alone
 
@@ -21,22 +21,23 @@ from journey import builder
 from a11y_lens import modules
 
 results = builder.build(space, book, modules.picks("colours"), rules, tools)
-stale = builder.mark_judged_on(space, results)       # judged on an older walk (and only
-print(builder.out_of_date_line(results, "wikipedia"))  # completed journeys' results kept)
+builder.mark_judged_on(space, results)                 # marks results judged on an older walk
+print(builder.out_of_date_line(results, "wikipedia"))  # "" when none are
 ```
 
-The builder knows no module: it is handed picks, calls each one's `judge`, and stores what
-comes back. A walk is made once and judged as often as wanted. A result is judged again
-only when something it was judged on changed (the walk's run, the light walk it was
-compared with, the module's `version`) or it said "not checked"; `rejudge=True` judges
-every one again. Without a `Walker`, a
-module whose walk is missing says "not checked". Walks made for modules live under
-`walks/<walk>/`, on a scratch copy of the journey list, so the real list is never touched.
+It knows no module: it calls each pick's `judge` and stores the result. A result is
+judged again only when its walk or the module's `version` changed (`rejudge=True`: all).
+Without a `Walker`, a missing walk means "not checked". More:
+[Modules and the builder](../../../docs/architecture-modules.md).
 
 ## Inside
 
-`judging.py` the build: make what is missing, judge, file · `plan.py` which walks are
-needed and which must be made · `saved.py` which saved walk a module judges ·
-`steps.py` a saved walk as a module's input · `runs.py` reading a run's files ·
-`results.py` the results file, one build at a time, and which results are out of date ·
-`findings.py` the findings laid out for the scorecard
+| File | Job |
+|---|---|
+| `judging.py` | the build: make what is missing, judge, file |
+| `plan.py` | which walks are needed, and which must be made |
+| `saved.py` | which saved walk a module judges |
+| `steps.py` | a saved walk as a module's input |
+| `runs.py` | reading a run's files |
+| `results.py` | the results file, one build at a time, and which results are out of date |
+| `findings.py` | the findings laid out for the scorecard |

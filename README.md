@@ -6,127 +6,108 @@
 [![PyPI](https://img.shields.io/pypi/v/mobile-journeys.svg)](https://pypi.org/project/mobile-journeys/)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24921515.svg)](https://doi.org/10.5281/zenodo.24921515)
 
-**Point it at a mobile app. It finds out what people use the app for, has an AI agent try
-each of those things in the real app, and tells you what worked and what didn't.**
+**Give it a mobile app. It finds what people use the app for. An AI agent tries each of
+those things in the real app. You see what worked and what did not.**
 
-The command is `journey`. It is free and open source, made by Mayuresh Raut.
+The command is `journey`. It is free and open source.
 
 ![An AI agent using the Wikipedia app on an Android emulator, one step at a time: it taps the search box, types "Moon", opens the article, taps "Find in article", types "crater", and finds 62 matches](https://raw.githubusercontent.com/msr2604/mobile-journeys/main/docs/images/walk.gif)
 
 *Above: the agent doing one real task in the Wikipedia app, "find a word in an article".*
 
-## Why
+## 🧭 How it works
 
-Apps are tested screen by screen. People don't use them that way: they come to *do*
-something, like save an article or find the next bus. Those tasks are called **user
-journeys**. journey checks the journeys themselves:
-
-- Does each one actually work?
-- Does it still work in dark mode, with the biggest text, or in French?
-- Could someone using a screen reader or a keyboard get through it?
-
-## How it works
+People open an app to do something: save an article, find the next bus. Those tasks are
+**user journeys**. journey finds them and walks each one on an emulator, fixing the list
+as it goes. Then it runs accessibility checks on every walk.
 
 ![How journey works. 1, Research: reads public information about the app and lists what people use it for. 2, Source: counts the app's screens from its code. 3, Explore: an AI agent walks each journey on an Android emulator. Then modules ask questions about each walk, and everything shows up on a dashboard and in a report](https://raw.githubusercontent.com/msr2604/mobile-journeys/main/docs/images/stages.svg)
 
-1. **Research.** It reads the app's store page, help pages and release notes, and makes a
-   list of journeys, such as "search for an article and read it".
-2. **Source.** It counts the app's screens from its code. That gives a number for
-   how much of the app the walks reached.
-3. **Explore.** An AI agent does each journey on an Android emulator, like a person would,
-   and saves a screenshot of every step.
-4. **Modules.** Each module asks one question about the saved walks, like "does this work
-   in dark mode?". You pick the ones you want.
+Each step is also a package you can use alone:
+[journey-finder](https://github.com/msr2604/mobile-journey-finder) ·
+[screen-graph](https://github.com/msr2604/mobile-screen-graph) ·
+[journey-walker](https://github.com/msr2604/mobile-journey-walker) ·
+[a11y-lens](https://github.com/msr2604/mobile-a11y-lens), all on
+[mobile-journey-core](https://github.com/msr2604/mobile-journey-core).
 
-Each step is also a package you can use on its own:
-🔎 [journey-finder](https://github.com/msr2604/mobile-journey-finder) ·
-🗺️ [screen-graph](https://github.com/msr2604/mobile-screen-graph) ·
-🚶 [journey-walker](https://github.com/msr2604/mobile-journey-walker) ·
-♿ [a11y-lens](https://github.com/msr2604/mobile-a11y-lens), all standing on
-🧩 [mobile-journey-core](https://github.com/msr2604/mobile-journey-core).
+## 🚀 Start
 
-**Careful by design.** Every tap first goes through a guard written in code, which refuses
-to pay, sign in, post, delete an account or contact anyone. It is a filter, not a
-guarantee: use an emulator with no account or payment method on it.
-[More on safety](https://github.com/msr2604/mobile-journeys/blob/main/docs/SAFETY.md).
-
-## What you see
-
-A live dashboard shows each run as it happens:
-
-![The journey dashboard after a walk of the Wikipedia app: what ran last, how many journeys were walked and how each ended, screens covered, time, cost, and the list of journeys](https://raw.githubusercontent.com/msr2604/mobile-journeys/main/docs/images/dashboard.png)
-
-Each journey gets its own page, with every step and screenshot:
-
-![One journey's page: how it ended, a strip of screenshots with what the agent did at each step, and what each module found, such as "fails" for colour and contrast or "no problem found" for the keyboard](https://raw.githubusercontent.com/msr2604/mobile-journeys/main/docs/images/journey-page.png)
-
-Real results from six open-source apps (Wikipedia, Pocket Casts, Joplin and more) are in
-the [example](https://github.com/msr2604/mobile-journeys/blob/main/docs/EXAMPLE.md).
-
-## Try it
-
-You need a Mac or Linux machine, Python 3.12+, Android Studio (for the emulator), and a
-Claude plan or an Anthropic API key.
+You need macOS or Linux, Python 3.12+ and Android Studio. You also need a Claude plan
+(through Claude Code) or an Anthropic API key.
 
 ```bash
 git clone https://github.com/msr2604/mobile-journeys && cd mobile-journeys
 make setup && source .venv/bin/activate
 journey doctor              # checks your machine and says what to fix
 journey run wikipedia       # finds the journeys and walks them: no accessibility checks yet
-journey build wikipedia     # the accessibility checks: the default questions about each walk
-journey serve               # in a second terminal: the dashboard, at http://127.0.0.1:8787
+journey build wikipedia     # the accessibility checks on each walk
+journey serve               # in a second terminal: the dashboard at http://127.0.0.1:8787
 ```
 
-Step by step, with the emulator set-up:
+Step by step, with the emulator:
 [Getting started](https://github.com/msr2604/mobile-journeys/blob/main/docs/GETTING_STARTED.md).
 
-## The questions you can ask
+## 📥 Input → 📤 Output
+
+| | |
+|---|---|
+| **You give** | an app id (six are built in, or add yours), the app installed on an Android emulator, and its source code if you have it |
+| **You get** | the journey list, a screenshot of every step, how each journey ended, coverage % (or "Coverage: unavailable" with no source), accessibility findings against WCAG 2.2, a live dashboard and a `report.html` |
+| **It needs** | Python 3.12+, `adb` and an emulator, and a Claude Code login or an API key |
+
+## 👀 What you see
+
+![The journey dashboard after a walk of the Wikipedia app: what ran last, how many journeys were walked and how each ended, screens covered, time, cost, and the list of journeys](https://raw.githubusercontent.com/msr2604/mobile-journeys/main/docs/images/dashboard.png)
+
+Real results from six apps: [example](https://github.com/msr2604/mobile-journeys/blob/main/docs/EXAMPLE.md).
+
+## ♿ The questions you can ask
 
 | Module | The question |
 |---|---|
 | `reader` | Would a screen reader (simulated in code) lead someone through it? |
-| `keys` | Do the controls it needs say they can take keyboard focus? |
+| `keys` | Can every control it needs take keyboard focus? |
 | `colours`, `colours:dark` | Is there enough contrast, in light and dark mode? |
-| `words` | Are the words plain and clear? |
+| `words` | Are the words plain? |
 | `layout` | Does it still fit with the largest text? |
 | `motion` | Does anything move or vanish on its own? |
-| `by-ear` | Can the agent do it with no picture, from what a simulated screen reader says? |
-| `localization:fr` | Is it properly translated? (any language) |
+| `by-ear` | Can the agent do it with no picture, only what a screen reader says? |
+| `localization:fr` | Is it translated? (any language) |
 
-Findings are matched to the WCAG 2.2 rules on a scorecard. You can write your own module:
+More, and how to write your own:
 [Modules](https://github.com/msr2604/mobile-journeys/blob/main/docs/MODULES.md).
 
-## Good to know
+## ⚠️ Limits
 
-- **Android only for now.** It walks apps on an Android emulator. For iOS apps it can
-  find journeys and count screens, but not walk them yet.
-- **Signed out only.** It never signs in, so it skips anything behind an account.
-- **It takes time and costs money.** The walk alone of all 64 Wikipedia journeys took about
-  3 hours and $54 at API prices; research and checks come on top. A Claude plan uses its limits.
-- **It is not an audit.** It gives evidence from one walk, and a person should check it.
-  Read [this](https://github.com/msr2604/mobile-journeys/blob/main/docs/SAFETY.md#using-it-on-someone-elses-app)
-  before using it on someone else's app.
+- **Android only for walks.** For iOS it can find journeys and count screens. It cannot walk them yet.
+- **Signed out only.** It never signs in.
+- **It costs time and money.** Walking 64 Wikipedia journeys took about 3 hours and $54 at API prices.
+- **It is not an audit.** It gives evidence from one walk. A person should check it.
+- **Careful, not safe.** A guard in code refuses to pay, sign in, post or delete. Use an emulator with no account on it.
 
-## Learn more
+Before you start:
+[Responsible use](https://github.com/msr2604/mobile-journeys/blob/main/docs/responsible-use.md) ·
+[What leaves your machine](https://github.com/msr2604/mobile-journeys/blob/main/docs/what-leaves-your-machine.md) ·
+[Safety](https://github.com/msr2604/mobile-journeys/blob/main/docs/SAFETY.md).
 
-- [All the documentation](https://github.com/msr2604/mobile-journeys/blob/main/docs/README.md):
-  how it works, every command, the code's parts and how they fit.
+## 📚 More
+
+- [All the documentation](https://github.com/msr2604/mobile-journeys/blob/main/docs/README.md)
 - [Contributing](https://github.com/msr2604/mobile-journeys/blob/main/CONTRIBUTING.md) ·
   [Code of conduct](https://github.com/msr2604/mobile-journeys/blob/main/CODE_OF_CONDUCT.md) ·
-  [Reporting a security problem](https://github.com/msr2604/mobile-journeys/blob/main/SECURITY.md) ·
+  [Security](https://github.com/msr2604/mobile-journeys/blob/main/SECURITY.md) ·
   [Changes](https://github.com/msr2604/mobile-journeys/blob/main/CHANGELOG.md)
 
 ## 👋 Using it? Tell us
 
-If mobile-journeys helped you, even once, please
+If it helped you, please
 [say so with this short form](https://github.com/msr2604/mobile-journeys/issues/new?template=using-this.yml).
-It takes a minute. Knowing who uses it, and what for, decides what gets built next. Tick
-the box and you are added to [ADOPTERS.md](https://github.com/msr2604/mobile-journeys/blob/main/ADOPTERS.md).
+It decides what gets built next. Tick the box to join
+[ADOPTERS.md](https://github.com/msr2604/mobile-journeys/blob/main/ADOPTERS.md).
 
-## How to cite
+## 📝 How to cite
 
-If journey helps your work, please cite it. GitHub's **Cite this repository** button (on
-the right of the repository page) gives this entry from
+GitHub's **Cite this repository** button gives this entry from
 [CITATION.cff](https://github.com/msr2604/mobile-journeys/blob/main/CITATION.cff):
 
 ```bibtex
@@ -142,9 +123,9 @@ the right of the repository page) gives this entry from
 ```
 
 Author: Mayuresh Raut ([ORCID 0009-0009-4209-4029](https://orcid.org/0009-0009-4209-4029)).
+journey is not affiliated with the makers of the apps it walks.
 
-## License
+## 📜 Licence
 
-[Apache License 2.0](https://github.com/msr2604/mobile-journeys/blob/main/LICENSE). You can
-use, change and share it freely. Copies must keep the
-[NOTICE](https://github.com/msr2604/mobile-journeys/blob/main/NOTICE) file.
+[Apache License 2.0](https://github.com/msr2604/mobile-journeys/blob/main/LICENSE). Copies
+must keep the [NOTICE](https://github.com/msr2604/mobile-journeys/blob/main/NOTICE) file.

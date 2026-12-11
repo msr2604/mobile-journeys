@@ -24,9 +24,8 @@ card = build([Evidence("faint_text", "mine", "Sign up", "Home", "grey on grey")]
 print(markdown(card))
 ```
 
-A module joins the scorecard by naming rules; nothing here changes. What it is not: a
-statement of conformance. A machine can show that a rule is broken, never that it is met,
-so the best a rule gets is "no problem found".
+A module joins by naming rules. It is not a statement of conformance: the best a rule gets
+is "no problem found".
 
 ## Inside
 
