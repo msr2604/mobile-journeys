@@ -1,7 +1,8 @@
 # Releasing
 
-Publishing a GitHub release starts `release.yml`, which puts the package on PyPI. There is
-no approval step: the workflow runs to the end or fails.
+Publishing a GitHub release starts `release.yml`, which puts the package on PyPI. The
+`pypi` environment has the maintainer as required reviewer, so the last job waits until
+they approve it in the Actions tab.
 
 ## 🔄 What `release.yml` does
 
@@ -14,14 +15,15 @@ flowchart LR
   B1 -- no --> X
   B1 -- yes --> B2[build with pinned tools]
   B2 --> B3[check the package, install it, run it]
-  B3 --> P[publish to PyPI]
+  B3 --> A[maintainer approves]
+  A --> P[publish to PyPI]
 ```
 
 | Job | Steps |
 |---|---|
 | `check` | the released commit must be on `main`; lint, types and tests on it |
 | `build` | tag must be `v` + the package version; pinned build tools; check, install and run the wheel |
-| `publish` | `pypi` environment, trusted publishing, action pinned by commit |
+| `publish` | `pypi` environment (waits for approval), trusted publishing, action pinned by commit |
 
 What is published on PyPI cannot be taken back or replaced.
 

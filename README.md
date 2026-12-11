@@ -115,8 +115,8 @@ GitHub's **Cite this repository** button gives this entry from
   author  = {Raut, Mayuresh},
   title   = {mobile-journeys: finding and walking the user journeys of mobile apps with an AI agent},
   year    = {2026},
-  version = {0.2.2},
-  doi     = {10.5281/zenodo.25039562},
+  version = {0.2.3},
+  doi     = {10.5281/zenodo.24921515},
   url     = {https://github.com/msr2604/mobile-journeys},
   license = {Apache-2.0}
 }

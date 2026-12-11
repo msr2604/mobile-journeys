@@ -1,9 +1,14 @@
 # Changelog
 
-## Unreleased
+## 0.2.3 (2026-12-11)
 
 - Needs the newest sister packages, for their fixes: core 0.1.2, finder 0.1.2, walker
   0.1.2, a11y-lens 0.2.1 and screen-graph 0.4.0.
+
+- **Shorter, plainer docs.** Long pages are split into short ones, each with a table,
+  diagram or real output. New pages: what leaves your machine, responsible use,
+  troubleshooting, settings and files. The docs now say the walk is by sight, from
+  screenshots.
 
 - **Coverage says "unavailable" when an app has no source.** The dashboard tile and
   `journey status` say so in words, where before the number was just missing.
