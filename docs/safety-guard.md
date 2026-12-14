@@ -13,7 +13,7 @@ Back to [Safety](SAFETY.md). The words are in `journey_walker/safety/rules.py`, 
 | The store | rate, review, install, update, "Open in Play Store" |
 | System grants | notifications, location, voice input, granting access, recording |
 | Agreements | "accept all", "I agree", consent. A short "no" ("Do not consent") is allowed |
-| Risky questions | a yes-button (OK, Yes, Continue…) when the text around it asks about the rows above, is an agreement, or says it "cannot be undone" |
+| Risky questions | a yes-button (OK, Yes, Continue…) when the text around it asks about the rows above, is an agreement, or says it "cannot be undone". "Next" or "Continue" past a page that only names a policy, and asks no agreement, is allowed |
 | Paste and autofill | never pressed; no long press on a text field |
 | Permission dialogs | only "deny" |
 | System dialogs | only deny, dismiss, close, back, no, skip and "got it" |

@@ -49,6 +49,7 @@ from journey_walker.device.conditions import (
     Condition,
     language,
 )
+from journey_walker.device.ios import IOSDevice
 from journey_walker.explore import (
     Explorer,
     ExploreResult,
@@ -203,8 +204,9 @@ def explore(ctx: Context, serial: str = "", snapshot: str = "", rewalk: bool = F
     modules need no second pass afterwards. `reset`: how the app is put back between
     journeys ("clear" or "snapshot"; default: the setting). `journey_ids`: walk these
     alone, again even when they were walked, and look for nothing more."""
-    if ctx.platform is not Platform.ANDROID:
-        raise ConfigError("the explorer drives Android today; iOS is counted from source only")
+    if ctx.platform is not Platform.ANDROID and capture:
+        raise ConfigError("captures during a walk are Android only; walk iOS without "
+                          "--capture")
     with running(ctx.space, "explore", "Walk of the app", [EXPLORE, WRAP]) as activity:
         with BookStore(ctx.space) as store:
             book = store.open(ctx.app.id, ctx.platform.value)
@@ -217,9 +219,10 @@ def explore(ctx: Context, serial: str = "", snapshot: str = "", rewalk: bool = F
             ctx.clear_stop()                 # left over from before: ours to clear
             activity.step(EXPLORE[0])
             package = ctx.app.package(ctx.platform)
-            phone = _phone(serial, device)
+            phone = _phone(serial, device, ctx.platform, package)
             try:
-                snapshot = ctx.snapshot(snapshot)
+                # simulators have no snapshots: every iOS journey starts from cleared data
+                snapshot = ctx.snapshot(snapshot) if ctx.platform is Platform.ANDROID else ""
                 if snapshot:
                     log.info("loading emulator snapshot %s", snapshot)
                     phone.load_snapshot(snapshot)
@@ -292,11 +295,12 @@ def check_phone(ctx: Context, serial: str = "", snapshot: str = "",
     snapshot the walk starts from) is not on it, or the phone or the app is not in
     English (without a snapshot; a snapshot's language is checked when the walk loads
     it). Asked before anything that costs."""
-    if ctx.platform is not Platform.ANDROID:
-        raise ConfigError("the explorer drives Android today; iOS is counted from source only")
-    phone = device or AndroidDevice(serial=serial)
+    ios = ctx.platform is Platform.IOS
+    phone: AndroidDevice = device or (
+        IOSDevice(ctx.app.package(ctx.platform), serial=serial)  # type: ignore[assignment]
+        if ios else AndroidDevice(serial=serial))
     try:
-        named = ctx.snapshot(snapshot)
+        named = "" if ios else ctx.snapshot(snapshot)
         if named:                        # the app is whatever the snapshot holds
             if named not in phone.snapshots():
                 raise ConfigError(f"{phone.serial} has no snapshot named {named!r}; save "
@@ -405,13 +409,16 @@ class _BuildWatch:
         self._activity.progress(done, total, " · ".join(filter(None, (journey, tally))))
 
 
-def _phone(serial: str, device: AndroidDevice | None) -> AndroidDevice:
+def _phone(serial: str, device: AndroidDevice | None, platform: Platform = Platform.ANDROID,
+           package: str = "") -> AndroidDevice:
     """The phone a walk drives. One we open ourselves is claimed for the walk, so no other
-    journey process (for any app, in any workspace) drives the same emulator; a phone
-    handed in is its owner's business."""
+    journey process (for any app, in any workspace) drives the same emulator or simulator;
+    a phone handed in is its owner's business. On iOS, a simulator (IOSDevice keeps the
+    same methods a walk uses)."""
     if device is not None:
         return device
-    phone = AndroidDevice(serial=serial)
+    phone: AndroidDevice = (IOSDevice(package, serial=serial)  # type: ignore[assignment]
+                            if platform is Platform.IOS else AndroidDevice(serial=serial))
     try:
         phone.claim()
     except JourneyError:

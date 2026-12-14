@@ -397,9 +397,8 @@ RUN_NEXT = ("run: the journeys are found and walked; the accessibility checks ha
 
 
 def _run(ctx: pipeline.Context, args: argparse.Namespace) -> int:
-    """All three stages, one after the other. On iOS: research and the source count; the
-    walk drives Android only."""
-    walks = ctx.platform is Platform.ANDROID
+    """All three stages, one after the other. On iOS the walk drives a simulator."""
+    walks = True
     if walks:                            # before research, which is the part that costs
         _capture(args)                   # a wrong --capture ends the command here
         pipeline.check_phone(ctx, args.serial, args.snapshot)

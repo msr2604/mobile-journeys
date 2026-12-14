@@ -1,7 +1,6 @@
 """The command line, the catalog, settings and the pipeline wiring."""
 
 import argparse
-import json
 from pathlib import Path
 from typing import Any
 
@@ -127,13 +126,13 @@ def test_a_stop_request_ends_research_after_the_current_round(tmp_path: Path) ->
     assert done.stopped == "stopped by a person"
 
 
-def test_exploring_needs_journeys_first_and_android(tmp_path: Path) -> None:
+def test_exploring_needs_journeys_first_and_no_capture_on_ios(tmp_path: Path) -> None:
     with pytest.raises(ConfigError, match="research"):
         pipeline.explore(context(tmp_path))
     ios = pipeline.Context(Settings(home=tmp_path), Workspace(tmp_path),
                            find_app("wikipedia"), Platform.IOS)
-    with pytest.raises(ConfigError, match="Android"):
-        pipeline.explore(ios)
+    with pytest.raises(ConfigError, match="Android only"):
+        pipeline.explore(ios, capture=("dark",))
 
 
 def test_every_command_the_parser_knows_has_a_handler() -> None:
@@ -171,25 +170,22 @@ def test_run_checks_the_phone_before_research_which_costs(
     assert "no emulator" in capsys.readouterr().err
 
 
-def test_run_on_ios_researches_and_counts_but_does_not_walk(
-        monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
-        capsys: pytest.CaptureFixture[str]) -> None:
+def test_run_on_ios_checks_the_simulator_before_research(
+        monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setenv("JOURNEY_HOME", str(tmp_path))
-    done = argparse.Namespace(journeys=3, rounds=1, probes=2, stopped="no new journey")
+    asked: list[str] = []
+
+    def no_simulator(ctx: pipeline.Context, *args: Any, **kwargs: Any) -> None:
+        asked.append(ctx.platform.value)
+        raise ConfigError("need exactly one booted simulator")
 
     def never(*args: Any, **kwargs: Any) -> None:
-        raise AssertionError("the walk drives Android only")
+        raise AssertionError("research costs; it waits for a simulator that can walk")
 
-    monkeypatch.setattr(pipeline, "research", lambda ctx: done)
-    monkeypatch.setattr(pipeline, "explore", never)
-    monkeypatch.setattr(pipeline, "check_phone", never)
-    assert cli.main(["run", "wikipedia", "--platform", "ios", "--source", str(tmp_path)]) == 0
-    out = capsys.readouterr().out
-    assert "research: 3 journeys" in out
-    assert "walk: skipped" in out
-    record = json.loads((tmp_path / "apps/wikipedia/ios/activity.json").read_text())
-    assert (record["command"], record["state"]) == ("run", "done")       # its record, too
-    assert [s["key"] for s in record["steps"]] == ["research", "source"]
+    monkeypatch.setattr(pipeline, "research", never)
+    monkeypatch.setattr(pipeline, "check_phone", no_simulator)
+    assert cli.main(["run", "wikipedia", "--platform", "ios"]) == 2
+    assert asked == ["ios"]
 
 
 def test_a_paused_stage_ends_the_command_with_its_own_code(
