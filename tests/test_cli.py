@@ -138,10 +138,10 @@ def test_exploring_needs_journeys_first_and_no_language_capture_on_ios(
         pipeline.explore(ios, capture=("dark", "large-text", "motion"))
 
 
-def test_on_ios_the_second_pass_is_walked_but_not_the_walk_by_ear(tmp_path: Path) -> None:
+def test_on_ios_the_second_pass_and_the_walk_by_ear_are_walked(tmp_path: Path) -> None:
     ios = pipeline.Context(Settings(home=tmp_path), Workspace(tmp_path),
                            find_app("wikipedia"), Platform.IOS)
-    with pytest.raises(ConfigError, match="Android only"):
+    with pytest.raises(ConfigError, match="research"):    # allowed: on to the book
         pipeline.walk_for_modules(ios, "by-ear", ())
     with pytest.raises(ConfigError, match="restarts"):
         pipeline.walk_for_modules(ios, pipeline.CAPTURE, (), capture=("language=fr",))

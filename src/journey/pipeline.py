@@ -23,6 +23,7 @@ from typing import Any
 
 from a11y_lens import modules
 from a11y_lens.module import LIGHT, Tools, Walked
+from a11y_lens.screenreader.view import ByEar
 from journey_core.book import Book, BookStore, check_ids, read_book, read_events, write_json
 from journey_core.errors import (
     ConfigError,
@@ -660,9 +661,6 @@ def _walk_for_modules(ctx: Context, kind: str, journey_ids: Sequence[str],
     """`walk_for_modules`, and the walk's own account of how it ended. `began`: when the
     build this walk is part of began (a stop asked since then is kept, not cleared as one
     left over from before)."""
-    if ctx.platform is Platform.IOS and kind not in (LIGHT, CAPTURE):
-        raise ConfigError(f"the {kind} walk is Android only: it needs a screen reader's "
-                          "words, and none is read from an iOS simulator yet")
     _can_capture(ctx.platform, capture)
     if captured_in_walk(kind):
         raise ConfigError(f"{kind!r} is not walked: the second pass captures it "
@@ -770,6 +768,8 @@ def _walk(ctx: Context, kind: str, chosen: list[dict[str, Any]], main: dict[str,
     _in_english(phone, package)
     owners = [m for m in modules.ALL if m.walk == kind]
     view = next((m.view for m in owners if m.view is not None), None)
+    if isinstance(view, ByEar):          # a reading of its own for this walk, with the
+        view = ByEar(ctx.profile)        # names this platform's screen reader uses
     # the light walk is the route itself, and a walk with its own way of perceiving (by
     # ear) is about finding the way: neither follows a recipe. A light walk made again
     # only to capture more of each screen does follow the one that is saved.
