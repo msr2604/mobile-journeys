@@ -4,7 +4,7 @@
 
 - **iOS walks.** `explore` and `run` walk an app on a booted iOS simulator with
   `--platform ios`. iOS has no snapshots, and captures during a walk stay Android only.
-  Needs walker 0.2.0.
+  Needs walker 0.2.0 and core 0.1.3.
 
 ## 0.2.3 (2026-12-11)
 
