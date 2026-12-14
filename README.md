@@ -79,7 +79,7 @@ More, and how to write your own:
 
 ## ⚠️ Limits
 
-- **Android only for walks.** For iOS it can find journeys and count screens. It cannot walk them yet.
+- **iOS is walked on a simulator.** iOS coverage is not measured yet. The `by-ear` and `localization` modules are Android only.
 - **Signed out only.** It never signs in.
 - **It costs time and money.** Walking 64 Wikipedia journeys took about 3 hours and $54 at API prices.
 - **It is not an audit.** It gives evidence from one walk. A person should check it.

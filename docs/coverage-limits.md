@@ -11,7 +11,7 @@ Coverage has known gaps. Read it as a rough guide.
 | Compose screens are seen by their words | a screen whose only own words show in one state (an empty list) is missed in another. The number is a floor |
 | Flutter screens are seen by their words | run-time routes, dialogs and sheets are left out. The number is a floor |
 | React Native screens are seen by their words | run-time route names, deep links and web views are left out. The number is a floor |
-| iOS is not walked yet | iOS screens are counted from source; iOS coverage is not measured |
+| iOS coverage is not measured yet | iOS is walked and its screens are counted from source, but the screens a walk sees are not matched to the source yet |
 | Coverage is not quality | reaching a screen says the agent got there, not that it took the way a person would |
 
 ## 📏 How close the word match is

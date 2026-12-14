@@ -126,13 +126,27 @@ def test_a_stop_request_ends_research_after_the_current_round(tmp_path: Path) ->
     assert done.stopped == "stopped by a person"
 
 
-def test_exploring_needs_journeys_first_and_no_capture_on_ios(tmp_path: Path) -> None:
+def test_exploring_needs_journeys_first_and_no_language_capture_on_ios(
+        tmp_path: Path) -> None:
     with pytest.raises(ConfigError, match="research"):
         pipeline.explore(context(tmp_path))
     ios = pipeline.Context(Settings(home=tmp_path), Workspace(tmp_path),
                            find_app("wikipedia"), Platform.IOS)
+    with pytest.raises(ConfigError, match="restarts"):
+        pipeline.explore(ios, capture=("dark", "language=fr"))
+    with pytest.raises(ConfigError, match="research"):    # dark is fine: on to the book
+        pipeline.explore(ios, capture=("dark", "large-text", "motion"))
+
+
+def test_on_ios_the_second_pass_is_walked_but_not_the_walk_by_ear(tmp_path: Path) -> None:
+    ios = pipeline.Context(Settings(home=tmp_path), Workspace(tmp_path),
+                           find_app("wikipedia"), Platform.IOS)
     with pytest.raises(ConfigError, match="Android only"):
-        pipeline.explore(ios, capture=("dark",))
+        pipeline.walk_for_modules(ios, "by-ear", ())
+    with pytest.raises(ConfigError, match="restarts"):
+        pipeline.walk_for_modules(ios, pipeline.CAPTURE, (), capture=("language=fr",))
+    with pytest.raises(ConfigError, match="research"):    # allowed: on to the book
+        pipeline.walk_for_modules(ios, pipeline.CAPTURE, (), capture=("dark",))
 
 
 def test_every_command_the_parser_knows_has_a_handler() -> None:

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **iOS second pass.** Dark mode, large text and motion are captured on iOS too.
+  Other languages and the by-ear walk stay Android only, and say why. Needs the next
+  walker release.
+- Docs: iOS is walked; iOS coverage is not measured yet.
+
 ## 0.3.0 (2026-12-14)
 
 - **iOS walks.** `explore` and `run` walk an app on a booted iOS simulator with

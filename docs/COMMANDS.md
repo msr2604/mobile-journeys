@@ -27,8 +27,9 @@ Also here: [Settings](settings.md) · [Files it writes](files.md) ·
 | `journey affected APP --diff A..B` | which walked journeys a code change can touch |
 
 `run` and `explore` also take `--snapshot NAME`, `--reset clear|snapshot`, `--serial ID`
-and `--capture LIST`. Only `research` and `analyze` take `--platform ios`: iOS is counted
-from source, never walked.
+and `--capture LIST`. Every app command takes `--platform ios` to work on an iOS simulator.
+It has no snapshots, so each journey starts from a fresh install, and it captures no
+other languages.
 
 ## ♿ Check
 

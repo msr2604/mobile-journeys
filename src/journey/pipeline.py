@@ -204,9 +204,7 @@ def explore(ctx: Context, serial: str = "", snapshot: str = "", rewalk: bool = F
     modules need no second pass afterwards. `reset`: how the app is put back between
     journeys ("clear" or "snapshot"; default: the setting). `journey_ids`: walk these
     alone, again even when they were walked, and look for nothing more."""
-    if ctx.platform is not Platform.ANDROID and capture:
-        raise ConfigError("captures during a walk are Android only; walk iOS without "
-                          "--capture")
+    _can_capture(ctx.platform, capture)
     with running(ctx.space, "explore", "Walk of the app", [EXPLORE, WRAP]) as activity:
         with BookStore(ctx.space) as store:
             book = store.open(ctx.app.id, ctx.platform.value)
@@ -482,6 +480,16 @@ def capture_names(text: str) -> tuple[str, ...]:
     return names
 
 
+def _can_capture(platform: Platform, names: Sequence[str]) -> None:
+    """Raise ConfigError when this platform cannot capture one of `names`. An iOS app
+    takes another language only when it starts again, and a screen is photographed in
+    place: languages are captured on Android alone."""
+    if platform is Platform.IOS and any(n.startswith(LANGUAGE) for n in names):
+        raise ConfigError("an iOS app changes language only when it restarts, so screens "
+                          "are not captured in another language on iOS; capture dark, "
+                          "large-text or motion")
+
+
 class _Shown:
     """One way to show a screen for a moment (journey_walker.explore.view.Variant): a phone
     setting that is put back as soon as the picture is taken."""
@@ -652,8 +660,10 @@ def _walk_for_modules(ctx: Context, kind: str, journey_ids: Sequence[str],
     """`walk_for_modules`, and the walk's own account of how it ended. `began`: when the
     build this walk is part of began (a stop asked since then is kept, not cleared as one
     left over from before)."""
-    if ctx.platform is not Platform.ANDROID:
-        raise ConfigError("walks drive Android today; iOS is counted from source only")
+    if ctx.platform is Platform.IOS and kind not in (LIGHT, CAPTURE):
+        raise ConfigError(f"the {kind} walk is Android only: it needs a screen reader's "
+                          "words, and none is read from an iOS simulator yet")
+    _can_capture(ctx.platform, capture)
     if captured_in_walk(kind):
         raise ConfigError(f"{kind!r} is not walked: the second pass captures it "
                           f"(kind={CAPTURE!r}, capture=[{kind!r}])")
@@ -674,10 +684,12 @@ def _walk_for_modules(ctx: Context, kind: str, journey_ids: Sequence[str],
             if began and ctx.stop_asked_since(began):    # asked while the build planned
                 return STOPPED_BY_PERSON, {j["id"]: STOPPED for j in chosen}
             ctx.clear_stop()                     # only the lock's holder may clear it
-        phone = _phone(serial, device)
+        phone = _phone(serial, device, ctx.platform, ctx.app.package(ctx.platform))
+        # simulators have no snapshots: every iOS journey starts from cleared data
+        named = ctx.snapshot(snapshot) if ctx.platform is Platform.ANDROID else ""
         try:
             stopped = _walk(ctx, kind, chosen, main, plain, phone, llm,
-                            ctx.snapshot(snapshot), capture, ctx.reset(reset))
+                            named, capture, ctx.reset(reset))
         finally:
             phone.close()
     if how_ended(stopped) == PAUSED:

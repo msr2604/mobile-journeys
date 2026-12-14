@@ -26,8 +26,8 @@ flowchart LR
 - Phone settings are named by meaning (`journey_walker/device/conditions.py`). Each adapter
   knows how to set them.
 
-**iOS is not walked yet.** Research and the source count work for iOS. Walking it needs one
-new `Device` adapter. A new model provider needs one new `LLM` adapter.
+**iOS is walked through its own `Device` adapter** (`journey_walker.device.ios`, on a
+simulator). A new model provider needs one new `LLM` adapter.
 
 ## 📒 The book
 

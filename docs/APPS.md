@@ -19,8 +19,9 @@ open-food-facts  Open Food Facts  flutter                account: optional
 |---|---|---|
 | Research | yes | yes |
 | Counting screens from source | native, Compose, Flutter, React Native | native, SwiftUI, Flutter, React Native |
-| Walking the app, coverage | yes | not yet |
-| Modules | yes | not yet |
+| Walking the app | yes | yes, on a simulator |
+| Coverage | yes | not yet |
+| Modules | yes | yes, except `by-ear` and `localization` |
 
 ## ➕ Add your own app
 
