@@ -1,10 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 (2026-12-14)
 
 - **iOS walks.** `explore` and `run` walk an app on a booted iOS simulator with
   `--platform ios`. iOS has no snapshots, and captures during a walk stay Android only.
   Needs walker 0.2.0 and core 0.1.3.
+- Through walker 0.2.0, the guard lets "Next" past a page that only names a policy and
+  opens a menu row that only lists its items, and the model is told how to give a
+  no-location map app a place to start.
 
 ## 0.2.3 (2026-12-11)
 
