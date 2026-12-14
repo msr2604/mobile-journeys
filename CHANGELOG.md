@@ -3,7 +3,7 @@
 ## Unreleased
 
 - **iOS second pass.** Dark mode, large text and motion are captured on iOS too.
-  Other languages stay Android only, and say why. Needs the next walker release.
+  Other languages stay Android only, and say why. Needs mobile-journey-walker 0.2.1.
 - **iOS walk by ear.** The `by-ear` module walks iOS too: the agent hears each screen as
   read in VoiceOver's words (iOS roles), with no picture.
 - Docs: iOS is walked; iOS coverage is not measured yet.
