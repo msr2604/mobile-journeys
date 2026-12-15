@@ -7,7 +7,7 @@
   it. No source is needed. Uses the new mobile-app-depot package.
 - **iOS apps from their builds.** `journey add BUNDLE --platform ios --from app-store`
   (or an `.ipa`) does the same for iOS, through your own ipatool sign-in. App Store
-  builds run on a real iPhone only.
+  builds run on a real iPhone only. Needs mobile-app-depot 0.2.
 
 ## 0.3.1 (2026-12-15)
 
