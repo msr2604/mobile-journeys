@@ -7,8 +7,8 @@ authors:
     given-names: Mayuresh
     orcid: "https://orcid.org/0009-0009-4209-4029"
     website: "https://github.com/msr2604"
-version: 0.3.0
-date-released: 2026-12-14
+version: 0.3.1
+date-released: 2026-12-15
 doi: 10.5281/zenodo.24921515
 identifiers:
   - type: doi

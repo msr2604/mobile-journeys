@@ -79,7 +79,7 @@ More, and how to write your own:
 
 ## ⚠️ Limits
 
-- **iOS is walked on a simulator.** iOS coverage is not measured yet. The `localization` module is Android only.
+- **iOS is walked on a simulator.** iOS coverage counts the screens a walk sees while the app is in front. The `localization` module is Android only.
 - **Signed out only.** It never signs in.
 - **It costs time and money.** Walking 64 Wikipedia journeys took about 3 hours and $54 at API prices.
 - **It is not an audit.** It gives evidence from one walk. A person should check it.
@@ -115,7 +115,7 @@ GitHub's **Cite this repository** button gives this entry from
   author  = {Raut, Mayuresh},
   title   = {mobile-journeys: finding and walking the user journeys of mobile apps with an AI agent},
   year    = {2026},
-  version = {0.3.0},
+  version = {0.3.1},
   doi     = {10.5281/zenodo.24921515},
   url     = {https://github.com/msr2604/mobile-journeys},
   license = {Apache-2.0}

@@ -1,12 +1,17 @@
 # Changelog
 
-## Unreleased
+## 0.3.1 (2026-12-15)
 
+- **A plainer dashboard.** The Now view answers first: who has trouble with the app, the
+  biggest problems, then the run's details. Issues are grouped by who they affect.
+- **iOS coverage.** A walk's screens are matched to the source by their words while the
+  app is in front. Needs mobile-screen-graph 0.4.1, which reads the words of UIKit
+  screens.
 - **iOS second pass.** Dark mode, large text and motion are captured on iOS too.
   Other languages stay Android only, and say why. Needs mobile-journey-walker 0.2.1.
 - **iOS walk by ear.** The `by-ear` module walks iOS too: the agent hears each screen as
   read in VoiceOver's words (iOS roles), with no picture.
-- Docs: iOS is walked; iOS coverage is not measured yet.
+- Docs: new dashboard screenshots.
 
 ## 0.3.0 (2026-12-14)
 
