@@ -37,20 +37,31 @@ def screen_words(obs: Observation) -> set[str]:
 
 def saved_words(path: Path) -> frozenset[str]:
     """`screen_words` of a saved look at the phone (none if it cannot be read)."""
+    return _saved(path)[1]
+
+
+def saved_foreground(path: Path) -> str:
+    """The app in front in a saved look at the phone ("" if it cannot be read)."""
+    return _saved(path)[0]
+
+
+def _saved(path: Path) -> tuple[str, frozenset[str]]:
     try:
-        return _saved_words(str(path), path.stat().st_mtime_ns)
+        return _saved_look(str(path), path.stat().st_mtime_ns)
     except OSError:
-        return frozenset()
+        return "", frozenset()
 
 
 @lru_cache(maxsize=4096)
-def _saved_words(path: str, _mtime: int) -> frozenset[str]:
+def _saved_look(path: str, _mtime: int) -> tuple[str, frozenset[str]]:
     try:
         raw = json.loads(Path(path).read_text(encoding="utf-8"))
         obs = screen_from_dict(raw) if isinstance(raw, dict) else None
     except (OSError, ValueError, TypeError):
-        return frozenset()
-    return frozenset(screen_words(obs)) if obs is not None else frozenset()
+        return "", frozenset()
+    if obs is None:
+        return "", frozenset()
+    return obs.foreground or "", frozenset(screen_words(obs))
 
 
 class WordReader:

@@ -20,12 +20,13 @@ explorer reached that the source reader does not know (a screen built in a way i
 read) are listed, not counted.
 """
 
+from collections import Counter
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from journey.coverage.text import WordReader, saved_words
+from journey.coverage.text import WordReader, saved_foreground, saved_words
 from journey.source import Scope, SourceMap
 
 
@@ -41,19 +42,33 @@ def seen_from_steps(steps: Iterable[Mapping[str, Any]], source: SourceMap | None
                     run_root: Path | None = None) -> list[Seen]:
     """What the referee saw at each step of one walk. Given the source map and the run's
     folder, a step whose saved screen (`tree`) shows a screen's own words sees that screen
-    too; only while one of the app's screens is in front (journey.coverage.text)."""
+    too; only while the app is in front (journey.coverage.text). Android tells that by
+    naming one of the app's screens. iOS names none: there the app is the one most often in
+    front during the walk, and a step counts only while that app is in front."""
+    steps = list(steps)
     words = WordReader(source) if source is not None else None
+    reading = words is not None and bool(words.own) and run_root is not None
+    home = _home(steps, run_root) if reading and run_root is not None \
+        and not any(s.get("showing") for s in steps) else ""
     seen = []
     for s in steps:
         showing = tuple(s.get("showing", ()))
         by_text: tuple[str, ...] = ()
-        if words is not None and words.own and run_root is not None and showing \
-                and s.get("tree"):
-            by_text = words.seen(saved_words(run_root / s["tree"]))
+        if reading and words is not None and run_root is not None and s.get("tree"):
+            tree = run_root / s["tree"]
+            if showing or (home and saved_foreground(tree) == home):
+                by_text = words.seen(saved_words(tree))
         # `reopened` since steps tell it apart from a start from the snapshot; before, every
         # reopening was written as `fresh_start`
         seen.append(Seen(showing, bool(s.get("reopened", s.get("fresh_start"))), by_text))
     return seen
+
+
+def _home(steps: Sequence[Mapping[str, Any]], run_root: Path) -> str:
+    """The app most often in front in one walk's saved looks ("" if none was saved)."""
+    fronts = Counter(saved_foreground(run_root / s["tree"]) for s in steps if s.get("tree"))
+    fronts.pop("", None)
+    return fronts.most_common(1)[0][0] if fronts else ""
 
 
 @dataclass(slots=True)

@@ -142,6 +142,21 @@ def test_a_compose_destination_is_seen_by_its_own_words(tmp_path: Path) -> None:
     assert measure(compose_source(), seen_from_steps(steps)).reached == ["MainActivity"]
 
 
+def test_an_ios_walk_reads_words_while_the_app_is_in_front(tmp_path: Path) -> None:
+    # iOS names no screen at any step: the app most often in front stands in for it
+    shots = tmp_path / "shots"
+    shots.mkdir()
+    (shots / "1.json").write_text(json.dumps(tree(app="org.demo")))
+    (shots / "2.json").write_text(json.dumps(tree("App theme", app="org.demo")))
+    (shots / "3.json").write_text(json.dumps(tree("App theme", app="com.apple.springboard")))
+    steps = [{"showing": [], "fresh_start": True, "tree": "shots/1.json"},
+             {"showing": [], "tree": "shots/2.json"},
+             {"showing": [], "tree": "shots/3.json"}]      # the home screen: not read
+    seen = seen_from_steps(steps, compose_source(), tmp_path)
+    assert [s.by_text for s in seen] == [("HOME",), ("HOME", "SETTINGS"), ()]
+    assert measure(compose_source(), seen).reached == ["HOME", "SETTINGS"]
+
+
 def test_words_count_only_in_the_apps_own_window() -> None:
     other = Observation(b"", (Element(0, "android.widget.TextView", text="App theme",
                                       package="com.android.systemui"),), "com.example", (1, 1))
