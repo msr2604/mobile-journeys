@@ -224,7 +224,7 @@ test("walks that stopped short are grouped by why, the most common first, other 
     journey("f", "removed", {stopped_by: "guard"}),
   ]);
   assert.deepEqual(stops.map(g => [g.reason, g.journeys.length]), [["stuck", 2], ["other", 1], ["guard", 1]]);
-  assert.equal(stops[0].label, "no progress");
+  assert.equal(stops[0].label, "got stuck");
   assert.deepEqual(stops[0].journeys[0], {id: "a", name: "a", note: "every tab led back home"});
   assert.equal(stops[2].journeys[0].note, "Donate refused");          // the outcome when there is no note
   for (const reason of ["guard", "left_app", "missing_data", "precondition", "not_offered", "stuck",

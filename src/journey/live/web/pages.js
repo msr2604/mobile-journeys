@@ -12,6 +12,7 @@
 import { dayTime, esc, plural, runStarted } from "./format.js";
 import { STOPPED, journeysOf, stopsByReason } from "./model.js";
 import { statusPill, shotStrip, sourceLinks, evidenceChips } from "./render.js";
+import { plainKind, plainVerdict, peopleIcon, peopleName } from "./plain.js";
 
 const VERDICT_TONE = {"passes": "ok", "no problem found": "ok", "check": "warn", "to look at": "warn", "fails": "stop"};
 // anything else comes last ("passes" is how results saved before 0.2.2 said it)
@@ -20,8 +21,7 @@ const SEVERITY_ORDER = {blocks: 0, serious: 1, minor: 2, hint: 3};
 const DEFAULT_VALUE = "fr";          // shown for a pick that takes a value (a language)
 const BACK = `<p class="back"><a href="#issues">← Issues</a></p>`;
 const EXAMPLES = 5;                  // the most repeated findings shown under an issue
-const SEVERITY_WORDS = {blocks: "blocks people", serious: "serious", minor: "minor", hint: "worth a look"};
-const SEVERITY_TONE = {blocks: "stop", serious: "warn"};
+const SEVERITY_WORDS = {blocks: "🚫 stops people", serious: "⚠️ serious", minor: "minor", hint: "worth a look"};
 
 // The way back from one journey: to the list it was opened from (`ui.back`).
 function backToList(ui) {
@@ -136,17 +136,35 @@ export function byKind(findings) {
     (SEVERITY_ORDER[a.severity] ?? 9) - (SEVERITY_ORDER[b.severity] ?? 9) || b.items.length - a.items.length);
 }
 
-// What one module said about one journey: the verdict and one sentence. The findings are
-// one click away, counted by kind in the line that opens them.
-export function resultBlock(key, found, ui, where) {
+// Who a result is for, in a few words with a picture: "🎨 Colour-blind and low-vision
+// people · dark". `who`: the module's own words for them; without them, the module's label.
+// `twin`: another check on the page is for the same people, so this one names its module.
+function resultTitle(key, found, who, twin) {
+  if (!who) return esc(found.label || key);
+  const walk = key.includes(":") ? ` · ${key.split(":")[1]}`
+    : twin ? ` · ${String(found.label || key).toLowerCase()}` : "";
+  return `<span aria-hidden="true">${peopleIcon(who)}</span> ${esc(peopleName(who) + walk)}`;
+}
+
+function verdictMark(verdict) {
+  const v = plainVerdict(verdict);
+  return `<span class="chip tone-${v.tone}"><span aria-hidden="true">${v.mark}</span> ${esc(v.words)}</span>`;
+}
+
+// What one module said about one journey: for whom, how it went, one sentence. What it
+// found, which walk it judged and when, are one click away; with nothing found, there is
+// nothing to open.
+export function resultBlock(key, found, ui, where, who, twin) {
   const groups = byKind(found.findings);
-  const counted = groups.map(g => `${esc(words(g.kind))} (${g.items.length})`).join(" · ");
+  const counted = groups.map(g => `${esc(plainKind(g.kind))} (${g.items.length})`).join(" · ");
   const detail = groups.map(g =>
     `<h4>${esc(words(g.kind))} <small>${esc(g.severity === "hint" ? "a place to look" : g.severity)}</small></h4>` +
     list(g.items.map(f => `${f.where ? `<b>${esc(f.where)}</b>: ` : ""}${esc(f.detail)}`))).join("");
-  return `<div class="check"><h3>${esc(found.label || key)} ${verdictChip("", found.verdict)}</h3>` +
-    (found.summary ? `<p>${esc(found.summary)}</p>` : "") + judgedOn(found) +
-    (groups.length ? fold(`result:${where || ""}:${key}`, counted, detail + about(found), ui) : "") + `</div>`;
+  return `<div class="check"><h3>${resultTitle(key, found, who, twin)} ${verdictMark(found.verdict)}</h3>` +
+    (found.summary ? `<p>${esc(found.summary)}</p>` : "") +
+    (groups.length ? fold(`result:${where || ""}:${key}`, counted,
+      detail + (who ? `<p class="fine">Checked by ${esc(found.label || key)}</p>` : "") + judgedOn(found) + about(found), ui) : "") +
+    `</div>`;
 }
 
 function inOrder(results) {
@@ -165,7 +183,7 @@ export function journeyPage(state, journeyId, embedded, ui) {
   const plan = (steps ? `<h3>Expected steps</h3><ol>${steps}</ol>` : "") +
     (j.done_when ? `<p><b>Done when:</b> ${esc(j.done_when)}</p>` : "") +
     (links ? `<h3>Sources</h3><div class="src">${links}</div>` : "");
-  const walk = `<section class="panel"><h2>The walk</h2>` +
+  const walk = `<section class="panel"><h2>What happened</h2>` +
     `<div class="chips"><span class="chip">${j.origin === "explorer" ? "found in the app" : "from research"}</span>` +
     (j.corrected ? `<span class="chip tone-info">changed by the walk</span>` : "") +
     (j.stopped_by ? `<span class="chip">stopped: ${esc(STOPPED[j.stopped_by] || j.stopped_by)}</span>` : "") +
@@ -180,14 +198,20 @@ export function journeyPage(state, journeyId, embedded, ui) {
     (pictures ? `<div class="strip">${pictures}</div>` : "") +
     (plan ? fold(`plan:${j.id}`, "Expected steps and sources", plan, ui) : "") + `</section>`;
   const found = inOrder(entry.results);
+  const who = new Map((state.modules || []).map(m => [m.key, m.who]));
+  const whoOf = key => who.get(key.split(":")[0]);
+  const plainOnes = found.filter(([key]) => !key.includes(":")).map(([key]) => whoOf(key));
+  const twin = key => !key.includes(":") && plainOnes.filter(w => w === whoOf(key)).length > 1;
+  // one line per group of people, the ones with trouble first
   const glance = found.length
-    ? `<div class="chips glance">${found.map(([key, r]) => verdictChip(r.label || key, r.verdict)).join("")}</div>` : "";
-  const results = found.length ? found.map(([key, r]) => resultBlock(key, r, ui, j.id)).join("")
+    ? `<ul class="glance">${found.map(([key, r]) => `<li><span>${resultTitle(key, r, whoOf(key), twin(key))}</span> ${verdictMark(r.verdict)}</li>`).join("")}</ul>` : "";
+  const results = found.length ? fold(`results:${j.id}`, "What each check found",
+      found.map(([key, r]) => resultBlock(key, r, ui, j.id, whoOf(key), twin(key))).join(""), ui)
     : `<p class="fine">No module has been run on this journey yet.</p>`;
   const builder = builderPanel(state, ui, j.id);
   return backToList(ui) + `<div class="pagehead">${statusPill(j.status)}<h2>${esc(j.name)}</h2></div>` +
     `<p class="goal">${esc(j.goal)}</p>` + walk +
-    `<section class="panel"><h2>What the modules found <a class="link" href="#scorecard">scorecard →</a></h2>${glance}${results}</section>` +
+    `<section class="panel"><h2>Who could do this? <a class="link" href="#scorecard">rule by rule →</a></h2>${glance}${results}</section>` +
     (builder ? `<section class="panel">${fold(`builder:${j.id}`, "<h2>Run more modules on this journey</h2>", builder, ui, "section")}</section>` : "");
 }
 
@@ -248,17 +272,56 @@ export function issues(results) {
     || b.journeys.length - a.journeys.length);
 }
 
+// One problem: what it is in plain words, how bad, in how many journeys. Its examples,
+// the journeys and which module found it are one click away.
 function issueRow(row, ui) {
   const inside = list(row.examples.map(([text, n]) =>
       `${esc(text)}${n > 1 ? ` <b>(${plural(n, "journey")})</b>` : ""}`)) +
     `<h4>Journeys</h4>` + list(row.journeys.map(([id, name]) =>
-      `<a href="#journey/${encodeURIComponent(id)}">${esc(name)}</a>`));
-  return `<tr><td><span class="chip tone-${SEVERITY_TONE[row.severity] || "idle"}">${esc(SEVERITY_WORDS[row.severity] || row.severity)}</span></td>` +
-    `<td>${esc(words(row.kind))}<br><span class="fine">${esc(row.label)}` +
-    (row.worse ? ` · ${esc(row.worse[1])} of ${esc(row.findings)} ${esc(SEVERITY_WORDS[row.worse[0]] || row.worse[0])}` : "") +
-    (row.stale ? ` · <span class="stale">out of date in ${esc(plural(row.stale, "journey"))}: build again</span>` : "") + `</span>` +
-    fold(`issue:${row.pick}:${row.kind}`, "examples", inside, ui) + `</td>` +
-    `<td>${plural(row.journeys.length, "journey")}</td></tr>`;
+      `<a href="#journey/${encodeURIComponent(id)}">${esc(name)}</a>`)) +
+    `<p class="fine">Found by ${esc((row.labels || [row.label]).join(", "))} (${esc(words(row.kind))})` +
+    (row.worse ? ` · ${esc(row.worse[1])} of ${esc(row.findings)} ${esc(SEVERITY_WORDS[row.worse[0]] || row.worse[0])}` : "") + `</p>`;
+  return `<li><div class="what"><b>${esc(plainKind(row.kind))}</b> ` +
+    `<small class="sev sev-${esc(row.severity)}">${esc(SEVERITY_WORDS[row.severity] || row.severity)}</small>` +
+    fold(`issue:${row.pick}:${row.kind}`, "examples", inside, ui) + `</div>` +
+    `<div class="many"><b>${esc(row.journeys.length)}</b><small>${row.journeys.length === 1 ? "journey" : "journeys"}</small></div></li>`;
+}
+
+// The problems by who they affect: [{who, name, icon, rows}], the group with the most
+// serious problems first. A pick whose module is not listed is a group of its own label.
+export function issuesByPeople(state) {
+  const who = new Map((state.modules || []).map(m => [m.key, m.who]));
+  const groups = new Map();
+  for (const row of issues(state.results)) {
+    const w = who.get(row.pick.split(":")[0]) || row.label;
+    if (!groups.has(w)) groups.set(w, {who: w, name: peopleName(w), icon: peopleIcon(w), byText: new Map()});
+    // one problem in plain words, however many modules or walks found it (light and dark)
+    const g = groups.get(w), text = plainKind(row.kind), same = g.byText.get(text);
+    if (!same) { g.byText.set(text, {...row, labels: [row.label]}); continue; }
+    const seen = new Map([...same.journeys, ...row.journeys]);
+    g.byText.set(text, {...same, journeys: [...seen.entries()], findings: same.findings + row.findings,
+      labels: [...new Set([...same.labels, row.label])],
+      severity: (SEVERITY_ORDER[row.severity] ?? 9) < (SEVERITY_ORDER[same.severity] ?? 9) ? row.severity : same.severity,
+      examples: [...same.examples, ...row.examples].sort((a, b) => b[1] - a[1]).slice(0, EXAMPLES)});
+  }
+  for (const g of groups.values()) {
+    g.rows = [...g.byText.values()].sort((a, b) => (SEVERITY_ORDER[a.severity] ?? 9) - (SEVERITY_ORDER[b.severity] ?? 9)
+      || b.journeys.length - a.journeys.length);
+    delete g.byText;
+  }
+  const weight = g => g.rows.filter(r => r.severity === "blocks").length * 100 +
+    g.rows.filter(r => r.severity === "serious").length * 10 + g.rows.length;
+  return [...groups.values()].sort((a, b) => weight(b) - weight(a));
+}
+
+function peoplePanel(g, ui) {
+  const main = g.rows.filter(r => r.severity !== "hint"), hints = g.rows.filter(r => r.severity === "hint");
+  return `<section class="panel who"><h2><span aria-hidden="true">${g.icon}</span> ${esc(g.name)} ` +
+    `<small>${esc(plural(g.rows.length, "kind of problem", "kinds of problem"))}</small></h2>` +
+    (main.length ? `<ul class="problems">${main.map(r => issueRow(r, ui)).join("")}</ul>` : "") +
+    (hints.length ? fold(`hints:${g.who}`, `${plural(hints.length, "thing")} worth a look`,
+                         `<ul class="problems">${hints.map(r => issueRow(r, ui)).join("")}</ul>`, ui) : "") +
+    `</section>`;
 }
 
 // The walks that stopped short, one row per reason, with the journeys and what stopped each.
@@ -278,26 +341,25 @@ function stopsPanel(state, ui) {
     `<table class="card issues"><thead><tr><th>Why</th><th>Journeys</th></tr></thead><tbody>${rows}</tbody></table></section>`;
 }
 
-// What the modules found, as issues, and why walks stopped short. The rule-by-rule table and
-// the modules are a link away.
+// What the modules found, grouped by who it affects, and why walks stopped short. The
+// rule-by-rule table and the modules are a link away.
 export function issuesPage(state, ui) {
-  const found = issues(state.results);
   const head = `<div class="pagehead"><h2>Issues</h2></div>`;
   const stops = stopsPanel(state, ui);
   if (!state.results) {
     return head + `<div class="empty">No module has been run yet. After a walk: <code>journey build ${esc(state.app.id)}</code></div>` +
       `<p class="goal"><a class="link" href="#build">Pick modules</a></p>` + stops;
   }
+  const groups = issuesByPeople(state);
+  const kinds = groups.reduce((n, g) => n + g.rows.length, 0);
   const judged = Object.keys(state.results.journeys).length;
   const stale = Number(state.results.out_of_date) || 0;
-  return head + `<p class="goal"><b>${found.length}</b> ${found.length === 1 ? "kind of problem" : "kinds of problem"} in ` +
-    `<b>${esc(judged)}</b> ${judged === 1 ? "journey" : "journeys"} judged. ` +
-    (stale ? `<span class="stale">${esc(plural(stale, "result"))} out of date: build again.</span> ` : "") +
+  return head + `<p class="goal"><b>${kinds}</b> ${kinds === 1 ? "kind of problem" : "kinds of problem"} in ` +
+    `<b>${esc(judged)}</b> ${judged === 1 ? "journey" : "journeys"} judged, by who they affect. ` +
     `<a class="link" href="#scorecard">Rule by rule</a> · <a class="link" href="#build">Modules</a></p>` +
-    (found.length
-      ? `<table class="card issues"><thead><tr><th>How bad</th><th>Problem</th><th>Found in</th></tr></thead>` +
-        `<tbody>${found.map(row => issueRow(row, ui)).join("")}</tbody></table>`
-      : `<div class="empty">The modules that ran found no problem.</div>`) + stops;
+    (groups.length ? groups.map(g => peoplePanel(g, ui)).join("")
+      : `<div class="empty">The modules that ran found no problem.</div>`) + stops +
+    (stale ? `<p class="fine stale">${esc(plural(stale, "result"))} ${stale === 1 ? "is" : "are"} from an older walk: build again to update ${stale === 1 ? "it" : "them"}.</p>` : "");
 }
 
 // The builder for the whole app: pick modules, then every journey against what was run.

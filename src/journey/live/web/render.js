@@ -42,8 +42,8 @@ export function tabs(at, n) {
 }
 
 // The bar's parts in order, each with the words its key uses. "todo" is the bar's empty rest.
-const BAR = [["completed", "completed"], ["look", "worth a look"], ["stopped", "stopped at a safety limit"],
-             ["absent", "not in the app"], ["todo", "to walk"]];
+const BAR = [["completed", "finished"], ["look", "got part way"], ["stopped", "stopped for safety"],
+             ["absent", "not in the app"], ["todo", "not tried yet"]];
 
 // The headline: how far the walk is, in one number, with the split underneath.
 export function headline(state) {
@@ -209,7 +209,7 @@ export function shotStrip(state, j, embedded) {
 
 // One journey. Closed, it is a name and a mark; open, it shows what happened and the
 // screenshots. Everything else (steps, sources, what the modules found) is on its own page.
-const ROW_NOTE = {unverified: "not confirmed", partial: "not finished"};
+const ROW_NOTE = {unverified: "not checked", partial: "part way"};
 export function journeyRow(state, j, open, embedded) {
   const shots = (j.shots || []).length;
   const absent = state.run && !state.run.is_latest && j.in_run === false;

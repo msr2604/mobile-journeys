@@ -12,7 +12,7 @@
 <header>
   <h1>journey</h1>
   <select id="app" aria-label="App"></select>
-  <select id="platform" aria-label="Platform"><option>android</option><option>ios</option></select>
+  <select id="platform" aria-label="Platform"></select>
   <nav class="tabs" id="tabs" aria-label="Views"></nav>
   <div class="fresh"><span class="dot" id="dot"></span><span id="fresh"></span></div>
   <span id="announce" class="sr" role="status"></span>
@@ -22,10 +22,15 @@
   <section class="now" id="now" aria-label="What is running now" hidden></section>
   <section class="phone" id="phone" aria-label="On the phone now" hidden></section>
   <section class="run" id="overview" aria-label="The run" tabindex="-1">
-    <p class="runhead" id="runhead"></p>
-    <div class="hero" id="headline" aria-live="polite"></div>
-    <div class="tiles" id="tiles"></div>
-    <div class="numbers" id="numbers"></div>
+    <div class="summary" id="summary"></div>
+    <details class="rundetails" id="rundetails" data-key="rundetails">
+      <summary><span aria-hidden="true">⚙️</span> Run details</summary>
+      <p class="runhead" id="runhead"></p>
+      <div class="hero" id="headline" aria-live="polite"></div>
+      <div class="tiles" id="tiles"></div>
+      <div class="numbers" id="numbers"></div>
+    </details>
+    <h2 class="listhead" id="listhead">Every journey</h2>
     <input id="search" type="search" placeholder="Find a journey" aria-label="Find a journey">
     <div id="journeys"></div>
     <details class="log" id="log" data-key="log">

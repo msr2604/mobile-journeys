@@ -332,3 +332,67 @@ main.onpage > .now, main.onpage > .phone, main.onpage > .run { display: none; }
 .note table { border-collapse: collapse; width: 100%; font-size: var(--t-meta); }
 .note th, .note td { text-align: left; vertical-align: top; padding: 6px 8px; border-bottom: 1px solid var(--line); }
 .note hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
+
+/* the answer first: who has trouble, the biggest problems, how the journeys went */
+.summary:empty { display: none; }
+.summary { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); }
+.summary h2 { margin: 10px 0 0; font-size: var(--t-title); }
+.summary h2 small { color: var(--muted); font-weight: 400; font-size: var(--t-meta); }
+.apptitle { margin: 0; font-size: var(--t-hero); letter-spacing: -.02em; }
+.apptitle small { font-size: var(--t-title); font-weight: 400; color: var(--muted); }
+.heroline { margin: 0; font-size: var(--t-title); line-height: 1.5; }
+.how { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); counter-reset: how; }
+.how li { background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
+  padding: 8px 12px; font-size: var(--t-meta); color: var(--muted); position: relative; }
+.how li b { color: var(--ink); }
+.how li + li::before { content: "→"; position: absolute; left: -8px; top: 50%;
+  transform: translate(-50%, -50%); color: var(--muted); }
+.people { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); }
+.person { background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
+  padding: 12px 14px; display: flex; flex-direction: column; gap: 4px; }
+.person .face { font-size: 26px; line-height: 1; }
+.person .light { font-size: var(--t-meta); }
+.person small { color: var(--muted); font-size: var(--t-meta); font-variant-numeric: tabular-nums; }
+.sbar { height: 10px; border-radius: 4px; overflow: hidden; display: flex; background: var(--chip);
+  margin-top: 4px; }
+.sbar i { display: block; height: 100%; }
+.sbar .tone-stop { background: var(--stop); } .sbar .tone-warn { background: var(--warn); }
+.sbar .tone-ok { background: var(--ok); } .sbar .tone-idle { background: var(--line); }
+.problems { list-style: none; margin: 0; padding: 0; background: var(--panel);
+  border: 1px solid var(--line); border-radius: 6px; }
+.problems li { display: flex; gap: 12px; align-items: center; padding: 10px 14px; }
+.problems li + li { border-top: 1px solid var(--line); }
+.problems .face { font-size: 22px; flex: none; width: 28px; text-align: center; }
+.problems .what { flex: 1; min-width: 0; }
+.problems .eg { display: block; color: var(--muted); font-size: var(--t-meta);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.problems .sev { font-size: var(--t-meta); padding: 1px 8px; border-radius: 999px;
+  background: var(--chip); color: var(--muted); white-space: nowrap; }
+.problems .sev-blocks { background: var(--stop-bg); color: var(--stop); }
+.problems .sev-serious { background: var(--warn-bg); color: var(--warn); }
+.problems .many { text-align: right; flex: none; font-variant-numeric: tabular-nums; }
+.problems .many b { display: block; font-size: var(--t-title); }
+.problems .many small { color: var(--muted); font-size: var(--t-meta); }
+.seeall { margin: 0; font-size: var(--t-meta); }
+.jcounts { display: flex; gap: 8px; flex-wrap: wrap; }
+.jcounts div { background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
+  padding: 6px 12px; font-variant-numeric: tabular-nums; }
+.rundetails { background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
+  padding: 8px 14px; }
+.rundetails > summary { color: var(--accent); font-size: var(--t-meta); cursor: pointer; }
+.rundetails[open] { display: grid; gap: 10px; }
+.listhead { margin: 10px 0 0; font-size: var(--t-title); }
+.who h2 small { color: var(--muted); font-weight: 400; font-size: var(--t-meta); }
+.who .problems { margin-top: 8px; }
+.who .problems li { align-items: flex-start; }
+.who .problems details { font-size: var(--t-meta); color: var(--muted); margin-top: 2px; }
+.who .problems details summary { color: var(--accent); cursor: pointer; }
+.who > details { margin-top: 8px; font-size: var(--t-meta); }
+.who > details > summary { color: var(--accent); cursor: pointer; }
+.page .who > h2 { justify-content: flex-start; gap: 8px; }
+.page .who > h2 small { margin-left: auto; }
+.glance { list-style: none; margin: 8px 0 0; padding: 0; border: 1px solid var(--line); border-radius: 6px; }
+.glance li { display: flex; gap: 8px; align-items: center; justify-content: space-between; padding: 8px 12px; }
+.glance li + li { border-top: 1px solid var(--line); }
+.check h3 { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }

@@ -5,21 +5,21 @@ import { webAddress } from "./format.js";
 // Status is always shown as an icon plus words on a tinted pill, never as colour alone.
 export const STATUS = {
   walking:      {icon: "▶", label: "walking now",              tone: "info"},
-  completed:    {icon: "✓", label: "completed",                tone: "ok"},
-  unverified:   {icon: "?", label: "said done, not confirmed", tone: "warn"},
-  partial:      {icon: "◐", label: "not finished",             tone: "warn"},
-  blocked:      {icon: "■", label: "stopped at a safety limit", tone: "stop"},
+  completed:    {icon: "✓", label: "finished",                 tone: "ok"},
+  unverified:   {icon: "?", label: "maybe finished: not checked", tone: "warn"},
+  partial:      {icon: "◐", label: "got part way",             tone: "warn"},
+  blocked:      {icon: "■", label: "stopped for safety",       tone: "stop"},
   not_found:    {icon: "✕", label: "not in the app",           tone: "idle"},
-  proposed:     {icon: "○", label: "to walk",                  tone: "idle"},
-  out_of_scope: {icon: "–", label: "needs sign-in",            tone: "idle"},
+  proposed:     {icon: "○", label: "not tried yet",            tone: "idle"},
+  out_of_scope: {icon: "–", label: "needs an account",         tone: "idle"},
 };
 
 // Why a walk stopped short: one of a fixed set (journey.book.Stopped), in words.
 export const STOPPED = {
-  sign_in: "needs sign-in", payment: "costs money", publishing: "would publish",
-  guard: "the guard refused", left_app: "another app took over",
-  missing_data: "the phone lacks something", precondition: "a condition it needs does not hold",
-  not_offered: "not offered", stuck: "no progress", out_of_moves: "ran out of moves",
+  sign_in: "needs an account", payment: "costs money", publishing: "would publish",
+  guard: "the safety check said no", left_app: "another app took over",
+  missing_data: "the phone was missing something", precondition: "something it needs was not set up",
+  not_offered: "not offered", stuck: "got stuck", out_of_moves: "ran out of moves",
   app_error: "the app showed an error", interrupted: "interrupted", other: "other",
 };
 
@@ -41,12 +41,12 @@ export function stopsByReason(journeys) {
 // Journeys are grouped by what a reader should do about them, in this order.
 export const SECTIONS = [
   {key: "now",    title: "Walking now",       statuses: ["walking"]},
-  {key: "look",   title: "Worth a look",      statuses: ["unverified", "partial"]},
-  {key: "done",   title: "Completed",         statuses: ["completed"]},
-  {key: "stopped", title: "Stopped at a safety limit", statuses: ["blocked"]},
-  {key: "todo",   title: "To walk",           statuses: ["proposed"]},
+  {key: "look",   title: "Got part way",      statuses: ["unverified", "partial"]},
+  {key: "done",   title: "Finished",          statuses: ["completed"]},
+  {key: "stopped", title: "Stopped for safety", statuses: ["blocked"]},
+  {key: "todo",   title: "Not tried yet",     statuses: ["proposed"]},
   {key: "absent", title: "Not in the app",    statuses: ["not_found"]},
-  {key: "locked", title: "Needs sign-in",     statuses: ["out_of_scope"]},
+  {key: "locked", title: "Need an account",   statuses: ["out_of_scope"]},
 ];
 
 const WALKED = ["completed", "unverified", "partial", "blocked", "not_found"];

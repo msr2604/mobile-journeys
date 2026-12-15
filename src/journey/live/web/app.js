@@ -5,6 +5,7 @@ import { isRunning, journeysOf, shotUrl, looksOf, freshness, showsNow, timing, a
 import { headline, tiles, numbersFold, runHead, tabs, journeyList, phonePanel, runsPage, feed, moveLog, nowCard, coverageSheet, freshnessText, freshnessAnnouncement, problemText } from "./render.js";
 import { buildCommand, buildPage, issues, issuesPage, journeyPage, scorecardPage } from "./pages.js";
 import { notePage } from "./notes.js";
+import { summaryTop } from "./summary.js";
 
 // While a stage is running the page checks every 2 s. With nothing running it only needs
 // to notice a run starting, so it checks every 15 s, and not at all while the tab is hidden.
@@ -114,6 +115,7 @@ function takeRun() {
   const where = route();
   if (!("run" in where) || where.run === picked) return false;
   picked = where.run;
+  $("rundetails").open = !!picked;
   build.back = picked ? `#run/${encodeURIComponent(picked)}` : "#";
   return true;
 }
@@ -184,6 +186,10 @@ function showNow() {
 }
 
 function render() {
+  // the answer first; the run's own numbers are folded under it (open for a run picked
+  // from the list: there they are the answer)
+  put("summary", picked ? "" : summaryTop(state));
+  $("listhead").hidden = !journeysOf(state).length;
   put("runhead", runHead(state, !!picked));
   put("headline", headline(state));
   put("tiles", tiles(state, Date.now()));
@@ -435,14 +441,26 @@ async function loadApps() {
     return setTimeout(loadApps, IDLE_POLL_MS);
   }
   problem("");
+  // only apps with something to show; all of them while none has anything yet
+  const shown = apps.some(a => a.platforms.length) ? apps.filter(a => a.platforms.length) : apps;
   $("app").innerHTML = "";
-  for (const a of apps) $("app").add(new Option(a.name + (a.platforms.length ? "" : " (no data yet)"), a.id));
-  const withData = apps.find(a => a.platforms.length);
-  const want = new URLSearchParams(location.search).get("app") || (withData && withData.id);
-  if (want) $("app").value = want;
+  for (const a of shown) $("app").add(new Option(a.name, a.id));
+  const asked = new URLSearchParams(location.search).get("app") || remember("journey.app", "");
+  if (shown.some(a => a.id === asked)) $("app").value = asked;
+  // the platforms the picked app has, keeping the one picked before when it has it too
+  const platforms = () => {
+    const app = shown.find(a => a.id === $("app").value), had = $("platform").value || remember("journey.platform", "");
+    const list = app && app.platforms.length ? app.platforms : ["android"];
+    $("platform").innerHTML = "";
+    for (const name of list) $("platform").add(new Option(name === "ios" ? "iOS" : "Android", name));
+    $("platform").value = list.includes(had) ? had : list[0];
+  };
+  platforms();
   // another app has other runs and other journeys: back to what is going on now, with
   // nothing typed in the search box (it may not even be shown for a short list)
-  $("app").onchange = $("platform").onchange = () => {
+  $("app").onchange = $("platform").onchange = e => {
+    if (e && e.target === $("app")) platforms();
+    keep("journey.app", $("app").value); keep("journey.platform", $("platform").value);
     ui.query = ""; $("search").value = "";
     if (picked) location.hash = ""; else reset();
   };

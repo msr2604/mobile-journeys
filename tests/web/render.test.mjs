@@ -9,7 +9,7 @@ const ui = (more = {}) => ({query: "", open: new Set(), closed: new Set(), ...mo
 
 test("status is an icon and words, never colour alone", () => {
   const pill = statusPill("unverified");
-  assert.match(pill, /said done, not confirmed/);
+  assert.match(pill, /maybe finished: not checked/);
   assert.match(pill, /aria-hidden="true">\?</);
   assert.match(pill, /tone-warn/);
   assert.match(statusPill("something-new"), /something-new/);
@@ -33,7 +33,7 @@ test("the headline leads with one number and splits it underneath", () => {
                    journey("d", "out_of_scope")]);
   const html = headline(s);
   assert.match(html, /<div class="n">2 <small>of 3 journeys walked<\/small>/);
-  assert.match(html, /<b>1<\/b> completed/);
+  assert.match(html, /<b>1<\/b> finished/);
   assert.doesNotMatch(html, /need sign-in/);           // what is left out is in "More numbers"
   assert.match(headline(state([], {book: null})), /No journeys yet/);
 });
@@ -49,12 +49,12 @@ test("a closed journey is a mark, a name and a count; an open one shows what hap
                 page_date: "2026-05-01", platform: "android"}]});
   const s = state([j]);
   const closed = journeyRow(s, j, false, false);
-  assert.match(closed, /<span class="sr">stopped at a safety limit<\/span>/);
+  assert.match(closed, /<span class="sr">stopped for safety<\/span>/);
   assert.match(closed, /<span class="name">Save an article<\/span><span class="side">1 screen</);
   for (const text of ["a sign-in screen", "goal of save", `class="body"`, "<img"])
     assert.ok(!closed.includes(text), `a closed row is short; it should not have: ${text}`);
   const open = journeyRow(s, j, true, false);
-  for (const text of ["goal of save", "stopped: needs sign-in", "a sign-in screen", `href="#journey/save"`,
+  for (const text of ["goal of save", "stopped: needs an account", "a sign-in screen", `href="#journey/save"`,
                       "/thumbs/demo/android/runs/run-1/shots/0001.jpg"])
     assert.ok(open.includes(text), `missing: ${text}`);
   // the rest is on the journey's own page, not in the row
@@ -68,7 +68,7 @@ test("a closed journey is a mark, a name and a count; an open one shows what hap
                       "changed by the walk", "found by 2 searches", "1 of 1 source confirmed", "thin evidence"])
     assert.ok(page.includes(text), `missing on the page: ${text}`);
   // a journey worth a look says why, in two words
-  assert.match(journeyRow(s, journey("x", "unverified"), false, false), /<span class="side">not confirmed</);
+  assert.match(journeyRow(s, journey("x", "unverified"), false, false), /<span class="side">not checked</);
 });
 
 test("the list groups, searches, and opens only what was asked for", () => {
@@ -76,8 +76,8 @@ test("the list groups, searches, and opens only what was asked for", () => {
                    journey("tabs", "proposed", {name: "Open tabs"}),
                    journey("hide", "walking", {name: "Hide a card"})]);
   const all = journeyList(s, ui());
-  assert.ok(all.indexOf("Walking now") < all.indexOf("Completed"));
-  assert.ok(all.indexOf("Completed") < all.indexOf("To walk"));
+  assert.ok(all.indexOf("Walking now") < all.indexOf("Finished"));
+  assert.ok(all.indexOf("Finished") < all.indexOf("Not tried yet"));
   assert.equal((all.match(/class="body"/g) || []).length, 1);          // only the one walking
   const opened = journeyList(s, ui({open: new Set(["tabs"])}));
   assert.equal((opened.match(/class="body"/g) || []).length, 2);
@@ -201,11 +201,11 @@ test("each count in the headline has a key in its bar colour", () => {
     assert.match(html, new RegExp(`<i class="key ${k}"`));
   assert.doesNotMatch(html, /<i class="key absent"/);    // a count of zero is not worth a line
   assert.doesNotMatch(html, /need sign-in|found in the app/);
-  assert.match(html, /aria-label="1 completed, 1 worth a look, 1 stopped at a safety limit, 0 not in the app/);
+  assert.match(html, /aria-label="1 finished, 1 got part way, 1 stopped for safety, 0 not in the app/);
   const fresh = headline({...state([]), book: null});
   assert.match(fresh, /<code>journey research demo<\/code>/);   // the next step, as a command
-  assert.match(html, /<b>1<\/b> worth a look/);
-  assert.match(html, /<b>1<\/b> stopped at a safety limit/);
+  assert.match(html, /<b>1<\/b> got part way/);
+  assert.match(html, /<b>1<\/b> stopped for safety/);
   assert.match(html, /<i class="stopped" style="width:25.0%">/);
 });
 test("the feed shows the latest changes and folds the earlier ones", () => {
@@ -229,7 +229,7 @@ test("a search shows what it found, even under a folded section", () => {
 
 test("a section's heading holds its button, not the other way round", () => {
   const html = journeyList(state([journey("a", "completed")]), ui());
-  assert.match(html, /<h2 class="group"><button type="button" data-section="done" aria-expanded="true">Completed <span class="count">1<\/span><\/button><\/h2>/);
+  assert.match(html, /<h2 class="group"><button type="button" data-section="done" aria-expanded="true">Finished <span class="count">1<\/span><\/button><\/h2>/);
   assert.doesNotMatch(html, /<button[^>]*>\s*<h2/);
 });
 

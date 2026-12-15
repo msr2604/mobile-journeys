@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildCommand, buildPage, builderPanel, byKind, choices, issues, issuesPage, journeyPage, judgedOn, resultBlock, scorecardPage } from "../../src/journey/live/web/pages.js";
+import { buildCommand, buildPage, builderPanel, byKind, choices, issues, issuesByPeople, issuesPage, journeyPage, judgedOn, resultBlock, scorecardPage } from "../../src/journey/live/web/pages.js";
 import { journeyRow, tiles } from "../../src/journey/live/web/render.js";
 import { journey, state } from "./fixtures.mjs";
 
@@ -45,18 +45,22 @@ test("a journey's page gives the short answer first and folds the rest", () => {
   const s = state([journey("a", "completed", {name: "Save an article", steps: ["open", "save"], done_when: "it is saved"})],
                   {results: RESULTS, modules: MODULES});
   const html = journeyPage(s, "a", true, OPEN);
-  for (const text of [`<a href="#">← Back to the list</a>`, "Save an article", "The walk", "What the modules found",
-                      "Screen reader, replayed", "blocked at step 2 (Home): no name",
-                      "Colour and contrast (dark)", "Something new", "all good",
-                      "tone-stop", "tone-warn", "tone-ok", "Run more modules on this journey"])
+  for (const text of [`<a href="#">← Back to the list</a>`, "Save an article", "What happened", "Who could do this?",
+                      "Blind people", "blocked at step 2 (Home): no name",
+                      "People who need big text · dark", "Something new", "all good",
+                      "tone-stop", "tone-warn", "tone-ok", "Run more modules on this journey",
+                      "Checked by Screen reader, replayed"])
     assert.ok(html.includes(text), `missing: ${text}`);
-  // every verdict at a glance, the ones that need attention first
-  const glance = html.slice(html.indexOf('class="chips glance"'), html.indexOf("</div>", html.indexOf('class="chips glance"')));
-  assert.ok(glance.indexOf("Screen reader, replayed: fails") < glance.indexOf("Colour and contrast (dark): check"));
-  assert.ok(glance.indexOf("Colour and contrast (dark): check") < glance.indexOf("Something new: no problem found"));
-  assert.ok(glance.indexOf("Something new: no problem found") < glance.indexOf("Keyboard: not checked"));
+  // one line per group of people, the ones that need attention first
+  const glance = html.slice(html.indexOf('class="glance"'), html.indexOf("</ul>", html.indexOf('class="glance"')));
+  assert.ok(glance.indexOf("Blind people") < glance.indexOf("People who need big text · dark"));
+  assert.ok(glance.indexOf("· dark") < glance.indexOf("Something new"));
+  assert.ok(glance.indexOf("Something new") < glance.indexOf("Keyboard users"));
+  assert.ok(glance.includes("has problems") && glance.includes("not tested"));
+  // what each check found is folded as a whole
+  assert.match(html, /<details data-key="results:a"><summary>What each check found<\/summary>/);
   // findings are counted in the line that opens them, and closed until asked for
-  assert.match(html, /<details data-key="result:a:reader"><summary>lost \(1\) · small target \(1\)<\/summary>/);
+  assert.match(html, /<details data-key="result:a:reader"><summary>The screen reader loses its place \(1\) · A button is too small to tap easily \(1\)<\/summary>/);
   assert.match(html, /<h4>lost <small>blocks<\/small><\/h4>.*<b>step 2 · Home<\/b>: nothing mentions &lt;b&gt;tabs&lt;\/b&gt;/s);
   assert.match(html, /<h4>may look <small>a place to look<\/small><\/h4>/);
   assert.ok(html.includes("a button with no &lt;name&gt;"));
@@ -193,9 +197,13 @@ test("issues, not findings: one row per kind of problem, with the journeys it wa
   const s = state([journey("a", "completed")], {results});
   const html = issuesPage(s, OPEN);
   for (const text of ["<h2>Issues</h2>", "<b>3</b> kinds of problem in <b>2</b> journeys judged", `href="#scorecard"`,
-                      "blocks people", "unlabeled", "Screen reader · 1 of 4 serious", "2 journeys", "a button with no &lt;name&gt;",
+                      "stops people", "A button has no name", "Found by Screen reader (unlabeled) · 1 of 4 ⚠️ serious",
+                      "<b>2</b><small>journeys</small>", "a button with no &lt;name&gt;",
                       `<a href="#journey/b">Search</a>`, `<details data-key="issue:reader:unlabeled">`])
     assert.ok(html.includes(text), `missing: ${text}`);
+  // grouped by who it affects; only-worth-a-look problems folded under their group
+  assert.equal(issuesByPeople(s).length, 2);
+  assert.ok(html.includes(`<details data-key="hints:Colours (dark)"><summary>1 thing worth a look</summary>`), html);
   assert.match(issuesPage(s, {...OPEN, open: new Set(["issue:reader:lost"])}), /data-key="issue:reader:lost" open/);
   assert.match(issuesPage(state([], {results: null}), OPEN), /No module has been run yet.*journey build demo/);
 });
@@ -218,7 +226,7 @@ test("the issues page groups the walks that stopped short by why", () => {
                                             stop_note: "a dialog would not <close>"}),
                    journey("c", "completed")], {results: null});
   const html = issuesPage(s, {...OPEN, open: new Set(["stops:other"])});
-  for (const text of ["<h2>Walks that stopped short</h2>", "<b>2</b> walks did not reach", "a condition it needs does not hold",
+  for (const text of ["<h2>Walks that stopped short</h2>", "<b>2</b> walks did not reach", "something it needs was not set up",
                       "<td>other</td>", "a dialog would not &lt;close&gt;", `<a href="#journey/a">Plan a trip</a>`])
     assert.ok(html.includes(text), `missing: ${text}`);
   assert.ok(!issuesPage(state([journey("c", "completed")], {results: null}), OPEN).includes("stopped short"));
@@ -245,9 +253,10 @@ test("each result says which walk it was judged on, and when that walk is out of
   const fresh = {verdict: "no problem found", summary: "ok", findings: [], walk: "dark", run: "20261129T102629Z",
                  judged_on: "the second pass", out_of_date: false, out_of_date_why: ""};
   // said even when nothing was found, so there is no fold to open
-  const html = resultBlock("colours:dark", fresh);
-  assert.ok(html.includes(`Judged on the second pass of ${when}`), html);
-  assert.ok(!html.includes("out of date"));
+  // with nothing found there is nothing to open, so the walk is not named
+  assert.ok(!resultBlock("colours:dark", fresh).includes("Judged on"));
+  assert.ok(judgedOn(fresh).includes(`Judged on the second pass of ${when}`));
+  assert.ok(!judgedOn(fresh).includes("out of date"));
   const stale = judgedOn({...fresh, out_of_date: true, out_of_date_why: "the journey was walked <again> since"});
   assert.ok(stale.includes(`<span class="stale" title="the journey was walked &lt;again&gt; since">out of date: build again</span>`), stale);
   // the server's words and anything else are escaped; a run that is no timestamp has no date
@@ -264,11 +273,10 @@ test("issues say quietly how many of their journeys were judged on an older walk
     b: {name: "B", results: {reader: {label: "Reader", verdict: "fails", findings: [f], out_of_date: false}}}}};
   assert.equal(issues(results)[0].stale, 1);
   const html = issuesPage(state([journey("a", "completed")], {results}), OPEN);
-  assert.ok(html.includes(`<span class="stale">1 result out of date: build again.</span>`), html);
-  assert.ok(html.includes(`<span class="stale">out of date in 1 journey: build again</span>`), html);
+  assert.ok(html.includes(`<p class="fine stale">1 result is from an older walk: build again to update it.</p>`), html);
   const current = issuesPage(state([journey("a", "completed")], {results: {...results, out_of_date: 0,
     journeys: {b: results.journeys.b}}}), OPEN);
-  assert.ok(!current.includes("out of date"));
+  assert.ok(!current.includes("older walk"));
 });
 
 test("numbers from a saved file are escaped too: a file journey did not write adds no markup", () => {
