@@ -31,7 +31,7 @@ dependencies = [
     "mobile-screen-graph>=0.4.1,<0.5",   # counts screens and paths from source (stage 2)
     "mobile-journey-walker>=0.2.1,<0.3", # walks journeys on a phone (stage 3)
     "mobile-a11y-lens>=0.2.1,<0.3",      # the accessibility checks (modules)
-    "mobile-app-builds>=0.1,<0.2",       # app builds from a file or a store (journey add)
+    "mobile-app-depot>=0.1,<0.2",        # app builds from a file or a store (journey add)
 ]          # otherwise the standard library only; `pip install mobile-journeys[fast]` adds speed
 
 [project.optional-dependencies]

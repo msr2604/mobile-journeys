@@ -1,7 +1,7 @@
 import hashlib
 from pathlib import Path
 
-import mobile_app_builds as mab
+import mobile_app_depot as mab
 import pytest
 from journey_core.errors import ConfigError
 from journey_core.workspace import Workspace

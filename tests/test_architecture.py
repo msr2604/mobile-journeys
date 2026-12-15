@@ -267,7 +267,7 @@ ALLOWED: dict[str, set[str]] = {
     # what a running command says it is doing: a small file next to the journey list
     "activity": {"book", "errors", "workspace"},
     "source": {"catalog", "errors"},          # a bridge to mobile-screen-graph
-    "builds": {"catalog", "errors", "workspace"},   # a bridge to mobile-app-builds
+    "builds": {"catalog", "errors", "workspace"},   # a bridge to mobile-app-depot
     "coverage": {"screen", "source"},       # the screen types and the source map's types
     "lessons": {"book", "errors", "llm"},
     "score": {"book", "errors"},
@@ -418,10 +418,10 @@ def test_only_the_source_bridge_uses_the_screen_counting_package() -> None:
     assert users == {"source"}, users
 
 
-def test_only_the_builds_bridge_uses_the_app_builds_package() -> None:
-    """mobile-app-builds (store downloads, installs) is reached through journey.builds
+def test_only_the_builds_bridge_uses_the_app_depot_package() -> None:
+    """mobile-app-depot (store downloads, installs) is reached through journey.builds
     alone."""
     users = {module for module, names in IMPORTS.items()
-             if any(n == "mobile_app_builds" or n.startswith("mobile_app_builds.")
+             if any(n == "mobile_app_depot" or n.startswith("mobile_app_depot.")
                     for n in names)}
     assert users == {"builds"}, users

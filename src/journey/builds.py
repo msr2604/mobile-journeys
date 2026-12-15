@@ -1,4 +1,4 @@
-"""App builds from a file or a store, through mobile-app-builds: the one bridge to it.
+"""App builds from a file or a store, through mobile-app-depot: the one bridge to it.
 
 - `add`: keep a build (an APK, an IPA, a folder of splits, or the newest free build from a
   store) and make sure journey knows the app: an app already known by its package is kept
@@ -13,7 +13,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-import mobile_app_builds as mab
+import mobile_app_depot as mab
 from journey_core.catalog import App, Platform
 from journey_core.errors import ConfigError
 from journey_core.workspace import Workspace

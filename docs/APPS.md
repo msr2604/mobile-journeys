@@ -61,7 +61,7 @@ limit downloads: when one says no, wait and try later.
 
 A new app is added to your `apps.toml`; a known one keeps its entry. Builds are kept in
 `<workspace>/builds/`. Without source there is no coverage, only the walk and its issues.
-The work is done by [mobile-app-builds](https://github.com/msr2604/mobile-app-builds).
+The work is done by [mobile-app-depot](https://github.com/msr2604/mobile-app-depot).
 
 `framework` is one of `native`, `native-views`, `native-compose`, `uikit`, `swiftui`,
 `flutter`, `react-native` or `compose-multiplatform`.

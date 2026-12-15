@@ -4,7 +4,7 @@
 
 - **Apps from their builds.** `journey add FILE` or `journey add PACKAGE --from STORE`
   keeps an Android build, adds the app if it is new, and installs it when a walk needs
-  it. No source is needed. Uses the new mobile-app-builds package.
+  it. No source is needed. Uses the new mobile-app-depot package.
 
 ## 0.3.1 (2026-12-15)
 
