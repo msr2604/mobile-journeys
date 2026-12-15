@@ -280,11 +280,11 @@ def _apps(settings: Settings, workspace: Workspace, args: argparse.Namespace) ->
 def _add_parser(sub: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
     add = sub.add_parser("add", help="keep an app's build (a file, or the newest free one "
                          "from a store) so journey can install it")
-    add.add_argument("build", help="an .apk/.apks/.xapk/.apkm file or a folder of splits; "
-                     "with --from, the app's package or bundle id")
+    add.add_argument("build", help="an .apk/.apks/.xapk/.apkm file, a folder of splits, an "
+                     ".ipa or a built .app; with --from, the app's package or bundle id")
     add.add_argument("--from", dest="store", default="",
-                     help="f-droid, apk-pure or google-play (google-play needs your own "
-                          "apkeep sign-in file; see docs/APPS.md)")
+                     help="f-droid, apk-pure or google-play (Android); app-store (iOS, "
+                          "needs your own ipatool sign-in). See docs/APPS.md")
     add.add_argument("--platform", choices=[p.value for p in Platform], default="android")
 
 
@@ -296,7 +296,7 @@ def _add(settings: Settings, workspace: Workspace, args: argparse.Namespace) -> 
     print(f"{'added' if added.new else 'known as'} {added.app.id!r}"
           f"{f' in {workspace.catalog}' if added.new else ''}; it is installed on the "
           f"phone when a walk needs it: journey run {added.app.id}"
-          f"{' --platform ios' if args.platform == 'ios' else ''}")
+          f"{' --platform ios' if b.platform.value == 'ios' else ''}")
     return 0
 
 

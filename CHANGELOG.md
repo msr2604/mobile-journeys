@@ -5,6 +5,9 @@
 - **Apps from their builds.** `journey add FILE` or `journey add PACKAGE --from STORE`
   keeps an Android build, adds the app if it is new, and installs it when a walk needs
   it. No source is needed. Uses the new mobile-app-depot package.
+- **iOS apps from their builds.** `journey add BUNDLE --platform ios --from app-store`
+  (or an `.ipa`) does the same for iOS, through your own ipatool sign-in. App Store
+  builds run on a real iPhone only.
 
 ## 0.3.1 (2026-12-15)
 

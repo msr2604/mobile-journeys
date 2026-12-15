@@ -22,7 +22,7 @@ open-food-facts  Open Food Facts  flutter                account: optional
 | Walking the app | yes | yes, on a simulator |
 | Coverage | yes | yes, by the screen's words (a floor) |
 | Modules | yes | yes, except `localization` |
-| Builds from a store (`journey add`) | yes | not yet |
+| Builds from a store (`journey add`) | yes | yes; App Store builds run on a real iPhone only |
 
 ## ➕ Add your own app
 
@@ -52,12 +52,18 @@ needs it:
 ```bash
 journey add app.apk                                   # also .apks, .xapk, .apkm, or a folder of splits
 journey add de.markusfisch.android.binaryeye --from f-droid
+journey add org.wikimedia.wikipedia --platform ios --from app-store   # also an .ipa or a built .app
 ```
 
 `--from` is `f-droid`, `apk-pure` or `google-play`. Downloads use
 [apkeep](https://github.com/EFForg/apkeep). Google Play needs your own apkeep sign-in
 file (`~/.config/apkeep/apkeep.ini`); journey never asks for or keeps a password. Stores
 limit downloads: when one says no, wait and try later.
+
+`app-store` uses [ipatool](https://github.com/majd/ipatool), signed in once by you
+(`ipatool auth login`). Free apps only. An App Store build is locked to the Apple ID
+that got it, so it runs only on a real iPhone signed in to that Apple ID, not on a
+simulator. Walk it with `--serial <the iPhone's UDID>`.
 
 A new app is added to your `apps.toml`; a known one keeps its entry. Builds are kept in
 `<workspace>/builds/`. Without source there is no coverage, only the walk and its issues.
