@@ -3,15 +3,15 @@
 `journey serve` starts a page at http://127.0.0.1:8787, on this computer only. It shows;
 it starts nothing.
 
-![The journey dashboard after a walk of the Wikipedia app: what ran last, how many journeys were walked and how each ended, screens covered, time, cost, and the list of journeys](images/dashboard.png)
+![The journey dashboard for the Wikipedia app: one sentence on how many journeys worked, the four steps, a card for each group of people with a coloured bar of how their journeys went, and the five biggest problems](images/dashboard.png)
 
 ## 👀 Three views
 
 | View | What it shows |
 |---|---|
-| **Now** | what is running and how long it still needs; the phone's latest screen; the latest run's journeys, coverage, time and cost |
+| **Now** | who has trouble with the app, the biggest problems, and every journey; what is running; time, cost and coverage under **Run details** |
 | **Runs** | every run so far, newest first; open one to see it as it was |
-| **Issues** | what the modules found, one row per kind of problem; links to the scorecard and the modules page |
+| **Issues** | what the modules found, grouped by who it affects, worst first; links to the scorecard and the modules page |
 
 ## 🧩 Picking modules
 

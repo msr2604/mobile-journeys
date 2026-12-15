@@ -57,7 +57,7 @@ Step by step, with the emulator:
 
 ## 👀 What you see
 
-![The journey dashboard after a walk of the Wikipedia app: what ran last, how many journeys were walked and how each ended, screens covered, time, cost, and the list of journeys](https://raw.githubusercontent.com/msr2604/mobile-journeys/main/docs/images/dashboard.png)
+![The journey dashboard for the Wikipedia app: one sentence on how many journeys worked, the four steps, a card for each group of people with a coloured bar of how their journeys went, and the five biggest problems](https://raw.githubusercontent.com/msr2604/mobile-journeys/main/docs/images/dashboard.png)
 
 Real results from six apps: [example](https://github.com/msr2604/mobile-journeys/blob/main/docs/EXAMPLE.md).
 
