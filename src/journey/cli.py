@@ -18,7 +18,7 @@ from journey_core.book import read_book, read_events
 from journey_core.errors import JourneyError, PlanLimitError
 from journey_core.workspace import Workspace
 
-from journey import __version__, builder, pipeline, score, scorecard, telemetry
+from journey import __version__, builder, builds, pipeline, score, scorecard, telemetry
 from journey.activity import DONE, FAILED, PAUSED, STOPPED, how_ended, live, phone_in_use, running
 from journey.activity import read as read_activity
 from journey.catalog import Platform, all_apps, find_app
@@ -42,6 +42,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("apps", help="list the apps journey knows")
     sub.add_parser("doctor", help="check that this machine is ready")
+    _add_parser(sub)
 
     def app_command(name: str, text: str) -> argparse.ArgumentParser:
         p = sub.add_parser(name, help=text)
@@ -273,6 +274,29 @@ def _apps(settings: Settings, workspace: Workspace, args: argparse.Namespace) ->
         print(f"{app.id:16} {app.name:16} {app.framework:22} account: {app.account}{mine}")
     if not workspace.catalog.exists():
         print(f"\nadd your own apps in {workspace.catalog} (see docs/APPS.md)")
+    return 0
+
+
+def _add_parser(sub: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
+    add = sub.add_parser("add", help="keep an app's build (a file, or the newest free one "
+                         "from a store) so journey can install it")
+    add.add_argument("build", help="an .apk/.apks/.xapk/.apkm file or a folder of splits; "
+                     "with --from, the app's package or bundle id")
+    add.add_argument("--from", dest="store", default="",
+                     help="f-droid, apk-pure or google-play (google-play needs your own "
+                          "apkeep sign-in file; see docs/APPS.md)")
+    add.add_argument("--platform", choices=[p.value for p in Platform], default="android")
+
+
+def _add(settings: Settings, workspace: Workspace, args: argparse.Namespace) -> int:
+    added = builds.add(workspace, args.build, store=args.store,
+                       platform=Platform(args.platform))
+    b = added.build
+    print(f"kept {b.app_id} {b.version} ({b.framework}) from {b.source or 'a file'}")
+    print(f"{'added' if added.new else 'known as'} {added.app.id!r}"
+          f"{f' in {workspace.catalog}' if added.new else ''}; it is installed on the "
+          f"phone when a walk needs it: journey run {added.app.id}"
+          f"{' --platform ios' if args.platform == 'ios' else ''}")
     return 0
 
 
@@ -835,7 +859,7 @@ def _bench(settings: Settings, workspace: Workspace, args: argparse.Namespace) -
 
 
 WORKSPACE_COMMANDS: dict[str, Callable[[Settings, Workspace, argparse.Namespace], int]] = {
-    "apps": _apps, "doctor": _doctor, "serve": _serve, "lessons": _lessons,
+    "apps": _apps, "add": _add, "doctor": _doctor, "serve": _serve, "lessons": _lessons,
     "modules": _modules, "use": _use, "snapshot": _snapshot, "usage": _usage,
     "share": _share, "bench": _bench}
 APP_COMMANDS: dict[str, Callable[[pipeline.Context, argparse.Namespace], int | None]] = {

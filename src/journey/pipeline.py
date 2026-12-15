@@ -67,7 +67,7 @@ from journey_walker.explore import prompts as explore_prompts
 from journey_walker.explore.agent import CLEAR, NO_SNAPSHOT, SNAPSHOT
 from journey_walker.safety import Guard
 
-from journey import builder, score, telemetry
+from journey import builder, builds, score, telemetry
 from journey.activity import (
     DONE,
     FAILED,
@@ -225,8 +225,7 @@ def explore(ctx: Context, serial: str = "", snapshot: str = "", rewalk: bool = F
                 if snapshot:
                     log.info("loading emulator snapshot %s", snapshot)
                     phone.load_snapshot(snapshot)
-                if not phone.installed(package):
-                    raise ConfigError(f"{package} is not installed on {phone.serial}")
+                _ensure_installed(ctx, phone, package)
                 _in_english(phone, package)
                 if rewalk and not only:      # only now: nothing is thrown away for a phone
                     book.reset_walks("journey", everything=True)    # that cannot walk
@@ -304,13 +303,26 @@ def check_phone(ctx: Context, serial: str = "", snapshot: str = "",
             if named not in phone.snapshots():
                 raise ConfigError(f"{phone.serial} has no snapshot named {named!r}; save "
                                   f"it with `journey snapshot save {named}`")
-        elif not phone.installed(ctx.app.package(ctx.platform)):
-            raise ConfigError(f"{ctx.app.package(ctx.platform)} is not installed on "
-                              f"{phone.serial}")
-        else:                            # a snapshot's language is known once it is
-            _in_english(phone, ctx.app.package(ctx.platform))   # loaded, by the walk
+        else:
+            # a snapshot's language is known once it is loaded, by the walk
+            _ensure_installed(ctx, phone, ctx.app.package(ctx.platform))
+            _in_english(phone, ctx.app.package(ctx.platform))
     finally:
         phone.close()
+
+
+def _ensure_installed(ctx: Context, phone: AndroidDevice, package: str) -> None:
+    """The app is on the phone, or is put there from the builds `journey add` kept; else a
+    ConfigError that says how to get it."""
+    if phone.installed(package):
+        return
+    if builds.install_kept(ctx.workspace, ctx.platform, package, phone.serial):
+        log.info("installed %s from the kept build", package)
+        if phone.installed(package):
+            return
+    raise ConfigError(f"{package} is not installed on {phone.serial}; install it, or keep "
+                      f"a build with `journey add FILE` or `journey add {package} --from "
+                      f"STORE`")
 
 
 def _in_english(phone: AndroidDevice, package: str) -> None:
@@ -763,8 +775,7 @@ def _walk(ctx: Context, kind: str, chosen: list[dict[str, Any]], main: dict[str,
     if snapshot:
         log.info("loading emulator snapshot %s", snapshot)
         phone.load_snapshot(snapshot)
-    if not phone.installed(package):
-        raise ConfigError(f"{package} is not installed on {phone.serial}")
+    _ensure_installed(ctx, phone, package)
     _in_english(phone, package)
     owners = [m for m in modules.ALL if m.walk == kind]
     view = next((m.view for m in owners if m.view is not None), None)

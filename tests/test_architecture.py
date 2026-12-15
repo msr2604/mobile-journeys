@@ -254,7 +254,8 @@ MODULES = {"screenreader", "colors", "layout", "words", "keys", "motion", "local
 CHECKS = MODULES | {"scorecard"}
 STAGES_AND_BELOW = KERNEL | CHECKS | {
     "activity", "builder", "config", "coverage", "device", "explore", "imaging", "lessons",
-    "live", "llm", "module", "modules", "platform", "report", "research", "safety", "score",
+    "builds", "live", "llm",
+    "module", "modules", "platform", "report", "research", "safety", "score",
     "telemetry",
     "record", "screen", "source", "stopping"}
 ALLOWED: dict[str, set[str]] = {
@@ -266,6 +267,7 @@ ALLOWED: dict[str, set[str]] = {
     # what a running command says it is doing: a small file next to the journey list
     "activity": {"book", "errors", "workspace"},
     "source": {"catalog", "errors"},          # a bridge to mobile-screen-graph
+    "builds": {"catalog", "errors", "workspace"},   # a bridge to mobile-app-builds
     "coverage": {"screen", "source"},       # the screen types and the source map's types
     "lessons": {"book", "errors", "llm"},
     "score": {"book", "errors"},
@@ -414,3 +416,12 @@ def test_only_the_source_bridge_uses_the_screen_counting_package() -> None:
              if any(n == "mobile_screen_graph" or n.startswith("mobile_screen_graph.")
                     for n in names)}
     assert users == {"source"}, users
+
+
+def test_only_the_builds_bridge_uses_the_app_builds_package() -> None:
+    """mobile-app-builds (store downloads, installs) is reached through journey.builds
+    alone."""
+    users = {module for module, names in IMPORTS.items()
+             if any(n == "mobile_app_builds" or n.startswith("mobile_app_builds.")
+                    for n in names)}
+    assert users == {"builds"}, users

@@ -20,8 +20,9 @@ open-food-facts  Open Food Facts  flutter                account: optional
 | Research | yes | yes |
 | Counting screens from source | native, Compose, Flutter, React Native | native, SwiftUI, Flutter, React Native |
 | Walking the app | yes | yes, on a simulator |
-| Coverage | yes | not yet |
+| Coverage | yes | yes, by the screen's words (a floor) |
 | Modules | yes | yes, except `localization` |
+| Builds from a store (`journey add`) | yes | not yet |
 
 ## ➕ Add your own app
 
@@ -42,6 +43,25 @@ framework = "native"
 ```
 
 Then `journey run acme-shop`. An entry with a built-in app's id replaces it.
+
+## 📥 Add an app from its build
+
+No source needed. Give journey the build, and it installs it on the phone when a walk
+needs it:
+
+```bash
+journey add app.apk                                   # also .apks, .xapk, .apkm, or a folder of splits
+journey add de.markusfisch.android.binaryeye --from f-droid
+```
+
+`--from` is `f-droid`, `apk-pure` or `google-play`. Downloads use
+[apkeep](https://github.com/EFForg/apkeep). Google Play needs your own apkeep sign-in
+file (`~/.config/apkeep/apkeep.ini`); journey never asks for or keeps a password. Stores
+limit downloads: when one says no, wait and try later.
+
+A new app is added to your `apps.toml`; a known one keeps its entry. Builds are kept in
+`<workspace>/builds/`. Without source there is no coverage, only the walk and its issues.
+The work is done by [mobile-app-builds](https://github.com/msr2604/mobile-app-builds).
 
 `framework` is one of `native`, `native-views`, `native-compose`, `uikit`, `swiftui`,
 `flutter`, `react-native` or `compose-multiplatform`.
