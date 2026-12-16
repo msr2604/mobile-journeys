@@ -209,9 +209,9 @@ def explore(ctx: Context, serial: str = "", snapshot: str = "", rewalk: bool = F
     with running(ctx.space, "explore", "Walk of the app", [EXPLORE, WRAP]) as activity:
         with BookStore(ctx.space) as store:
             book = store.open(ctx.app.id, ctx.platform.value)
-            if not book.journeys:
-                raise ConfigError(f"no journeys yet: run `journey research {ctx.app.id}` first")
             only = _walkable(book, journey_ids)
+            if not book.journeys:        # nothing public was found, or nobody looked
+                log.info("%s", NO_LIST.format(app=ctx.app.id))
             if ctx.stop_asked_since(ctx.began):      # asked during this command's earlier
                 activity.note(STOPPED_BY_PERSON)     # stages: nothing is walked
                 return ExploreResult(0, STOPPED_BY_PERSON)
@@ -225,7 +225,8 @@ def explore(ctx: Context, serial: str = "", snapshot: str = "", rewalk: bool = F
                 if snapshot:
                     log.info("loading emulator snapshot %s", snapshot)
                     phone.load_snapshot(snapshot)
-                _ensure_installed(ctx, phone, package)
+                _ensure_installed(ctx, phone, package,
+                                  snapshot if ctx.reset(reset) == SNAPSHOT else "")
                 _in_english(phone, package)
                 if rewalk and not only:      # only now: nothing is thrown away for a phone
                     book.reset_walks("journey", everything=True)    # that cannot walk
@@ -274,6 +275,11 @@ def explore(ctx: Context, serial: str = "", snapshot: str = "", rewalk: bool = F
     return result
 
 
+# What a walk of an empty list says as it begins.
+NO_LIST = ("no journeys on the list of {app} yet: the walk looks around the app for them, and "
+           "walks what it finds. `journey research {app}` looks for more in public pages")
+
+
 def _walkable(book: Book, journey_ids: Sequence[str]) -> frozenset[str]:
     """The named journeys, checked before the phone is touched: each is listed, and can
     be walked (not removed, not one that needs an account)."""
@@ -311,15 +317,15 @@ def check_phone(ctx: Context, serial: str = "", snapshot: str = "",
         phone.close()
 
 
-def _ensure_installed(ctx: Context, phone: AndroidDevice, package: str) -> None:
-    """The app is on the phone, or is put there from the builds `journey add` kept; else a
-    ConfigError that says how to get it."""
-    if phone.installed(package):
+def _ensure_installed(ctx: Context, phone: AndroidDevice, package: str,
+                      from_snapshot: str = "") -> None:
+    """The app is on the phone, in the newest build `journey add` kept when one is kept;
+    else a ConfigError that says how to get it. `from_snapshot`: see `install_kept`."""
+    present = phone.installed(package)
+    builds.install_kept(ctx.workspace, ctx.platform, package, phone.serial, present=present,
+                        from_snapshot=from_snapshot)
+    if present or phone.installed(package):
         return
-    if builds.install_kept(ctx.workspace, ctx.platform, package, phone.serial):
-        log.info("installed %s from the kept build", package)
-        if phone.installed(package):
-            return
     raise ConfigError(f"{package} is not installed on {phone.serial}; install it, or keep "
                       f"a build with `journey add FILE` or `journey add {package} --from "
                       f"STORE`")
@@ -775,7 +781,7 @@ def _walk(ctx: Context, kind: str, chosen: list[dict[str, Any]], main: dict[str,
     if snapshot:
         log.info("loading emulator snapshot %s", snapshot)
         phone.load_snapshot(snapshot)
-    _ensure_installed(ctx, phone, package)
+    _ensure_installed(ctx, phone, package, snapshot if reset == SNAPSHOT else "")
     _in_english(phone, package)
     owners = [m for m in modules.ALL if m.walk == kind]
     view = next((m.view for m in owners if m.view is not None), None)

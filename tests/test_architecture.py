@@ -267,7 +267,8 @@ ALLOWED: dict[str, set[str]] = {
     # what a running command says it is doing: a small file next to the journey list
     "activity": {"book", "errors", "workspace"},
     "source": {"catalog", "errors"},          # a bridge to mobile-screen-graph
-    "builds": {"catalog", "errors", "workspace"},   # a bridge to mobile-app-depot
+    # "files": apps.toml is written whole (journey_core.files)
+    "builds": {"catalog", "errors", "files", "workspace"},   # a bridge to mobile-app-depot
     "coverage": {"screen", "source"},       # the screen types and the source map's types
     "lessons": {"book", "errors", "llm"},
     "score": {"book", "errors"},

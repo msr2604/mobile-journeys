@@ -126,15 +126,21 @@ def test_a_stop_request_ends_research_after_the_current_round(tmp_path: Path) ->
     assert done.stopped == "stopped by a person"
 
 
-def test_exploring_needs_journeys_first_and_no_language_capture_on_ios(
-        tmp_path: Path) -> None:
-    with pytest.raises(ConfigError, match="research"):
+def test_exploring_an_empty_list_goes_on_to_the_phone_and_no_language_capture_on_ios(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def no_phone(*_: Any) -> None:
+        raise ConfigError("no phone here")
+
+    monkeypatch.setattr(pipeline, "_phone", no_phone)
+    with pytest.raises(ConfigError, match="no phone here"):
         pipeline.explore(context(tmp_path))
+    with pytest.raises(ConfigError, match="journey status"):    # a named one must be listed
+        pipeline.explore(context(tmp_path), journey_ids=("search",))
     ios = pipeline.Context(Settings(home=tmp_path), Workspace(tmp_path),
                            find_app("wikipedia"), Platform.IOS)
     with pytest.raises(ConfigError, match="restarts"):
         pipeline.explore(ios, capture=("dark", "language=fr"))
-    with pytest.raises(ConfigError, match="research"):    # dark is fine: on to the book
+    with pytest.raises(ConfigError, match="no phone here"):     # dark is fine: on to the phone
         pipeline.explore(ios, capture=("dark", "large-text", "motion"))
 
 

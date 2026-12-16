@@ -284,19 +284,31 @@ def _add_parser(sub: "argparse._SubParsersAction[argparse.ArgumentParser]") -> N
                      ".ipa or a built .app; with --from, the app's package or bundle id")
     add.add_argument("--from", dest="store", default="",
                      help="f-droid, apk-pure or google-play (Android); app-store (iOS, "
-                          "needs your own ipatool sign-in). See docs/APPS.md")
-    add.add_argument("--platform", choices=[p.value for p in Platform], default="android")
+                          "needs your own ipatool sign-in; such a build is kept and can be "
+                          "installed on an iPhone, but walks on an iPhone are switched off "
+                          "for now). See docs/APPS.md")
+    add.add_argument("--platform", choices=[p.value for p in Platform], default=None,
+                     help="only needed to check: the store or the file tells the platform")
 
 
 def _add(settings: Settings, workspace: Workspace, args: argparse.Namespace) -> int:
     added = builds.add(workspace, args.build, store=args.store,
-                       platform=Platform(args.platform))
+                       platform=Platform(args.platform) if args.platform else None)
     b = added.build
-    print(f"kept {b.app_id} {b.version} ({b.framework}) from {b.source or 'a file'}")
-    print(f"{'added' if added.new else 'known as'} {added.app.id!r}"
-          f"{f' in {workspace.catalog}' if added.new else ''}; it is installed on the "
-          f"phone when a walk needs it: journey run {added.app.id}"
-          f"{' --platform ios' if b.platform.value == 'ios' else ''}")
+    ios = b.platform.value == "ios"
+    print(f"kept {b.app_id} {b.release} ({b.framework}) from {b.source or 'a file'}")
+    if note := b.extra.get("note"):
+        print(f"note: {note}")
+    print(f"{'added' if added.new else 'joined to' if added.joined else 'known as'} "
+          f"{added.app.id!r}{f' in {workspace.catalog}' if added.new or added.joined else ''}")
+    made_for = b.extra.get("platforms", "")
+    if ios and (b.extra.get("fairplay") == "yes"
+                or (made_for and "iPhoneSimulator" not in made_for)):
+        print("this build runs on a real iPhone only, and walks on an iPhone are switched off "
+              "for now. To walk the app, add a build made for the simulator (a .app)")
+    else:
+        print(f"a walk installs it when the phone lacks the app or has an older one: "
+              f"journey run {added.app.id}{' --platform ios' if ios else ''}")
     return 0
 
 
