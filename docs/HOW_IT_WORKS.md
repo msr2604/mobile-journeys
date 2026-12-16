@@ -33,7 +33,8 @@ Between journeys the app's data is cleared, so each journey starts fresh.
 ## 👣 One move of the agent
 
 Every action passes a **guard** written in code before it touches the phone. Every "done"
-gets a **second look** that sees only the screenshots, not the agent's reasoning.
+gets a **second look** at the screenshots. It is told what the agent did and what it called
+each screen, but not its reasoning. It is the same kind of model, not a person.
 
 ```mermaid
 sequenceDiagram

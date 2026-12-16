@@ -7,6 +7,7 @@ import shutil
 import threading
 import time
 import urllib.request
+from dataclasses import replace
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -653,10 +654,26 @@ def test_one_build_makes_each_walk_once_and_shares_it(tmp_path: Path) -> None:
     assert len(device.inputs) == launches
 
 
+def speaks_french(device: FakePhone) -> FakePhone:
+    """The app has French: its words change with its language."""
+    french = {"Search": "Rechercher", "Settings": "Paramètres", "Moon": "Lune"}
+    observe = device.observe
+
+    def observed(*args: Any, **more: Any) -> Observation:
+        seen = observe(*args, **more)
+        if device.language != "fr":
+            return seen
+        return replace(seen, elements=tuple(
+            replace(e, text=french.get(e.text, e.text)) for e in seen.elements))
+
+    device.observe = observed                                # type: ignore[method-assign]
+    return device
+
+
 def test_another_language_is_photographed_and_nothing_is_pressed_in_it(
         tmp_path: Path) -> None:
     ctx = workspace_with_a_walked_journey(tmp_path)
-    device = phone()
+    device = speaks_french(phone())
     pressed_in: list[str] = []
     tap = device.tap
 

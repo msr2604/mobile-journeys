@@ -81,7 +81,7 @@ More, and how to write your own:
 
 - **iOS is walked on a simulator.** iOS coverage counts the screens a walk sees while the app is in front. The `localization` module is Android only.
 - **Signed out only.** It never signs in.
-- **It costs time and money.** Walking 64 Wikipedia journeys took about 3 hours and $54 at API prices.
+- **It costs time and money.** Walking 56 Wikipedia journeys took about 3 hours and $54 at API prices.
 - **It is not an audit.** It gives evidence from one walk. A person should check it.
 - **Careful, not safe.** A guard in code refuses to pay, sign in, post or delete. Use an emulator with no account on it.
 

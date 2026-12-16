@@ -12,8 +12,8 @@ Four checks. Each is narrower than its name.
 ## 🔎 Sources
 
 Every researched journey cites pages with exact quotes. A quote counts only when it has
-three words or more and a reader can see it on the page. Few pass: on Wikipedia, 14 of
-137. The walk, not the sources, shows a journey is real.
+three words or more and a reader can see it on the page. On Wikipedia 14 of 137 have
+one; most of the others are from before quotes were saved. The walk, not the sources, shows a journey is real.
 
 A web page can try to steer the model. So one research reply may drop at most two journeys.
 

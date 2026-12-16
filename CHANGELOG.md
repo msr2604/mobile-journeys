@@ -18,6 +18,17 @@
   the platform from the store, makes one app of the Android and iOS versions with the same
   name, and says when a build has extra data that is not installed.
 - Needs the next mobile-app-depot (after 0.2.0).
+- **The dashboard no longer calls an app "hard to use" for one problem.** Every journey
+  starts on the same screen, so one moving banner there was counted in all of them. It now
+  says "1 problem, met in 56 journeys". It also says which version of the app was tested,
+  and warns when the results mix two.
+- A finding from a dark, large-text or other-language picture names the screen the picture
+  shows, which could be another one of the same kind.
+- **The example page has no accessibility findings for now.** A review found that many came
+  from mistakes in the checks. Build the modules again (`journey build APP --rejudge
+  --no-walk`) to judge your saved walks with the corrected ones. The page also says how
+  many journeys were really walked, and gives every app's coverage.
+- `make bench` leaves out answer keys that say yes to everything: they test nothing.
 
 ## 0.3.1 (2026-12-15)
 

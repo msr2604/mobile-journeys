@@ -9,6 +9,8 @@ import { issues } from "./pages.js";
 
 const TOP_PROBLEMS = 5;
 const RED_SHARE = 0.3;       // a group has a hard time when this share of journeys has problems
+const FEW = 5;               // ...and this many different ones. Every journey starts on the same
+                             // screen, so one problem there is met in all of them
 const HOW = [
   ["🔎", "Find", "what people do in the app"],
   ["🤖", "Walk", "each one on a phone"],
@@ -20,7 +22,9 @@ const DEVICE = {ios: "iPhone", android: "Android"};
 
 // The groups of people the modules are for, each with how the journeys went for them.
 // A journey counts once per group, by the worst any of the group's modules said about it.
-// [{who, icon, keys, fails, check, fine, untested, judged}], only groups with results.
+// [{who, icon, keys, fails, check, fine, untested, judged, problems, blocked}], only groups
+// with results. `problems`: how many different serious ones; `blocked`: in how many
+// journeys one of them stops people.
 export function peopleGroups(state) {
   const results = (state.results && state.results.journeys) || {};
   const groups = new Map();
@@ -31,16 +35,23 @@ export function peopleGroups(state) {
   const RANK = {"fails": 0, "check": 1, "to look at": 1, "no problem found": 2, "passes": 2, "not checked": 3};
   const out = [];
   for (const g of groups.values()) {
-    const tally = {fails: 0, check: 0, fine: 0, untested: 0};
+    const tally = {fails: 0, check: 0, fine: 0, untested: 0, blocked: 0}, different = new Set();
     for (const entry of Object.values(results)) {
-      let worst = 9;
-      for (const [pick, r] of Object.entries(entry.results || {}))
-        if (g.keys.includes(pick.split(":")[0])) worst = Math.min(worst, RANK[r.verdict] ?? 3);
+      let worst = 9, stopped = false;
+      for (const [pick, r] of Object.entries(entry.results || {})) {
+        if (!g.keys.includes(pick.split(":")[0])) continue;
+        worst = Math.min(worst, RANK[r.verdict] ?? 3);
+        for (const f of r.findings || []) {
+          if (f.severity === "blocks" || f.severity === "serious") different.add(`${f.kind}\n${f.detail}`);
+          stopped = stopped || f.severity === "blocks";
+        }
+      }
       if (worst === 9) continue;
+      if (stopped) tally.blocked += 1;
       tally[["fails", "check", "fine", "untested"][worst]] += 1;
     }
     const judged = tally.fails + tally.check + tally.fine;
-    if (judged + tally.untested) out.push({...g, ...tally, judged});
+    if (judged + tally.untested) out.push({...g, ...tally, judged, problems: different.size});
   }
   return out;
 }
@@ -48,7 +59,10 @@ export function peopleGroups(state) {
 // How hard a group has it, as a light and words: never colour alone.
 export function groupLight(g) {
   if (!g.judged) return {icon: "⚪", words: "not tested yet", tone: "idle"};
-  if (g.fails >= g.judged * RED_SHARE) return {icon: "🔴", words: "hard to use", tone: "stop"};
+  if (g.blocked >= g.judged * RED_SHARE || (g.fails >= g.judged * RED_SHARE && g.problems >= FEW))
+    return {icon: "🔴", words: "hard to use", tone: "stop"};
+  if (g.fails && g.problems && g.problems < FEW)
+    return {icon: "🟡", words: `${plural(g.problems, "problem")}, met in ${plural(g.fails, "journey")}`, tone: "warn"};
   if (g.fails || g.check >= g.judged * RED_SHARE) return {icon: "🟡", words: "some trouble", tone: "warn"};
   return {icon: "🟢", words: "works well", tone: "ok"};
 }
@@ -90,6 +104,18 @@ export function heroLine(state, groups) {
   return `We tried <b>${esc(c.walked)}</b> things people do in ${esc(state.app.name)}. ` +
     `<b>${esc(c.completed)}</b> worked all the way through.` +
     (named ? ` Hardest for <b>${esc(named)}</b>.` : "");
+}
+
+// Which version of the app the results are from, and a warning when they mix several.
+export function buildsLine(state) {
+  const builds = new Map();
+  for (const entry of Object.values((state.results && state.results.journeys) || {}))
+    for (const r of Object.values(entry.results || {}))
+      if (r.build) builds.set(r.build, (builds.get(r.build) || 0) + 1);
+  if (!builds.size) return "";
+  if (builds.size === 1) return `<p class="fine">Tested on version ${esc([...builds.keys()][0])}.</p>`;
+  const each = [...builds.entries()].sort((a, b) => b[1] - a[1]).map(([b, n]) => `${n} from ${b}`).join(", ");
+  return `<p class="fine">⚠️ These results mix ${esc(builds.size)} versions of the app: ${esc(each)}.</p>`;
 }
 
 function peopleBar(g) {
@@ -143,5 +169,5 @@ export function summaryTop(state) {
   const walked = journeysOf(state).length
     ? `<h2>The journeys <small>${esc(journeysOf(state).length)} found</small></h2>${journeyCounts(state)}` : "";
   return `<h1 class="apptitle">${esc(state.app.name)}${device ? ` <small>on ${esc(device)}</small>` : ""}</h1>` +
-    `<p class="heroline">${heroLine(state, groups)}</p>` + how + people + problems + walked;
+    `<p class="heroline">${heroLine(state, groups)}</p>` + buildsLine(state) + how + people + problems + walked;
 }

@@ -1125,7 +1125,7 @@ SOURCE_COUNTS = ("screens", "paths", "screens_in_scope", "paths_in_scope", "scre
 
 def benchmark(workspace: Workspace) -> telemetry.Benchmark:
     """`make bench`, read only and offline: the source counts of every built-in app's saved
-    source map, and the numbers of every answer key a person wrote. Nothing is walked,
+    source map, and the numbers of every answer key that found fault somewhere. Nothing is walked,
     cloned or asked of a model, and nothing in the workspace is changed."""
     sources, scores = [], []
     for app in all_apps():                       # the built-in list only: never your own
@@ -1136,6 +1136,7 @@ def benchmark(workspace: Workspace) -> telemetry.Benchmark:
                 sources.append({"app": app.id, "platform": platform.value,
                                 **{k: int(summary.get(k, 0)) for k in SOURCE_COUNTS}})
             scored = score_summary(ctx, app.id)
-            if scored is not None:
+            # a key with no "no" in it would score 100% whatever journey did: it tests nothing
+            if scored is not None and (scored.real < scored.judged or scored.missed):
                 scores.append(telemetry.redact.body("score", asdict(scored)))
     return telemetry.Benchmark(sources=tuple(sources), scores=tuple(scores))

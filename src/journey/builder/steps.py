@@ -94,7 +94,9 @@ def _as_shown(run: RunSpace, s: dict[str, Any], variant: str,
     screen = tree_of(run, files["tree"], lean) if files else None
     shot = run.root / files["shot"] if files else None
     return Step(
-        name=s.get("screen", ""), screen=screen,
+        # the picture may be from another step on the same kind of screen (another product's
+        # page): a finding must name the screen it was seen on
+        name=(files or {}).get("screen") or s.get("screen", ""), screen=screen,
         picture=shot.read_bytes if shot is not None and shot.exists() else None,
         kind=s.get("kind", ""), action=str(s.get("action", "")),
         done=bool(s.get("done")), replayed=bool(s.get("replayed")),
@@ -136,7 +138,7 @@ def _shown(run: RunSpace, variant: str, lean: bool = False, platform: PlatformPr
             tree = tree_of(run, s.get("tree", ""), lean)
             frame = platform.frame_of(tree.elements) if tree is not None else ""
         if frame:
-            found.setdefault(frame, files)
+            found.setdefault(frame, {**files, "screen": str(s.get("screen", ""))})
     return found
 
 

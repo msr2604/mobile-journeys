@@ -159,39 +159,5 @@
       "screens_unseen": 13
     }
   ],
-  "scores": [
-    {
-      "app": "wikipedia",
-      "platform": "android",
-      "precision": 1.0,
-      "recall": 1.0,
-      "check_accuracy": 1.0,
-      "judged": 53,
-      "real": 53,
-      "missed": 0,
-      "to_judge": 0
-    },
-    {
-      "app": "onebusaway",
-      "platform": "android",
-      "precision": 1.0,
-      "recall": 1.0,
-      "check_accuracy": 1.0,
-      "judged": 56,
-      "real": 56,
-      "missed": 0,
-      "to_judge": 0
-    },
-    {
-      "app": "open-food-facts",
-      "platform": "android",
-      "precision": 1.0,
-      "recall": 1.0,
-      "check_accuracy": 1.0,
-      "judged": 30,
-      "real": 30,
-      "missed": 0,
-      "to_judge": 0
-    }
-  ]
+  "scores": []
 }

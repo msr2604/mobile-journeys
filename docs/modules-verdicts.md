@@ -8,7 +8,8 @@ Back to [Modules](MODULES.md).
 |---|---|
 | **no problem found**, **check**, **fails** or **not checked** | **blocks**, **serious**, **minor**, or a **hint** (counts for nothing) |
 
-**Code measures; the model perceives.** The model says what it sees. Code sets the verdict.
+**Code measures; the model perceives.** The model says what it sees, and each finding says
+whether it was measured or seen. Code sets the verdict from both.
 
 - A walk that was stopped, ran out of moves or never started is "not checked", never a failure.
 - A way of seeing with no picture of a journey's screens is "not checked".
@@ -35,7 +36,7 @@ One measurement, not a promise: Wikipedia for Android, Claude Opus 5.5, November
 | one screen's colour or large-text review | | about $0.04 |
 | light walk of one six-move journey | about 2 min | about $0.45 |
 | second pass of that journey | about 3 min | about $0.21 |
-| light walk of all 64 journeys | 3 h 03 min | $53.60 |
+| light walk of 56 journeys | 3 h 03 min | $53.60 |
 
 Every run's own cost is on the dashboard.
 

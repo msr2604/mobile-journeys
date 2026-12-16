@@ -18,7 +18,7 @@ make bench                       # = journey bench --out bench/results.json
 | What | Kept in `results.json` |
 |---|---|
 | Source counts | screens, paths, in scope, sign-in, internal, unlinked, behind a safety limit, not told apart |
-| Answer keys | precision, recall and second-look agreement against one person's key ([Self-checks](../docs/self-checks.md)) |
+| Answer keys | precision, recall and second-look agreement against one person's key ([Self-checks](../docs/self-checks.md)). A key that says yes to everything tests nothing, and is left out: today that is all of them |
 
 Your own apps are never read. An app without a saved source map is left out. The same
 numbers are recorded as a `benchmark` event ([Telemetry](../docs/TELEMETRY.md)).
