@@ -6,8 +6,18 @@
   keeps an Android build, adds the app if it is new, and installs it when a walk needs
   it. No source is needed. Uses the new mobile-app-depot package.
 - **iOS apps from their builds.** `journey add BUNDLE --platform ios --from app-store`
-  (or an `.ipa`) does the same for iOS, through your own ipatool sign-in. App Store
-  builds run on a real iPhone only. Needs mobile-app-depot 0.2.
+  (or an `.ipa`) keeps an iOS build, through your own ipatool sign-in. App Store builds
+  run on a real iPhone only, where walks are switched off for now, so they can be kept and
+  installed but not walked. A `.app` built for the simulator is walked on a simulator.
+- **The newest kept build is the one walked.** A phone with an older version gets the kept
+  one installed over it, and each walk says which build it walks. An app is never removed
+  or put back to an older version for you.
+- **An empty list is no dead end.** When research finds no journeys, the walk looks around
+  the app, adds what it finds and walks that.
+- `journey add` no longer loses apps when several run at once or the disk is full, knows
+  the platform from the store, makes one app of the Android and iOS versions with the same
+  name, and says when a build has extra data that is not installed.
+- Needs the next mobile-app-depot (after 0.2.0).
 
 ## 0.3.1 (2026-12-15)
 
