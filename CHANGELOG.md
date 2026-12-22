@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 (2026-12-22)
 
 - **Apps from their builds.** `journey add FILE` or `journey add PACKAGE --from STORE`
   keeps an Android build, adds the app if it is new, and installs it when a walk needs
