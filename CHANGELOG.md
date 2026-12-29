@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- The dashboard counts a second walk of the same tasks from zero. It used to count the
+  results of the earlier walk as done.
+
 ## 0.5.0 (2026-12-29)
 
 - **A WCAG 2.1 AA report.** `journey wcag APP` writes one HTML file (or .md, .json) with all

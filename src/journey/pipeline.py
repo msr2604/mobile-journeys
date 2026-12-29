@@ -218,7 +218,7 @@ def explore(ctx: Context, serial: str = "", snapshot: str = "", rewalk: bool = F
                 activity.note(STOPPED_BY_PERSON)     # stages: nothing is walked
                 return ExploreResult(0, STOPPED_BY_PERSON)
             ctx.clear_stop()                 # left over from before: ours to clear
-            activity.step(EXPLORE[0])
+            activity.step(EXPLORE[0], total=len(only))   # 0: the whole list
             package = ctx.app.package(ctx.platform)
             phone = _phone(serial, device, ctx.platform, package)
             try:

@@ -295,6 +295,18 @@ def test_a_walk_that_goes_on_counts_only_what_ended_in_this_step(tmp_path: Path)
     assert (walk["done"], walk["total"], walk["ended_here"]) == (3, 4, 1)
 
 
+def test_walking_named_tasks_again_does_not_count_their_earlier_results(tmp_path: Path) -> None:
+    space = AppSpace(tmp_path)
+    write_record(space, os.getpid(), [{**step("explore", "Walk", "now", at(-10)), "total": 3}])
+    write_json(space.book, {"phase": "explore", "updated_at": at(-1), "journeys": [
+        {"id": "a", "name": "A", "status": "completed", "updated_at": at(-5)},
+        {"id": "b", "name": "B", "status": "walking", "updated_at": at(-2)},
+        {"id": "c", "name": "C", "status": "completed", "updated_at": at(-600)},
+        {"id": "d", "name": "D", "status": "completed", "updated_at": at(-600)}]})
+    walk = progress(space)["steps"][0]                       # type: ignore[index]
+    assert (walk["done"], walk["total"], walk["ended_here"]) == (1, 3, 1)
+
+
 def test_a_command_whose_process_is_gone_is_said_to_have_died(tmp_path: Path) -> None:
     space = AppSpace(tmp_path)
     write_record(space, GONE, [step("judge", "Modules", "now", at(-10), done=4, total=30)])

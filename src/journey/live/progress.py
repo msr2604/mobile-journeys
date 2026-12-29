@@ -129,7 +129,12 @@ def _step(space: AppSpace, raw: dict[str, Any]) -> dict[str, Any]:
     step["done"] = len(ended)
     # what ended in this step: a walk that goes on from an earlier one starts with many done,
     # and only these say how fast this step goes
-    step["ended_here"] = sum(1 for j in ended if str(j.get("updated_at", "")) >= started)
+    here = sum(1 for j in ended if str(j.get("updated_at", "")) >= started)
+    step["ended_here"] = here
+    named = _number(raw.get("total"))
+    if key == "explore" and named:           # a walk of named journeys: the others are not
+        # this step's, and a named one keeps its earlier verdict until its own walk starts
+        step["total"], step["done"] = named, min(here, named)
     walking = next((str(j.get("name", "")) for j in journeys if j.get("status") == "walking"), "")
     looking = str(book.get("phase_detail", "")) if book.get("phase") == "explore" else ""
     step["item"] = (walking or looking) if status == NOW else ""
