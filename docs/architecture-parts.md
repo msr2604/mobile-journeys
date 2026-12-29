@@ -10,8 +10,9 @@ Each part has one job and a written list of what it may use: `ALLOWED` in
 | Part | Its job | May use |
 |---|---|---|
 | `coverage/` | screens reached and paths taken, against the source map | `source`, `screen` |
-| `builder/` | runs the picked modules and files `results.json` | the book, `explore`, `module`, `platform`, `scorecard`, `screen`, `imaging`, `record` |
+| `builder/` | runs the picked modules and files `results.json` | the book, `explore`, `module`, `platform`, `scorecard`, `wcag21`, `screen`, `imaging`, `record` |
 | `scorecard/` | findings laid against the WCAG 2.2 rules | nothing |
+| `wcag21/` | the report on the 50 WCAG 2.1 A and AA rules | nothing |
 | `lessons/` | counted facts from a run, suggested changes for a person | `book`, `errors`, `llm` |
 | `telemetry/` | what journey records of its own use | `workspace` |
 | `live/`, `report.py` | dashboard, terminal view, run report (read only) | the other parts' records |

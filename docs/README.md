@@ -71,7 +71,8 @@ Each part has its own README:
 [lessons](../src/journey/lessons/README.md) ·
 [live](../src/journey/live/README.md) ·
 [scorecard](../src/journey/scorecard/README.md) ·
-[telemetry](../src/journey/telemetry/README.md).
+[telemetry](../src/journey/telemetry/README.md) ·
+[wcag21](../src/journey/wcag21/README.md).
 
 Other packages: [journey-finder](https://github.com/msr2604/mobile-journey-finder) ·
 [screen-graph](https://github.com/msr2604/mobile-screen-graph) ·

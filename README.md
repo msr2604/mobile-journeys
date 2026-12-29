@@ -41,6 +41,7 @@ make setup && source .venv/bin/activate
 journey doctor              # checks your machine and says what to fix
 journey run wikipedia       # finds the journeys and walks them: no accessibility checks yet
 journey build wikipedia     # the accessibility checks on each walk
+journey wcag wikipedia      # a WCAG 2.1 AA report: one file you can hand on
 journey serve               # in a second terminal: the dashboard at http://127.0.0.1:8787
 ```
 
@@ -54,6 +55,16 @@ Step by step, with the emulator:
 | **You give** | an app id (six are built in, or add yours), the app installed on an Android emulator, and its source code if you have it |
 | **You get** | the journey list, a screenshot of every step, how each journey ended, coverage % (or "Coverage: unavailable" with no source), accessibility findings against WCAG 2.2, a live dashboard and a `report.html` |
 | **It needs** | Python 3.12+, `adb` and an emulator, and a Claude Code login or an API key |
+
+## 📋 The WCAG 2.1 AA report
+
+`journey wcag APP` lists all 50 rules: what was found, with pictures, and what a person must
+still check by hand. Add `--platform ios` for an iPhone app. It reads what the app shows on the
+phone, so native, React Native and Flutter apps are all checked.
+
+WCAG 2.1 AA is what the U.S. ADA Title II rule asks of state and local government apps from
+April 26, 2027 (April 26, 2028 for places under 50,000 people and special districts). The
+report never says an app complies: no tool can.
 
 ## 👀 What you see
 

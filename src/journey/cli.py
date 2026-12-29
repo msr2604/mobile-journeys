@@ -18,7 +18,7 @@ from journey_core.book import read_book, read_events
 from journey_core.errors import JourneyError, PlanLimitError
 from journey_core.workspace import Workspace
 
-from journey import __version__, builder, builds, pipeline, score, scorecard, telemetry
+from journey import __version__, builder, builds, pipeline, score, scorecard, telemetry, wcag21
 from journey.activity import DONE, FAILED, PAUSED, STOPPED, how_ended, live, phone_in_use, running
 from journey.activity import read as read_activity
 from journey.catalog import Platform, all_apps, find_app
@@ -173,6 +173,11 @@ def _module_commands(sub: Any, app_command: Callable[[str, str],
     card = app_command("scorecard", "the accessibility findings laid against the WCAG 2.2 rules")
     card.add_argument("--json", action="store_true", help="print it as JSON")
     card.add_argument("--save", type=Path, default=None, help="write it to this file as Markdown")
+    law = app_command("wcag", "a WCAG 2.1 AA report to hand to someone: all 50 rules, what was "
+                              "found, and what a person must still check")
+    law.add_argument("--save", type=Path, default=None, metavar="FILE",
+                     help="where to write it: .html (one file, pictures inside), .md or .json "
+                          "(default: wcag-2.1-aa.html in the app's folder)")
     one = sub.add_parser("use", help="one module on one screenshot from anywhere (no app, "
                                      "no walk, no phone)")
     one.add_argument("module", help="the module's name (see `journey modules`)")
@@ -585,6 +590,52 @@ def _scorecard(ctx: pipeline.Context, args: argparse.Namespace) -> None:
         print(line, file=sys.stderr)
 
 
+LESS_SURE = {
+    "flutter": "The app is built with Flutter. The simulated screen reader was compared with "
+               "real TalkBack on native Android screens only, so confirm what it says by ear.",
+    "react-native": "The app is built with React Native. The simulated screen reader was "
+                    "compared with real TalkBack on native Android screens only, so confirm "
+                    "what it says by ear.",
+}
+
+
+def _wcag(ctx: pipeline.Context, args: argparse.Namespace) -> None:
+    path = args.save or ctx.space.root / "wcag-2.1-aa.html"
+    if path.suffix not in (".html", ".md", ".json"):
+        raise JourneyError(f"{path.name}: the report is written as .html, .md or .json")
+    results = builder.read_results(ctx.space)
+    line = _out_of_date(ctx, results)
+    if not results.get("journeys"):
+        raise JourneyError(f"no results yet: `journey build {ctx.app.id}` first")
+    card = builder.scorecard(results, modules.rules(), builder.counting(read_book(ctx.space)))
+    ran = set(card.checks_run) - set(card.partly)
+    builds = sorted({r["build"] for e in results["journeys"].values()
+                     for r in e.get("results", {}).values() if r.get("build")})
+    ios = ctx.platform is Platform.IOS
+    limits = [x for x in (
+        LESS_SURE.get(ctx.app.framework, ""),
+        "What a screen reader says is worked out from what the app tells the phone. It was "
+        "not heard from " + ("VoiceOver." if ios else "TalkBack."),
+        "Tasks that need an account were not tried.", line) if x]
+    report = wcag21.Report(
+        ctx.app.name, "iPhone" if ios else "Android", ", ".join(builds),
+        f"{datetime.now():%Y-%m-%d}", len(results["journeys"]),
+        wcag21.lay_out(builder.problems(results), modules.rules(), ran, card.partly),
+        tuple(limits))
+    if path.suffix == ".html":
+        text = wcag21.html(wcag21.with_pictures(report, builder.pictures(ctx.space,
+                                                                         ctx.profile)))
+    else:
+        text = (wcag21.markdown(report) if path.suffix == ".md"
+                else json.dumps(report.to_dict(), indent=2) + "\n")
+    path.write_text(text, encoding="utf-8")
+    print(", ".join(f"{status}: {n}" for status, n in report.counts.items()))
+    print(f"report: {path}" + ("  (it holds screenshots: look before you share it)"
+                               if path.suffix == ".html" else ""))
+    if line:
+        print(line, file=sys.stderr)
+
+
 def _use(settings: Settings, workspace: Workspace, args: argparse.Namespace) -> int:
     module = modules.find(args.module)
     if not args.png.is_file():
@@ -877,7 +928,7 @@ WORKSPACE_COMMANDS: dict[str, Callable[[Settings, Workspace, argparse.Namespace]
 APP_COMMANDS: dict[str, Callable[[pipeline.Context, argparse.Namespace], int | None]] = {
     "research": _research, "analyze": _analyze, "explore": _explore, "run": _run,
     "status": _status, "watch": _watch, "report": _report, "reflect": _reflect,
-    "score": _score, "build": _build, "scorecard": _scorecard,
+    "score": _score, "build": _build, "scorecard": _scorecard, "wcag": _wcag,
     "stop": _stop, "affected": _affected}
 
 

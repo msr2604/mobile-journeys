@@ -43,6 +43,7 @@ other languages.
 | `journey build APP --no-walk` | judge saved walks only: never touch the phone |
 | `journey use reader --png shot.png --tree shot.json` | one module on one screenshot: no app, no phone |
 | `journey scorecard APP --save card.md` | the findings against the WCAG 2.2 rules |
+| `journey wcag APP --platform ios --save report.html` | a WCAG 2.1 AA report to hand on: all 50 rules, what was found, what to check by hand |
 
 ## 👀 Look
 

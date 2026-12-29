@@ -130,7 +130,7 @@ def test_a_rule_about_a_part_that_is_not_here_is_refused() -> None:
 
 def test_the_lower_layers_know_nothing_of_the_stages_above_them() -> None:
     stages = ("research", "explore", "live", "lessons", "pipeline", "cli")
-    for layer in ("source", "coverage", "scorecard", "score", "telemetry"):
+    for layer in ("source", "coverage", "scorecard", "wcag21", "score", "telemetry"):
         assert offenders(layer, *stages) == {}, layer
 
 
@@ -251,7 +251,7 @@ def test_nothing_reaches_back_into_the_pipeline_or_the_command_line() -> None:
 KERNEL = {"errors", "catalog", "workspace", "book"}      # the journey list and where it lives
 # The modules: each one capability, in a package of its own, following a11y_lens.module.
 MODULES = {"screenreader", "colors", "layout", "words", "keys", "motion", "localization"}
-CHECKS = MODULES | {"scorecard"}
+CHECKS = MODULES | {"scorecard", "wcag21"}
 STAGES_AND_BELOW = KERNEL | CHECKS | {
     "activity", "builder", "config", "coverage", "device", "explore", "imaging", "lessons",
     "builds", "live", "llm",
@@ -276,9 +276,10 @@ ALLOWED: dict[str, set[str]] = {
     # never reads a book, a step log or a lesson signal itself
     "telemetry": {"workspace"},
     "scorecard": set(),
+    "wcag21": set(),
     # the builder feeds picked modules their walks; it is handed them, and knows none
     "builder": KERNEL | {"explore", "imaging", "module", "platform", "record", "scorecard",
-                         "screen"},
+                         "screen", "wcag21"},
     # the views and the program around them
     "live": KERNEL | {"activity", "coverage", "explore", "imaging", "lessons", "record",
              "research", "source"},

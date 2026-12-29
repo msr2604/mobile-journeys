@@ -26,12 +26,13 @@ are never touched.
 
 Depends on: the kernel (journey_core.book, journey_core.errors, journey_core.workspace),
 journey_walker.explore (to read what a walk saved), journey_core.imaging, a11y_lens.module,
-journey_core.platform, journey.scorecard and journey_core.screen.
+journey_core.platform, journey.scorecard, journey.wcag21 and journey_core.screen.
 """
 
 from journey.builder.findings import Rules, scorecard
 from journey.builder.judging import Walker, Watch, build, journeys_of, judge_shot, load_screen
 from journey.builder.plan import Picked
+from journey.builder.problems import pictures, problems
 from journey.builder.results import (
                                      build_of_run,
                                      builds_line,
@@ -45,5 +46,6 @@ from journey.builder.steps import Material
 
 __all__ = ["CAPTURED", "Material", "Picked", "Rules", "Walker", "Watch", "build",
            "build_of_run", "builds_line", "counting", "journeys_of", "judge_shot",
-           "load_screen", "mark_judged_on", "material", "out_of_date_line", "read_results",
+           "load_screen", "mark_judged_on", "material", "out_of_date_line", "pictures",
+           "problems", "read_results",
            "save_walk", "scorecard"]

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **A WCAG 2.1 AA report.** `journey wcag APP` writes one HTML file (or .md, .json) with all
+  50 rules of WCAG 2.1 Level A and AA, the standard the U.S. ADA Title II rule names: what
+  was found, with pictures, and what a person must still check. Android and iOS.
+
 ## 0.4.0 (2026-12-22)
 
 - **Apps from their builds.** `journey add FILE` or `journey add PACKAGE --from STORE`
