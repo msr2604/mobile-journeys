@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 (2026-12-29)
 
 - **A WCAG 2.1 AA report.** `journey wcag APP` writes one HTML file (or .md, .json) with all
   50 rules of WCAG 2.1 Level A and AA, the standard the U.S. ADA Title II rule names: what
@@ -15,6 +15,10 @@
   line, with how many screens and tasks show it. A model says which findings are the same;
   none is dropped, and no rule's answer changes. `journey check` does it itself, `journey
   wcag APP --merge` does it for results you have.
+- **Better walks and fewer mistakes**, from walker 0.4 and a11y-lens 0.4: a walk opens a
+  bottom sheet, knows when a button lies under another, and may open a trip that shows its
+  fare (never buy it). A faint hint in a search field is caught. Older results are judged
+  again at the next `journey check` or `journey build`, which uses the model.
 
 ## 0.4.0 (2026-12-22)
 
