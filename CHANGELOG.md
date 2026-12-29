@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.1 (2026-12-29)
 
 - The dashboard counts a second walk of the same tasks from zero. It used to count the
   results of the earlier walk as done.
