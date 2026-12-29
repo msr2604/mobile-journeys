@@ -129,7 +129,7 @@ def live(path: Path, record: dict[str, Any] | None) -> bool:
 
 
 # Commands that may drive the phone while they run (a build can run the walk stage).
-PHONE_COMMANDS = ("explore", "run", "build")
+PHONE_COMMANDS = ("explore", "run", "build", "check")
 
 
 def phone_in_use(home: Path) -> str | None:

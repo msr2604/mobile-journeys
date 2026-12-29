@@ -4,6 +4,7 @@
   store) and make sure journey knows the app: an app already known by its package is kept
   as it is; the other platform's version of an app in your apps.toml joins that app; a new
   one is added to your apps.toml.
+- `find`: the app a person named, by its name or by handing over a build.
 - `install_kept`: before a walk, put the newest kept build on a phone that lacks the app or
   has an older one, and say which build is walked.
 
@@ -25,7 +26,7 @@ from journey_core.errors import ConfigError
 from journey_core.files import write_atomic
 from journey_core.workspace import Workspace
 
-from journey.catalog import all_apps
+from journey.catalog import all_apps, find_app
 
 log = logging.getLogger(__name__)
 
@@ -55,6 +56,43 @@ def add(workspace: Workspace, what: str, *, store: str = "",
     except (mab.BuildError, ValueError) as err:
         raise ConfigError(str(err)) from None
     return _known(workspace, build) or _register(workspace, build)
+
+
+def find(workspace: Workspace, what: str, *, store: str = "",
+         platform: Platform | None = None) -> tuple[App, Platform, mab.Build | None]:
+    """The app `what` names, on which platform, and its build when one was handed over now.
+    `what`: an app journey knows, or a build as `add` takes it. A known name comes first,
+    so a folder that happens to have it is not taken for a build."""
+    app = None
+    if not store:
+        try:
+            app = find_app(what, workspace.catalog)
+        except ConfigError:
+            if not Path(what).expanduser().exists():
+                raise
+    if app is None:
+        added = add(workspace, what, store=store, platform=platform)
+        its = Platform(added.build.platform.value)
+        if platform not in (None, its):
+            raise ConfigError(f"{what} is an {its.label} build, not {platform.label}")
+        return added.app, its, added.build
+    has = [p for p in Platform if app.package(p)]
+    if platform is None and len(has) > 1:
+        # the package or the bundle says it, where it is one platform's alone
+        has = [p for p in has if app.package(p) == what and
+               sum(app.package(q) == what for q in has) == 1] or has
+    if platform is None and len(has) != 1:
+        raise ConfigError(f"{app.name} is on Android and iPhone: say which, with "
+                          "--platform android or --platform ios")
+    return app, platform or has[0], None
+
+
+def iphone_only(build: mab.Build) -> bool:
+    """An iOS build no simulator can run: from the App Store, or made for a real iPhone."""
+    made_for = build.extra.get("platforms", "")
+    return build.platform is mab.Platform.IOS and (
+        build.extra.get("fairplay") == "yes"
+        or bool(made_for and "iPhoneSimulator" not in made_for))
 
 
 def install_kept(workspace: Workspace, platform: Platform, package: str, device: str, *,

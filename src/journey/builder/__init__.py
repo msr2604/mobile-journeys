@@ -30,7 +30,15 @@ journey_core.platform, journey.scorecard, journey.wcag21 and journey_core.screen
 """
 
 from journey.builder.findings import Rules, scorecard
-from journey.builder.judging import Walker, Watch, build, journeys_of, judge_shot, load_screen
+from journey.builder.judging import (
+                                     Walker,
+                                     Watch,
+                                     build,
+                                     journeys_of,
+                                     judge_shot,
+                                     load_screen,
+                                     up_to_date,
+)
 from journey.builder.plan import Picked
 from journey.builder.problems import pictures, problems
 from journey.builder.results import (
@@ -48,4 +56,4 @@ __all__ = ["CAPTURED", "Material", "Picked", "Rules", "Walker", "Watch", "build"
            "build_of_run", "builds_line", "counting", "journeys_of", "judge_shot",
            "load_screen", "mark_judged_on", "material", "out_of_date_line", "pictures",
            "problems", "read_results",
-           "save_walk", "scorecard"]
+           "save_walk", "scorecard", "up_to_date"]

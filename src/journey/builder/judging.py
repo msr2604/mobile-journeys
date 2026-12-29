@@ -269,6 +269,27 @@ def still_current(filed: Any, p: Picked, found: Material | None, light_run: str)
             and filed.get("version", p.module.version) == p.module.version)
 
 
+def up_to_date(space: AppSpace, book: dict[str, Any], picked: Sequence[Picked],
+               platform: PlatformProfile) -> set[str]:
+    """The completed journeys a build of `picked` would ask the model nothing about. A check
+    made in code costs nothing, and one that cannot tell on a platform (keyboard focus on
+    iOS) says "not checked" each time: neither makes a journey one still to judge."""
+    asks = [p for p in picked if p.module.uses_model]
+    filed = read_results(space).get("journeys", {})
+    done = set()
+    for j in book.get("journeys", []):
+        results = (filed.get(j["id"]) or {}).get("results") or {}
+        if j.get("status") != "completed" or not results:
+            continue
+        light = material(space, LIGHT, j, lean=True, platform=platform)
+        if all(still_current(
+                results.get(p.key), p,
+                light if p.walk == LIGHT else material(space, p.walk, j, True, platform),
+                light.run if light is not None and p.walk != LIGHT else "") for p in asks):
+            done.add(j["id"])
+    return done
+
+
 def _a_verdict(filed: Any, p: Picked) -> bool:
     """A result this module filed for this walk, that says something ("not checked" does not)."""
     return (isinstance(filed, dict) and filed.get("verdict") != UNKNOWN

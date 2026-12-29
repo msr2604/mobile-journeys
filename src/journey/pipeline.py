@@ -29,10 +29,11 @@ from journey_core.errors import (
     ConfigError,
     DeviceError,
     JourneyError,
+    LLMError,
     NotRestoredError,
     PlanLimitError,
 )
-from journey_core.llm import LLM
+from journey_core.llm import LLM, Request, ask_with_retry
 from journey_core.llm import make_llm as backend_llm
 from journey_core.platform import ANDROID, PlatformProfile, profile_for
 from journey_core.stopping import QuietWindow
@@ -67,7 +68,7 @@ from journey_walker.explore import prompts as explore_prompts
 from journey_walker.explore.agent import CLEAR, NO_SNAPSHOT, SNAPSHOT
 from journey_walker.safety import Guard
 
-from journey import builder, builds, score, telemetry
+from journey import builder, builds, score, telemetry, wcag21
 from journey.activity import (
     DONE,
     FAILED,
@@ -144,8 +145,9 @@ class Context:
     def snapshot_warning(self, named: str = "") -> str:
         """One line for a command about to walk without a snapshot ("" with one): the app
         then starts each journey from cleared data, and whatever set-up a snapshot would
-        have held is done again (or lost, where onboarding does not do it)."""
-        if self.snapshot(named):
+        have held is done again (or lost, where onboarding does not do it). A simulator has
+        no snapshots, so on iOS there is nothing to warn about."""
+        if self.platform is Platform.IOS or self.snapshot(named):
             return ""
         return f"warning: {NO_SNAPSHOT} (save one with `journey snapshot save NAME`)"
 
@@ -943,6 +945,49 @@ def lessons(ctx: Context, run_id: str = "", llm: LLM | None = None) -> Reflectio
     on_file = {x.id for x in book.all()}
     filed = [book.file(lesson) for lesson in found.lessons]
     return Reflection(filed, found.left_out, again=[x.id for x in filed if x.id in on_file])
+
+
+GROUPS = "report-groups.json"        # which findings are the same problem, as last sorted
+
+
+def merge_repeats(ctx: Context, problems: Sequence[wcag21.Problem], rules: wcag21.Rules,
+                  ask: bool = True, llm: LLM | None = None
+                  ) -> tuple[list[wcag21.Problem], str]:
+    """The problems with repeats put together, and why not when they were not ("" when they
+    were, or there was nothing to put together). The model is asked once (`ask`); its answer
+    is kept with the app, and used again as long as it covers what was found."""
+    listed = wcag21.reported(problems, rules)
+    if not wcag21.worth_asking(listed, rules):
+        return list(problems), ""
+    path = ctx.space.root / GROUPS
+    groups = _saved_groups(path)
+    if not wcag21.fits(groups, listed):
+        if not ask:
+            return list(problems), "the same problem may be listed more than once"
+        try:
+            reply = ask_with_retry(llm or ctx.llm(), Request(
+                system=wcag21.SYSTEM, prompt=wcag21.question(listed, rules),
+                schema=wcag21.SCHEMA))
+        except LLMError as err:
+            return list(problems), f"repeats were not put together ({err})"
+        groups = wcag21.groups_of(reply.data, listed)
+        named = {k for g in groups for k in g.keys}
+        # one it left out stands alone, and is not asked about again
+        groups += [wcag21.Group("", (k,)) for p in listed
+                   if (k := wcag21.key(p)) not in named]
+        write_json(path, {"cost_usd": reply.cost_usd, "groups": [
+            {"title": g.title, "findings": [list(k) for k in g.keys]} for g in groups]})
+    return wcag21.merged(problems, groups, rules), ""
+
+
+def _saved_groups(path: Path) -> list[wcag21.Group]:
+    try:
+        saved = json.loads(path.read_text(encoding="utf-8"))["groups"]
+        return [wcag21.Group(str(g["title"]), tuple((str(a), str(b), str(c))
+                                                    for a, b, c in g["findings"]))
+                for g in saved]
+    except (OSError, ValueError, KeyError, TypeError):
+        return []                                # none, or unreadable: sorted again
 
 
 def read_source(ctx: Context) -> SourceMap:

@@ -18,7 +18,17 @@ from journey_core.book import read_book, read_events
 from journey_core.errors import JourneyError, PlanLimitError
 from journey_core.workspace import Workspace
 
-from journey import __version__, builder, builds, pipeline, score, scorecard, telemetry, wcag21
+from journey import (
+    __version__,
+    builder,
+    builds,
+    checkup,
+    pipeline,
+    score,
+    scorecard,
+    telemetry,
+    wcag21,
+)
 from journey.activity import DONE, FAILED, PAUSED, STOPPED, how_ended, live, phone_in_use, running
 from journey.activity import read as read_activity
 from journey.catalog import Platform, all_apps, find_app
@@ -178,6 +188,9 @@ def _module_commands(sub: Any, app_command: Callable[[str, str],
     law.add_argument("--save", type=Path, default=None, metavar="FILE",
                      help="where to write it: .html (one file, pictures inside), .md or .json "
                           "(default: wcag-2.1-aa.html in the app's folder)")
+    law.add_argument("--merge", action="store_true",
+                     help="ask the model which findings are the same problem on other "
+                          "screens, and list each once (`journey check` does this itself)")
     one = sub.add_parser("use", help="one module on one screenshot from anywhere (no app, "
                                      "no walk, no phone)")
     one.add_argument("module", help="the module's name (see `journey modules`)")
@@ -283,6 +296,8 @@ def _apps(settings: Settings, workspace: Workspace, args: argparse.Namespace) ->
 
 
 def _add_parser(sub: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
+    """The two commands that take an app's build: `add` and `check`."""
+    _check_parser(sub)
     add = sub.add_parser("add", help="keep an app's build (a file, or the newest free one "
                          "from a store) so journey can install it")
     add.add_argument("build", help="an .apk/.apks/.xapk/.apkm file, a folder of splits, an "
@@ -306,9 +321,7 @@ def _add(settings: Settings, workspace: Workspace, args: argparse.Namespace) -> 
         print(f"note: {note}")
     print(f"{'added' if added.new else 'joined to' if added.joined else 'known as'} "
           f"{added.app.id!r}{f' in {workspace.catalog}' if added.new or added.joined else ''}")
-    made_for = b.extra.get("platforms", "")
-    if ios and (b.extra.get("fairplay") == "yes"
-                or (made_for and "iPhoneSimulator" not in made_for)):
+    if builds.iphone_only(b):
         print("this build runs on a real iPhone only, and walks on an iPhone are switched off "
               "for now. To walk the app, add a build made for the simulator (a .app)")
     else:
@@ -599,29 +612,53 @@ LESS_SURE = {
 }
 
 
-def _wcag(ctx: pipeline.Context, args: argparse.Namespace) -> None:
-    path = args.save or ctx.space.root / "wcag-2.1-aa.html"
+def _report_file(ctx: pipeline.Context, args: argparse.Namespace) -> Path:
+    path: Path = args.save or ctx.space.root / "wcag-2.1-aa.html"
     if path.suffix not in (".html", ".md", ".json"):
         raise JourneyError(f"{path.name}: the report is written as .html, .md or .json")
+    if not path.resolve().parent.is_dir() and args.save:
+        raise JourneyError(f"{path.parent} is not a folder")
+    return path
+
+
+def _wcag(ctx: pipeline.Context, args: argparse.Namespace, only: Sequence[str] = (),
+          ask: bool = False) -> None:
+    """`only`: the report is about these journeys alone, and only what was judged on their
+    newest walk: what `journey check` just did, with nothing left over from before.
+    `ask` (or --merge): the model may be asked which findings are the same problem."""
+    path = _report_file(ctx, args)
     results = builder.read_results(ctx.space)
     line = _out_of_date(ctx, results)
+    if only:
+        results["journeys"] = {
+            i: {**entry, "results": {k: r for k, r in entry["results"].items()
+                                     if not r.get("out_of_date")}}
+            for i, entry in results["journeys"].items() if i in only}
+        line = builder.builds_line(results)
     if not results.get("journeys"):
         raise JourneyError(f"no results yet: `journey build {ctx.app.id}` first")
-    card = builder.scorecard(results, modules.rules(), builder.counting(read_book(ctx.space)))
+    # a check that ran on all of `only` ran on all there is to report on
+    card = builder.scorecard(results, modules.rules(),
+                             set(only) or builder.counting(read_book(ctx.space)))
     ran = set(card.checks_run) - set(card.partly)
     builds = sorted({r["build"] for e in results["journeys"].values()
                      for r in e.get("results", {}).values() if r.get("build")})
     ios = ctx.platform is Platform.IOS
+    known, tried = len(checkup.eligible(read_book(ctx.space))), len(results["journeys"])
     limits = [x for x in (
+        f"{tried} of the {known} known tasks that need no account were finished and checked. "
+        "Problems in the others are not in this report." if tried < known else "",
         LESS_SURE.get(ctx.app.framework, ""),
         "What a screen reader says is worked out from what the app tells the phone. It was "
         "not heard from " + ("VoiceOver." if ios else "TalkBack."),
         "Tasks that need an account were not tried.", line) if x]
+    found, repeats = pipeline.merge_repeats(ctx, builder.problems(results), modules.rules(),
+                                            ask or getattr(args, "merge", False))
     report = wcag21.Report(
         ctx.app.name, "iPhone" if ios else "Android", ", ".join(builds),
         f"{datetime.now():%Y-%m-%d}", len(results["journeys"]),
-        wcag21.lay_out(builder.problems(results), modules.rules(), ran, card.partly),
-        tuple(limits))
+        wcag21.lay_out(found, modules.rules(), ran, card.partly),
+        tuple(limits), merged=not repeats)
     if path.suffix == ".html":
         text = wcag21.html(wcag21.with_pictures(report, builder.pictures(ctx.space,
                                                                          ctx.profile)))
@@ -632,8 +669,147 @@ def _wcag(ctx: pipeline.Context, args: argparse.Namespace) -> None:
     print(", ".join(f"{status}: {n}" for status, n in report.counts.items()))
     print(f"report: {path}" + ("  (it holds screenshots: look before you share it)"
                                if path.suffix == ".html" else ""))
+    if repeats:
+        print(f"{repeats}: `journey wcag {ctx.app.id} --platform {ctx.platform.value} "
+              "--merge` puts repeats together (one question to the model)", file=sys.stderr)
     if line:
         print(line, file=sys.stderr)
+
+
+def _check_parser(sub: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
+    check = sub.add_parser("check", help="from an app to its WCAG 2.1 AA report, in one go: "
+                                         "find its main tasks, walk them, check the screens")
+    check.add_argument("app", help="an app journey knows (`journey apps`), or its build: an "
+                       ".apk/.apks/.xapk/.apkm file, or an iOS .app built for the simulator; "
+                       "with --from, the app's package")
+    check.add_argument("--from", dest="store", default="",
+                       help="get the build from f-droid, apk-pure or google-play (Android)")
+    check.add_argument("--platform", choices=[p.value for p in Platform], default=None,
+                       help="only needed for an app journey knows on both")
+    check.add_argument("--tasks", type=int, default=checkup.TASKS, metavar="N",
+                       help=f"check the N most important tasks (default {checkup.TASKS})")
+    check.add_argument("--save", type=Path, default=None, metavar="FILE",
+                       help="where to write the report: .html, .md or .json "
+                            "(default: wcag-2.1-aa.html in the app's folder)")
+    go = check.add_mutually_exclusive_group()
+    go.add_argument("--plan", action="store_true",
+                    help="only say what it would do and cost: no phone, no model")
+    go.add_argument("--yes", action="store_true", help="start without asking")
+    check.add_argument("--rewalk", action="store_true",
+                       help="walk every one of the tasks again, not only the new ones")
+    check.add_argument("--serial", default="",
+                       help="which emulator or simulator (default: the only one)")
+    check.add_argument("--snapshot", default="",
+                       help="emulator snapshot to start from (default: the app's own in "
+                            "apps.toml, else JOURNEY_SNAPSHOT)")
+    _reset_flag(check)
+
+
+def _check(settings: Settings, workspace: Workspace, args: argparse.Namespace) -> int:
+    """From an app to its report. Everything that can be refused is refused before the
+    person is asked, and nothing that costs starts before they say yes."""
+    if args.tasks < 1:
+        raise JourneyError("--tasks takes a number from 1 up")
+    app, platform, build = builds.find(
+        workspace, args.app, store=args.store,
+        platform=Platform(args.platform) if args.platform else None)
+    if build is not None and builds.iphone_only(build):
+        raise JourneyError("this build runs on a real iPhone only, and walks need a simulator. "
+                           "Give a .app that Xcode built for the simulator")
+    args.app, args.platform = app.id, platform.value         # what the record of use reads
+    ctx = pipeline.Context(settings, workspace, app, platform)
+    _report_file(ctx, args)
+    version = build.version if build is not None else ""
+    todo = _planned(ctx, args, version)
+    print("\n".join(checkup.lines(todo, app.name)))
+    if args.plan:
+        return 0
+    if not todo.idle and not args.yes and not _agreed():
+        print("nothing was started")
+        return 0
+    return _checked(ctx, args, todo, version)
+
+
+def _planned(ctx: pipeline.Context, args: argparse.Namespace, version: str) -> checkup.Plan:
+    """`version`: of the build handed over now. A task walked on another one is walked
+    again, so the report is about the build the person gave."""
+    book = read_book(ctx.space)
+    phase, how = (str((book or {}).get(k) or "") for k in ("phase", "phase_detail"))
+    # the list says itself how the search for tasks ended; a walk comes only after one
+    searched = ran_its_course(how) if phase == "research done" else phase.startswith("explore")
+
+    def again(journey: dict[str, Any]) -> bool:
+        walked = builder.build_of_run(ctx.space, LIGHT, str(journey.get("run_id") or ""))
+        return args.rewalk or bool(version and walked != version)
+
+    return checkup.plan(book, ctx.platform.value, args.tasks, searched=searched,
+                        again=again,
+                        current=builder.up_to_date(ctx.space, book or {}, modules.picks(),
+                                                   ctx.profile))
+
+
+def _agreed() -> bool:
+    if not sys.stdin.isatty():
+        raise JourneyError("nobody is here to say yes: add --yes to start, or --plan to only "
+                           "see the plan")
+    try:
+        return input("Start? [y/N] ").strip().lower() in YES
+    except EOFError:
+        return False
+
+
+REPORT = ("report", "WCAG report")
+CARRY_ON = "Run the same command again to carry on from here"
+
+
+def _checked(ctx: pipeline.Context, args: argparse.Namespace, todo: checkup.Plan,
+             version: str) -> int:
+    walks = todo.research or bool(todo.walk)
+    if walks:                                # before research, which costs
+        pipeline.check_phone(ctx, args.serial, args.snapshot)
+    steps = [*([pipeline.RESEARCH] if todo.research else []),
+             *([pipeline.EXPLORE, pipeline.WRAP] if walks else []), pipeline.JUDGE, REPORT]
+    with running(ctx.space, "check", "Check of the app", steps) as activity:
+        if todo.research:
+            ended = _researched(ctx)
+            if not ran_its_course(ended):
+                return _cut_short("the search for tasks", ended)
+            todo = _planned(ctx, args, version)
+        if not todo.tasks:
+            raise JourneyError(
+                "no task was found in public pages that can be tried signed out. "
+                f"`journey explore {ctx.app.id} --platform {ctx.platform.value}` looks for "
+                "them inside the app; then run this again")
+        if todo.walk:
+            _warn_without_snapshot(ctx, args)
+            args.walked, args.walk_began = True, time.time()
+            walked = pipeline.explore(ctx, args.serial, args.snapshot, reset=args.reset,
+                                      journey_ids=todo.walk)
+            print(f"walk: {walked.moves} moves; {walked.stopped}")
+            if not ran_its_course(walked.stopped):
+                return _cut_short("the walk", walked.stopped)
+        statuses = {j["id"]: j.get("status") for j in (read_book(ctx.space) or {})["journeys"]}
+        done = [i for i in todo.tasks if statuses.get(i) == "completed"]
+        print(f"tasks: {len(done)} of {len(todo.tasks)} were finished")
+        if not done:
+            print("no task was finished, so there is nothing to check and no report. "
+                  f"`journey status {ctx.app.id} --platform {ctx.platform.value}` says why",
+                  file=sys.stderr)
+            return 1
+        # the walks are made: nothing here needs the phone
+        pipeline.build(ctx, modules.picks(), done, walk=False, say=print)
+        if ctx.stop_asked_since(ctx.began):
+            return _cut_short("the check of the screens", pipeline.STOPPED_BY_PERSON)
+        activity.step(*REPORT)
+        _wcag(ctx, args, done, ask=not todo.idle)
+    return 0
+
+
+def _cut_short(stage: str, ended: str) -> int:
+    """No report is written of half a check."""
+    print(f"check: {stage} {_why_not(ended)} ({ended}), so no report was written. {CARRY_ON}",
+          file=sys.stderr)
+    return exit_code(ended)
 
 
 def _use(settings: Settings, workspace: Workspace, args: argparse.Namespace) -> int:
@@ -922,8 +1098,8 @@ def _bench(settings: Settings, workspace: Workspace, args: argparse.Namespace) -
 
 
 WORKSPACE_COMMANDS: dict[str, Callable[[Settings, Workspace, argparse.Namespace], int]] = {
-    "apps": _apps, "add": _add, "doctor": _doctor, "serve": _serve, "lessons": _lessons,
-    "modules": _modules, "use": _use, "snapshot": _snapshot, "usage": _usage,
+    "apps": _apps, "add": _add, "check": _check, "doctor": _doctor, "serve": _serve,
+    "lessons": _lessons, "modules": _modules, "use": _use, "snapshot": _snapshot, "usage": _usage,
     "share": _share, "bench": _bench}
 APP_COMMANDS: dict[str, Callable[[pipeline.Context, argparse.Namespace], int | None]] = {
     "research": _research, "analyze": _analyze, "explore": _explore, "run": _run,

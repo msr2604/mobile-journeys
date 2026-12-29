@@ -6,6 +6,16 @@
   50 rules of WCAG 2.1 Level A and AA, the standard the U.S. ADA Title II rule names: what
   was found, with pictures, and what a person must still check. Android and iOS.
 
+- **From an app to its report in one command.** `journey check FILE` (or an app journey knows)
+  finds the app's main tasks, walks the 20 most important, checks the screens and writes the
+  WCAG 2.1 AA report. It shows the likely time and cost first and asks. Android and iOS (a
+  build made for the simulator). Run it again to carry on after a pause.
+- The WCAG report says how many of the app's known tasks it covers.
+- **What to fix, on top of the WCAG report.** The same problem seen on many screens is one
+  line, with how many screens and tasks show it. A model says which findings are the same;
+  none is dropped, and no rule's answer changes. `journey check` does it itself, `journey
+  wcag APP --merge` does it for results you have.
+
 ## 0.4.0 (2026-12-22)
 
 - **Apps from their builds.** `journey add FILE` or `journey add PACKAGE --from STORE`

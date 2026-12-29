@@ -22,7 +22,7 @@ Start with `journey doctor`. It checks Claude, the emulator and git, and says wh
 | Code | Meaning |
 |---|---|
 | 0 | it ran its course, or `journey stop` stopped it |
-| 1 | the model or the phone kept failing, or the app cannot be used signed out |
+| 1 | the model or the phone kept failing, or the app cannot be used signed out, or `journey check` found no task it could finish |
 | 2 | it could not start: a wrong name, no emulator or app, a bad setting |
 | 3 | it paused at the plan's limit: run it again later |
 | 130 | interrupted with Ctrl-C |

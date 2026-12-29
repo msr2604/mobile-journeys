@@ -6,7 +6,7 @@ The report on the 50 rules of WCAG 2.1 Level A and AA, for people who fix apps.
 |---|---|
 | **Takes in** | problems from any checks, and the rules each kind of problem bears on |
 | **Gives back** | for each of the 50 rules: problem found, needs a look, no problem found, or check by hand, with pictures and a step to try on the phone |
-| **Uses a model** | no |
+| **Uses a model** | no. `merge.py` writes the question that puts repeats together and reads the answer; the caller asks it |
 | **Depends on** | nothing else in journey |
 
 ## Use it alone
@@ -23,4 +23,5 @@ It never says an app complies. A machine can show a rule is broken, not that it 
 
 ## Inside
 
-`criteria.py` the 50 rules and how a person checks each · `report.py` the report
+`criteria.py` the 50 rules and how a person checks each · `report.py` the report · `merge.py` the same
+problem on many screens told once

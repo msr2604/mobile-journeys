@@ -63,6 +63,13 @@ journey run wikipedia            # research, source, walk, report
 journey build wikipedia          # the accessibility modules on the walks
 ```
 
+Or all of it in one command, up to the WCAG 2.1 AA report. It shows the likely time and
+cost, and asks before it starts:
+
+```bash
+journey check wikipedia --platform android
+```
+
 In a second terminal, in the same folder:
 
 ```bash

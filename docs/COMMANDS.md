@@ -35,6 +35,9 @@ other languages.
 
 | Command | What it does |
 |---|---|
+| `journey check FILE` | from an app's build to its WCAG 2.1 AA report, in one go |
+| `journey check APP --platform ios` | the same, for an app journey knows |
+| `journey check APP --platform android --plan` | only say what it would do, how long and at what cost |
 | `journey modules` | list the modules and how to pick them |
 | `journey build APP` | run the default modules on the walked journeys |
 | `journey build APP --with all` | also the modules that need a second pass on the phone |
@@ -44,6 +47,12 @@ other languages.
 | `journey use reader --png shot.png --tree shot.json` | one module on one screenshot: no app, no phone |
 | `journey scorecard APP --save card.md` | the findings against the WCAG 2.2 rules |
 | `journey wcag APP --platform ios --save report.html` | a WCAG 2.1 AA report to hand on: all 50 rules, what was found, what to check by hand |
+| `journey wcag APP --merge` | the same, with a short list of what to fix on top: the same problem on many screens is told once (one question to the model) |
+
+`check` finds the app's main tasks, walks the 20 most important (`--tasks N`), judges the
+screens and writes the report. It asks before it starts; `--yes` starts at once. What is
+done is not done again, so the same command carries on after a pause. A new version of the
+app is walked again. An iOS build must be made for the simulator.
 
 ## 👀 Look
 

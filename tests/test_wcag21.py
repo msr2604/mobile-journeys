@@ -8,11 +8,12 @@ from typing import Any
 import pytest
 from a11y_lens.module import Step
 from journey_core.screen import Observation
-from journey_core.testing import PNG, el
+from journey_core.testing import PNG, FakeLLM, el, failing
 
-from journey import wcag21
+from journey import pipeline, wcag21
 from journey.builder.problems import _place, problems
 from journey.cli import main
+from journey.config import load_settings
 from journey.wcag21 import BY_HAND, CLEAR, LOOK, PROBLEM, Picture, Problem, Report, lay_out
 from test_builder import APP, BOOK, Platform, Workspace, app_with_run, write_json
 
@@ -122,3 +123,82 @@ def test_the_wcag_command(tmp_path: Path, monkeypatch: Any, capsys: Any, ending:
     assert "3.3.4" in text
     if ending == "json":
         assert len(json.loads(text)["rows"]) == 50
+
+
+# ---- the same problem on many screens, told once ----------------------------------------
+BOTH = {"colours": {"contrast": ("1.4.3",), "seen": ("1.4.3",), "colour_only": ("1.4.1",)}}
+
+
+def grey(n: int, **more: Any) -> Problem:
+    return Problem("colours", "contrast", f"“1:2{n} PM”: 4.22 to 1", where=f"Stop {n}",
+                   journeys=(f"task {n}",), **more)
+
+
+SEEN = Problem("colours", "seen", "Grey times are faint", where="Stops", by_model=True,
+               breaks=False, journeys=("task 9",))
+DOTS = Problem("colours", "colour_only", "Dots differ by colour only", where="Map",
+               by_model=True)
+
+
+def test_repeats_become_one_problem_that_keeps_what_they_all_say() -> None:
+    listed = wcag21.reported([DOTS, SEEN, grey(1), grey(2, blocks=True)], BOTH)
+    assert "## Rule 1.4.1\n1. [described] Dots" in wcag21.question(listed, BOTH)
+    numbers = [n for n, p in enumerate(listed, 1) if p is not DOTS]
+    groups = wcag21.groups_of({"groups": [{"title": "Grey times", "findings": numbers}]}, listed)
+    out = wcag21.merged(listed, groups, BOTH)
+    assert len(out) == 2
+    assert DOTS.detail in {p.detail for p in out}
+    one = next(p for p in out if p.title == "Grey times")
+    assert (one.breaks, one.blocks, one.by_model) == (True, True, False)   # the worst of them
+    assert set(one.screens) == {"Stop 1", "Stop 2", "Stops"}
+    assert len(one.journeys) == 3
+    assert len(one.others) == 2                              # nothing is thrown away
+
+
+@pytest.mark.parametrize("answer", [
+    {}, {"groups": None}, {"groups": ["x", {"title": "t"}]},
+    {"groups": [{"title": "all", "findings": [1, 1, 2, 3, 4, 99, -1, True]}]},
+    {"groups": [{"title": "a", "findings": [1, 2]}, {"title": "b", "findings": [2, 1]}]}])
+def test_no_answer_can_lose_a_finding_or_change_what_a_rule_says(answer: Any) -> None:
+    listed = wcag21.reported([DOTS, SEEN, grey(1), grey(2)], BOTH)
+    out = wcag21.merged(listed, wcag21.groups_of(answer, listed), BOTH)
+    assert sorted(d for p in out for d in (p.detail, *p.others)) == \
+        sorted(p.detail for p in listed)
+
+    def said(problems: list[Problem]) -> list[str]:
+        return [r.status for r in lay_out(problems, BOTH, ran=())]
+    assert said(out) == said(listed)
+
+
+def test_the_short_list_is_on_top_and_only_when_repeats_were_put_together() -> None:
+    rows = lay_out(wcag21.merged([grey(1), grey(2), DOTS], [wcag21.Group(
+        "Grey <times>", tuple(wcag21.key(grey(n)) for n in (1, 2)))], BOTH), BOTH, ran=())
+    report = Report("App", "Android", rows=rows, merged=True)
+    page, table = wcag21.html(report), wcag21.markdown(report)
+    assert "What to fix (2)" in page
+    assert "Grey &lt;times&gt;" in page
+    assert "<times>" not in page
+    assert "2 screens, 2 tasks" in page
+    assert "Seen on 2 screens in all" in page
+    assert page.index("What to fix") < page.index("Problem found (")
+    assert "1. Grey <times> (rule 1.4.3; measured; 2 screens, 2 tasks)" in table
+    assert "What to fix" not in wcag21.html(Report("App", "Android", rows=rows))
+
+
+def test_the_model_is_asked_once_and_never_by_a_report_that_was_not_told_to(
+        tmp_path: Path) -> None:
+    app_with_run(Workspace(tmp_path).app(APP, Platform.ANDROID).root)
+    ctx = pipeline.Context(load_settings({}), Workspace(tmp_path), APP, Platform.ANDROID)
+    found = [grey(1), grey(2)]
+
+    def merge(answer: Any, problems: list[Problem], ask: bool = True) -> Any:
+        llm = FakeLLM(lambda _: answer)
+        out, why = pipeline.merge_repeats(ctx, problems, BOTH, ask, llm)
+        return len(out), bool(why), len(llm.requests)
+    assert merge({}, found, ask=False) == (2, True, 0)
+    assert merge({}, [grey(1)]) == (1, False, 0)             # one finding: nothing to ask
+    assert merge(failing(), found)[:2] == (2, True)          # no answer: listed as they are
+    same = {"groups": [{"title": "Grey times", "findings": [1, 2]}]}
+    assert merge(same, found) == (1, False, 1)
+    assert merge(same, found, ask=False) == (1, False, 0)    # kept
+    assert merge({"groups": []}, [*found, grey(3)]) == (3, False, 1)     # a new one: asked

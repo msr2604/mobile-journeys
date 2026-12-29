@@ -130,7 +130,7 @@ def test_a_rule_about_a_part_that_is_not_here_is_refused() -> None:
 
 def test_the_lower_layers_know_nothing_of_the_stages_above_them() -> None:
     stages = ("research", "explore", "live", "lessons", "pipeline", "cli")
-    for layer in ("source", "coverage", "scorecard", "wcag21", "score", "telemetry"):
+    for layer in ("source", "coverage", "scorecard", "wcag21", "checkup", "score", "telemetry"):
         assert offenders(layer, *stages) == {}, layer
 
 
@@ -253,6 +253,7 @@ KERNEL = {"errors", "catalog", "workspace", "book"}      # the journey list and 
 MODULES = {"screenreader", "colors", "layout", "words", "keys", "motion", "localization"}
 CHECKS = MODULES | {"scorecard", "wcag21"}
 STAGES_AND_BELOW = KERNEL | CHECKS | {
+    "checkup",
     "activity", "builder", "config", "coverage", "device", "explore", "imaging", "lessons",
     "builds", "live", "llm",
     "module", "modules", "platform", "report", "research", "safety", "score",
@@ -277,6 +278,7 @@ ALLOWED: dict[str, set[str]] = {
     "telemetry": {"workspace"},
     "scorecard": set(),
     "wcag21": set(),
+    "checkup": set(),              # what a check will do and cost, from the plain list
     # the builder feeds picked modules their walks; it is handed them, and knows none
     "builder": KERNEL | {"explore", "imaging", "module", "platform", "record", "scorecard",
                          "screen", "wcag21"},

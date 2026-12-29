@@ -39,6 +39,13 @@ You need macOS or Linux, Python 3.12+ and Android Studio. You also need a Claude
 git clone https://github.com/msr2604/mobile-journeys && cd mobile-journeys
 make setup && source .venv/bin/activate
 journey doctor              # checks your machine and says what to fix
+journey check MyApp.apk     # from your app to its WCAG report (iOS: a simulator .app)
+```
+
+`journey check` says what it will do, how long it may take and what it may cost, then asks.
+`--plan` only shows that. Or go one step at a time:
+
+```bash
 journey run wikipedia       # finds the journeys and walks them: no accessibility checks yet
 journey build wikipedia     # the accessibility checks on each walk
 journey wcag wikipedia      # a WCAG 2.1 AA report: one file you can hand on

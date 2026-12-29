@@ -47,6 +47,9 @@ class Problem:
     journeys: tuple[str, ...] = ()
     source: Any = None               # what the caller needs to find its picture
     picture: Picture | None = None
+    title: str = ""                  # what is wrong, when findings were put together
+    screens: tuple[str, ...] = ()    # every screen it was seen on, `where` among them
+    others: tuple[str, ...] = ()     # the other findings that are this same problem
 
     @property
     def rank(self) -> tuple[bool, bool, bool, int]:
@@ -77,10 +80,24 @@ class Report:
     journeys: int = 0
     rows: tuple[Row, ...] = ()
     limits: tuple[str, ...] = field(default_factory=tuple)
+    merged: bool = False             # repeats were put together: a list of fixes is short
 
     @property
     def counts(self) -> dict[str, int]:
         return {s: sum(1 for r in self.rows if r.status == s) for s in ORDER}
+
+    @property
+    def to_fix(self) -> list[tuple[Problem, str]]:
+        """What breaks a rule, the worst first, each once with the rules it breaks."""
+        rules: dict[tuple[str, str, str], list[str]] = {}
+        found: dict[tuple[str, str, str], Problem] = {}
+        for r in self.rows:
+            for p in r.problems:
+                if p.breaks:
+                    found.setdefault((p.check, p.kind, p.detail), p)
+                    rules.setdefault((p.check, p.kind, p.detail), []).append(r.rule.id)
+        return [(p, ", ".join(rules[k])) for k, p in
+                sorted(found.items(), key=lambda one: (one[1].wordless, one[1].rank))]
 
     def to_dict(self) -> dict[str, Any]:
         def plain(p: Problem) -> dict[str, Any]:
@@ -159,7 +176,32 @@ def html(report: Report, shown: int = SHOWN) -> str:
             f'<h2>The {len(report.rows)} rules at a glance</h2><ul class="tiles">{tiles}</ul>'
             f"<p>{escape(RULE_BOOK)}</p>"
             + (f"<h2>Limits of this check</h2><ul>{limits}</ul>" if limits else "")
-            + f"{body}</main></body></html>\n")
+            + (_to_fix(report) if report.merged else "") + f"{body}</main></body></html>\n")
+
+
+FIRST = 25                           # fixes listed at the top
+
+
+def _to_fix(report: Report) -> str:
+    """The short list for the people who fix the app."""
+    fixes = report.to_fix
+    if not fixes:
+        return ""
+    lines = "".join(
+        f"<li><strong>{escape(_said(p.title or p.detail))}</strong><br>"
+        f'<span class="why">Rule {rules} · {"seen by AI: confirm it" if p.by_model else "measured"}'
+        f" · {_seen(p)}</span></li>" for p, rules in fixes[:FIRST])
+    more = len(fixes) - FIRST
+    return (f'<h2 class="bad">What to fix ({len(fixes)})</h2><p>The same problem on many '
+            "screens is one line here. The details and pictures are under each rule below.</p>"
+            f'<ol class="rule fixes">{lines}</ol>'
+            + (f"<p>And {more} more, under the rules below.</p>" if more > 0 else ""))
+
+
+def _seen(p: Problem) -> str:
+    def many(n: int, what: str) -> str:
+        return f"{n} {what}" + ("" if n == 1 else "s")
+    return f"{many(max(1, len(p.screens)), 'screen')}, {many(max(1, len(p.journeys)), 'task')}"
 
 
 SECTION = {
@@ -221,8 +263,11 @@ def _problem(p: Problem) -> str:
     seen = (f"{p.journeys[0]}" + (f", and {many - 1} more" if many > 1 else "")) if many else ""
     return (f'<article>{shot}<div><p class="tags">'
             + "".join(f"<span>{t}</span>" for t, on in tags if on)
-            + f"</p><p>{escape(_said(p.detail))}</p><p class=\"why\">Screen: {escape(p.where)}"
-            + (f"<br>Task: {escape(seen)}" if seen else "") + "</p></div></article>")
+            + "</p>" + (f"<p><strong>{escape(_said(p.title))}</strong></p>" if p.title else "")
+            + f"<p>{escape(_said(p.detail))}</p><p class=\"why\">Screen: {escape(p.where)}"
+            + (f"<br>Task: {escape(seen)}" if seen else "")
+            + (f"<br>Seen on {len(p.screens)} screens in all" if len(p.screens) > 1 else "")
+            + "</p></div></article>")
 
 
 def _css(status: str) -> str:
@@ -233,14 +278,24 @@ def markdown(report: Report) -> str:
     """The rules as a table, without pictures."""
     counts = report.counts
     lines = [f"# {report.app} for {report.platform}: WCAG 2.1 AA report", "", NOTE, "",
-             ", ".join(f"{s}: {counts[s]}" for s in ORDER) + ".", "",
+             ", ".join(f"{s}: {counts[s]}" for s in ORDER) + ".", "", *_fix_lines(report),
              "| Rule | Level | Result | Findings | First finding | Try it yourself |",
              "|---|---|---|---|---|---|"]
     for r in report.rows:
-        first = r.problems[0].detail if r.problems else ""
+        first = (r.problems[0].title or r.problems[0].detail) if r.problems else ""
         lines.append(f"| {r.rule.id} {r.rule.name} | {r.rule.level} | {r.status} | "
                      f"{len(r.problems) or ''} | {_cell(first)} | {_cell(r.rule.by_hand)} |")
     return "\n".join([*lines, "", RULE_BOOK, *(f"- {x}" for x in report.limits)]) + "\n"
+
+
+def _fix_lines(report: Report) -> list[str]:
+    fixes = report.to_fix if report.merged else []
+    if not fixes:
+        return []
+    return [f"## What to fix ({len(fixes)})", "",
+            *(f"{n}. {_cell(p.title or p.detail)} (rule {rules}; "
+              f"{'seen by AI: confirm it' if p.by_model else 'measured'}; {_seen(p)})"
+              for n, (p, rules) in enumerate(fixes, 1)), ""]
 
 
 def _cell(text: str) -> str:
@@ -262,6 +317,7 @@ border-top:4px solid;border-radius:8px;padding:10px 12px;color:var(--c)}
 .tiles .bad{--c:var(--bad)}.tiles .look{--c:var(--look)}.tiles .clear{--c:var(--clear)}
 .tiles .hand{--c:var(--hand)}.tiles b{display:block;font-size:1.7rem;line-height:1.2}
 .rule{background:#fff;border:1px solid #cfd4da;border-radius:8px;padding:14px 16px;margin:12px 0}
+.fixes{padding-left:2.4rem}.fixes li{margin:.5rem 0}
 article{display:flex;gap:16px;border-top:1px solid #e3e6ea;padding:12px 0}
 article>div:last-child{flex:1;min-width:0;overflow-wrap:anywhere}
 .shot{position:relative;flex:0 0 200px;align-self:flex-start}
