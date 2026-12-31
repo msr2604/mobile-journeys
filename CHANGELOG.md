@@ -13,6 +13,7 @@
 - The start is `pip install "mobile-journeys[fast]"`. A clone is only for changing the code.
 - The README and its picture say that iOS apps are walked too, on a simulator, and why it
   names two versions of WCAG.
+- The WCAG report says what it counts as large text in the contrast rule: from 18 dp.
 
 ## 0.5.1 (2026-12-29)
 
