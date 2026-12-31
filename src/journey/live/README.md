@@ -19,8 +19,6 @@ journey report wikipedia        # report.html: the dashboard frozen, no server n
 
 To pass a report on, pass on the whole `runs/` folder with it.
 
-![A journey's page: what happened, with a screenshot of each step, then who could do it: one line per group of people, marked has problems, worth a look or fine](../../../docs/images/journey-page.png)
-
 ## What it shows
 
 | View | What |

@@ -75,9 +75,10 @@ report never says an app complies: no tool can.
 
 ## 👀 What you see
 
-![The journey dashboard for the Wikipedia app: one sentence on how many journeys worked, the four steps, a card for each group of people with a coloured bar of how their journeys went, and the five biggest problems](https://raw.githubusercontent.com/msr2604/mobile-journeys/main/docs/images/dashboard.png)
-
-Real results from six apps: [example](https://github.com/msr2604/mobile-journeys/blob/main/docs/EXAMPLE.md).
+`journey serve` opens a [dashboard](https://github.com/msr2604/mobile-journeys/blob/main/docs/dashboard.md):
+how many journeys worked, who may have trouble, and the biggest problems first.
+[Example: six Android apps](https://github.com/msr2604/mobile-journeys/blob/main/docs/EXAMPLE.md)
+shows how far the walks got. It lists no accessibility findings for now, and says why.
 
 ## ♿ The questions you can ask
 

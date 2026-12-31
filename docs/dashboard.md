@@ -3,8 +3,6 @@
 `journey serve` starts a page at http://127.0.0.1:8787, on this computer only. It shows;
 it starts nothing.
 
-![The journey dashboard for the Wikipedia app: one sentence on how many journeys worked, the four steps, a card for each group of people with a coloured bar of how their journeys went, and the five biggest problems](images/dashboard.png)
-
 ## 👀 Three views
 
 | View | What it shows |
