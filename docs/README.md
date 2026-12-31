@@ -74,8 +74,10 @@ Each part has its own README:
 [telemetry](../src/journey/telemetry/README.md) ·
 [wcag21](../src/journey/wcag21/README.md).
 
-Other packages: [journey-finder](https://github.com/msr2604/mobile-journey-finder) ·
+Other packages ([which one do I need?](ARCHITECTURE.md#-the-packages)):
+[journey-finder](https://github.com/msr2604/mobile-journey-finder) ·
 [screen-graph](https://github.com/msr2604/mobile-screen-graph) ·
 [journey-walker](https://github.com/msr2604/mobile-journey-walker) ·
 [a11y-lens](https://github.com/msr2604/mobile-a11y-lens) ·
+[app-depot](https://github.com/msr2604/mobile-app-depot) ·
 [mobile-journey-core](https://github.com/msr2604/mobile-journey-core).

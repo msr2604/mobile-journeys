@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from a11y_lens.colors.contrast import LARGE_TEXT_POINTS
 from a11y_lens.module import Step
 from journey_core.screen import Observation
 from journey_core.testing import PNG, FakeLLM, el, failing
@@ -33,6 +34,11 @@ def test_it_lists_the_50_rules_of_wcag_2_1_and_none_that_came_later() -> None:
     assert "4.1.1" in ids                                    # gone from 2.2, still in 2.1
     assert not {"2.4.11", "2.5.7", "2.5.8", "3.2.6", "3.3.7", "3.3.8"} & set(ids)   # new in 2.2
     assert all(c.means and c.by_hand for c in wcag21.WCAG21_AA)
+
+
+def test_the_contrast_rule_says_the_size_the_check_counts_as_large_text() -> None:
+    contrast = next(c for c in wcag21.WCAG21_AA if c.id == "1.4.3")
+    assert f"from {LARGE_TEXT_POINTS} dp" in contrast.means
 
 
 def test_every_rule_has_one_of_four_answers() -> None:

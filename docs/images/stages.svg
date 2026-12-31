@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 340" width="900" height="340" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" role="img" aria-labelledby="t d">
   <title id="t">How journey works</title>
-  <desc id="d">Research reads public information and fills the journey list. The source stage counts screens and paths from the app's code, which gives coverage. Explore has an AI agent walk each journey on the app on an Android emulator, using and updating the journey list; it tells coverage which screens were showing, and modules judge each walked journey. The journey list, coverage and modules feed the dashboard and report.</desc>
+  <desc id="d">Research reads public information and fills the journey list. The source stage counts screens and paths from the app's code, which gives coverage. Explore has an AI agent walk each journey in the app on an Android emulator or iOS simulator, using and updating the journey list; it tells coverage which screens were showing, and modules judge each walked journey. The journey list, coverage and modules feed the dashboard and report.</desc>
   <defs>
     <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M0 0L10 5L0 10z" fill="#4a5361"/>
@@ -22,8 +22,9 @@
   <rect class="box" x="20" y="30" width="160" height="60" rx="8"/>
   <text x="100" y="65" text-anchor="middle">Public information</text>
   <rect class="box" x="20" y="140" width="160" height="60" rx="8"/>
-  <text x="100" y="166" text-anchor="middle">The app on an</text>
-  <text x="100" y="184" text-anchor="middle">Android emulator</text>
+  <text x="100" y="158" text-anchor="middle">The app</text>
+  <text x="100" y="175" text-anchor="middle" class="s">on an Android emulator</text>
+  <text x="100" y="191" text-anchor="middle" class="s">or iOS simulator</text>
   <rect class="box" x="20" y="250" width="160" height="60" rx="8"/>
   <text x="100" y="285" text-anchor="middle">The app's source code</text>
 

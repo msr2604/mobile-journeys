@@ -5,6 +5,15 @@
 - **Two pictures are gone from the docs.** They still showed accessibility results for
   Wikipedia that `docs/EXAMPLE.md` had withdrawn, because many blamed the app for what a check
   got wrong.
+- How an app is put back between tasks is now written once, in mobile-journey-walker. A walk
+  does the same as before.
+- Three pages said journey never installs an app. It installs a build you gave it, and only
+  that. Another said look-alike letters get past the guard: Cyrillic and Greek ones do not.
+- A map of the packages, with one line on when to use which. mobile-app-depot is on it.
+- The start is `pip install "mobile-journeys[fast]"`. A clone is only for changing the code.
+- The README and its picture say that iOS apps are walked too, on a simulator, and why it
+  names two versions of WCAG.
+- The WCAG report says what it counts as large text in the contrast rule: from 18 dp.
 
 ## 0.5.1 (2026-12-29)
 

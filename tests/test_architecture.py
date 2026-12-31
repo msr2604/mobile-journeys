@@ -287,7 +287,8 @@ ALLOWED: dict[str, set[str]] = {
              "research", "source"},
     "report": {"book", "live"},
     "doctor": {"config", "device", "errors", "llm"},
-    "pipeline": STAGES_AND_BELOW | {"journey"},
+    # "walk": the walker's own reset (journey_walker.walk), so it is written once
+    "pipeline": STAGES_AND_BELOW | {"journey", "walk"},
     "cli": STAGES_AND_BELOW | {"doctor", "journey", "pipeline"},
     "__main__": {"cli"},
     "__init__": set(),                     # the package itself: its version and nothing else

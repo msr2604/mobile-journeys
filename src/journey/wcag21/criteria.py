@@ -69,7 +69,8 @@ WCAG21_AA = (
               "Does any sound start by itself? Can you stop it, or turn it down apart from "
               "the screen reader?"),
     Criterion("1.4.3", "Contrast (Minimum)", "AA",
-              "Text stands out from its background: 4.5 to 1, or 3 to 1 for large text.",
+              "Text stands out from its background: 4.5 to 1, or 3 to 1 for large text "
+              "(large text is counted from 18 dp).",
               "Measure the faintest text with a contrast tool, in light and dark mode."),
     Criterion("1.4.4", "Resize Text", "AA",
               "Text can grow to twice its size and nothing is lost.",

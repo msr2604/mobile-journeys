@@ -5,8 +5,9 @@ Back to [Safety](SAFETY.md). How a walk treats the emulator it drives.
 ## 📱 Emulators only
 
 - A physical phone is refused, also one named with `--serial`.
-- No app is installed on the phone. The optional fast reader pushes one helper file for
-  the run and removes it after.
+- journey installs an app only from a build you gave it ([which build](APPS.md#which-build-is-walked)).
+  It never removes one to change its version. The optional fast reader pushes one helper
+  file for the run and removes it after.
 - At least one second between inputs.
 - One journey process per emulator, by a lock file under `~/.journey/devices`.
 - One walk per app at a time.

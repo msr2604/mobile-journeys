@@ -25,7 +25,23 @@ flowchart LR
 
 ## 📦 The packages
 
-Most parts live in packages of their own. Each one runs alone.
+Most parts live in packages of their own. Each one runs alone, so take only what you need.
+
+```mermaid
+flowchart TD
+  J["📱 mobile-journeys<br/>you want all of it"]
+  J --> F["🔎 journey-finder<br/>you want the list of<br/>what people do in an app"]
+  J --> W["🚶 journey-walker<br/>you have that list and<br/>want it tried on a phone"]
+  J --> L["♿ a11y-lens<br/>you have screenshots<br/>and want them checked"]
+  J --> G["🗺️ screen-graph<br/>you have source code and<br/>want its screens and paths"]
+  J --> D["📦 app-depot<br/>you need an app's<br/>build on a phone"]
+  F --> C["🧩 journey-core<br/>you are writing<br/>a tool like these"]
+  W --> C
+  L --> C
+```
+
+An arrow means "uses". mobile-journeys uses the core directly too. screen-graph and
+app-depot need nothing but Python.
 
 | Package | Holds | Run it alone |
 |---|---|---|
@@ -34,6 +50,7 @@ Most parts live in packages of their own. Each one runs alone.
 | [mobile-screen-graph](https://github.com/msr2604/mobile-screen-graph) | screens and paths from source code (stage 2) | `screen-graph <repo>` |
 | [mobile-journey-walker](https://github.com/msr2604/mobile-journey-walker) | the explorer, the phone, the safety guard (stage 3) | `journey-walker <folder> --app app.toml` |
 | [mobile-a11y-lens](https://github.com/msr2604/mobile-a11y-lens) | the module contract and the modules | `a11y-lens shot screen.png` |
+| [mobile-app-depot](https://github.com/msr2604/mobile-app-depot) | app builds, from a file or a store | `mobile-app-depot add app.apk` |
 | mobile-journeys (this repository) | the program, dashboard, coverage, builder, scorecard, lessons, telemetry | `journey` |
 
 ## 📚 More
