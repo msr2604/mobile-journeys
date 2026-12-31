@@ -23,12 +23,12 @@ as it goes. Then it runs accessibility checks on every walk.
 
 ![How journey works. 1, Research: reads public information about the app and lists what people use it for. 2, Source: counts the app's screens from its code. 3, Explore: an AI agent walks each journey on an Android emulator. Then modules ask questions about each walk, and everything shows up on a dashboard and in a report](https://raw.githubusercontent.com/msr2604/mobile-journeys/main/docs/images/stages.svg)
 
-Each step is also a package you can use alone:
+Each step is also a package you can use alone ([the map](https://github.com/msr2604/mobile-journeys/blob/main/docs/ARCHITECTURE.md#-the-packages)):
 [journey-finder](https://github.com/msr2604/mobile-journey-finder) ·
 [screen-graph](https://github.com/msr2604/mobile-screen-graph) ·
 [journey-walker](https://github.com/msr2604/mobile-journey-walker) ·
-[a11y-lens](https://github.com/msr2604/mobile-a11y-lens), all on
-[mobile-journey-core](https://github.com/msr2604/mobile-journey-core).
+[a11y-lens](https://github.com/msr2604/mobile-a11y-lens) ·
+[app-depot](https://github.com/msr2604/mobile-app-depot). Shared parts: [journey-core](https://github.com/msr2604/mobile-journey-core).
 
 ## 🚀 Start
 
