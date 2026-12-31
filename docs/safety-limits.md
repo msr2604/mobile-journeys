@@ -1,6 +1,9 @@
 # Limits of the guard
 
-Back to [Safety](SAFETY.md). The guard goes by words. Here words are not enough.
+Back to [Safety](SAFETY.md). The guard goes by words. Here words are not enough. The guard
+is part of mobile-journey-walker, whose
+[own page](https://github.com/msr2604/mobile-journey-walker/blob/main/docs/safety-limits.md)
+has the newest list.
 
 ## 🌍 Languages
 
@@ -8,7 +11,8 @@ Back to [Safety](SAFETY.md). The guard goes by words. Here words are not enough.
   Dutch, Russian, Japanese, Chinese and Korean. That list is short and far from complete.
 - Joined or spaced-out forms count ("Logout", "Log-out", "S I G N  I N").
 - Capitals, accents, full-width letters and hidden spaces make no difference.
-- Look-alike letters from another script ("Sign іn" with a Cyrillic "і") are not caught.
+- Cyrillic and Greek letters drawn like Latin ones ("Sign іn" with a Cyrillic "і") are
+  read as the plain letter. Look-alikes from other scripts are not known.
 
 **So every walk is in English.** Before each walk, code checks the phone's and the app's
 language. If either is not English, the walk is refused. Regional English is fine.

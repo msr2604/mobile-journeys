@@ -7,6 +7,8 @@
   got wrong.
 - How an app is put back between tasks is now written once, in mobile-journey-walker. A walk
   does the same as before.
+- Three pages said journey never installs an app. It installs a build you gave it, and only
+  that. Another said look-alike letters get past the guard: Cyrillic and Greek ones do not.
 
 ## 0.5.1 (2026-12-29)
 

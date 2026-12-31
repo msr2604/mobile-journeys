@@ -9,7 +9,7 @@ Start with `journey doctor`. It checks Claude, the emulator and git, and says wh
 | Claude Code is not signed in | run `claude auth login`, then `journey doctor` again |
 | "signed in with an API key, not a Claude plan" | sign Claude Code in to your plan, or set `JOURNEY_BACKEND=api` |
 | no emulator found, or `adb` not found | start the emulator; put `platform-tools` on `PATH` |
-| "... is not installed" | install the app on the emulator: journey never installs apps |
+| "... is not installed" | install the app on the emulator, or give journey its build with `journey add FILE`: it installs only a build you gave it |
 | "walks are made in English" | set the phone or the app back to English |
 | "unknown app" | check `journey apps`; add the app to `apps.toml` ([Apps](APPS.md)) |
 | "could not reach ..." | check that `git clone URL` works in your terminal |

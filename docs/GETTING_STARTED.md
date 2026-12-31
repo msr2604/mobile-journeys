@@ -38,7 +38,8 @@ pip install -e ".[api]"          # only if you use the Anthropic API
 
 ## 📱 3. Get the emulator ready
 
-journey never installs apps and never signs in. You set the phone up once:
+journey never signs in. It installs only a build you gave it (`journey add FILE`,
+`journey check FILE`). You set the phone up once:
 
 1. In Android Studio, make a Pixel emulator with a **Google Play** image, Android 13 or
    later, in English. `adb devices` should list it.
