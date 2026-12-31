@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Two pictures are gone from the docs.** They still showed accessibility results for
+  Wikipedia that `docs/EXAMPLE.md` had withdrawn, because many blamed the app for what a check
+  got wrong.
+
 ## 0.5.1 (2026-12-29)
 
 - The dashboard counts a second walk of the same tasks from zero. It used to count the
