@@ -21,7 +21,7 @@ People open an app to do something: save an article, find the next bus. Those ta
 **user journeys**. journey finds them and walks each one on an emulator, fixing the list
 as it goes. Then it runs accessibility checks on every walk.
 
-![How journey works. 1, Research: reads public information about the app and lists what people use it for. 2, Source: counts the app's screens from its code. 3, Explore: an AI agent walks each journey on an Android emulator. Then modules ask questions about each walk, and everything shows up on a dashboard and in a report](https://raw.githubusercontent.com/msr2604/mobile-journeys/main/docs/images/stages.svg)
+![How journey works. 1, Research: reads public information about the app and lists what people use it for. 2, Source: counts the app's screens from its code. 3, Explore: an AI agent walks each journey on an Android emulator or iOS simulator. Then modules ask questions about each walk, and everything shows up on a dashboard and in a report](https://raw.githubusercontent.com/msr2604/mobile-journeys/main/docs/images/stages.svg)
 
 Each step is also a package you can use alone ([the map](https://github.com/msr2604/mobile-journeys/blob/main/docs/ARCHITECTURE.md#-the-packages)):
 [journey-finder](https://github.com/msr2604/mobile-journey-finder) ·
@@ -36,8 +36,8 @@ You need macOS or Linux, Python 3.12+ and Android Studio. You also need a Claude
 (through Claude Code) or an Anthropic API key.
 
 ```bash
-git clone https://github.com/msr2604/mobile-journeys && cd mobile-journeys
-make setup && source .venv/bin/activate
+python3 -m venv .venv && source .venv/bin/activate
+pip install "mobile-journeys[fast]"   # fast: reads the phone's screen faster
 journey doctor              # checks your machine and says what to fix
 journey check MyApp.apk     # from your app to its WCAG report (iOS: a simulator .app)
 ```
@@ -59,9 +59,9 @@ Step by step, with the emulator:
 
 | | |
 |---|---|
-| **You give** | an app id (six are built in, or add yours), the app installed on an Android emulator, and its source code if you have it |
-| **You get** | the journey list, a screenshot of every step, how each journey ended, coverage % (or "Coverage: unavailable" with no source), accessibility findings against WCAG 2.2, a live dashboard and a `report.html` |
-| **It needs** | Python 3.12+, `adb` and an emulator, and a Claude Code login or an API key |
+| **You give** | an app id (six are built in, or add yours), the app on an Android emulator or iOS simulator, and its source code if you have it |
+| **You get** | the journey list, a screenshot of every step, how each journey ended, coverage % (or "Coverage: unavailable" with no source), accessibility findings against WCAG 2.2 (the newest version; the report below uses 2.1, the one the ADA rule names), a live dashboard and a `report.html` |
+| **It needs** | Python 3.12+, `adb` and an emulator (iOS: a Mac with Xcode and a simulator), and a Claude Code login or an API key |
 
 ## 📋 The WCAG 2.1 AA report
 

@@ -12,7 +12,7 @@ all read that list as it changes.
 flowchart LR
     web["Public pages<br/>store, help, release notes"] --> R["1 · Research<br/>what do people<br/>use the app for?"]
     R --> B[("The journey list")]
-    phone["The app on an<br/>Android emulator"] <--> E["3 · Explore<br/>the agent walks<br/>each journey"]
+    phone["The app on an<br/>Android emulator<br/>or iOS simulator"] <--> E["3 · Explore<br/>the agent walks<br/>each journey"]
     B <--> E
     code["The app's<br/>source code"] --> S["2 · Source<br/>count screens<br/>and paths"]
     S --> C["Coverage"]

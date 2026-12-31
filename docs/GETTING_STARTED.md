@@ -29,12 +29,14 @@ and [Claude Code's legal page](https://code.claude.com/docs/en/legal-and-complia
 ## 📦 2. Install journey
 
 ```bash
-git clone https://github.com/msr2604/mobile-journeys && cd mobile-journeys
-make setup                       # a .venv with journey and its dev tools
-source .venv/bin/activate
-pip install -e ".[fast]"         # recommended: reads the screen faster
-pip install -e ".[api]"          # only if you use the Anthropic API
+mkdir my-journeys && cd my-journeys        # results go in a `workspace` folder here
+python3 -m venv .venv && source .venv/bin/activate
+pip install "mobile-journeys[fast]"        # fast: reads the phone's screen faster
+pip install "mobile-journeys[api]"         # only if you use the Anthropic API
+journey apps                               # it works: the apps journey knows
 ```
+
+To change journey itself, work from a clone: [Contributing](../CONTRIBUTING.md).
 
 ## 📱 3. Get the emulator ready
 
