@@ -5,6 +5,8 @@
 - **Two pictures are gone from the docs.** They still showed accessibility results for
   Wikipedia that `docs/EXAMPLE.md` had withdrawn, because many blamed the app for what a check
   got wrong.
+- How an app is put back between tasks is now written once, in mobile-journey-walker. A walk
+  does the same as before.
 
 ## 0.5.1 (2026-12-29)
 

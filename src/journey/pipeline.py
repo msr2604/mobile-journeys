@@ -30,7 +30,6 @@ from journey_core.errors import (
     DeviceError,
     JourneyError,
     LLMError,
-    NotRestoredError,
     PlanLimitError,
 )
 from journey_core.llm import LLM, Request, ask_with_retry
@@ -42,7 +41,7 @@ from journey_finder import Researcher, ResearchResult
 from journey_finder import prompts as research_prompts
 from journey_finder.sources import SourceChecker
 from journey_walker.device.android import AndroidDevice
-from journey_walker.device.android.settings import applied, for_android, not_english
+from journey_walker.device.android.settings import applied, not_english
 from journey_walker.device.conditions import (
     DARK,
     LANGUAGE_TAG,
@@ -67,6 +66,7 @@ from journey_walker.explore import (
 from journey_walker.explore import prompts as explore_prompts
 from journey_walker.explore.agent import CLEAR, NO_SNAPSHOT, SNAPSHOT
 from journey_walker.safety import Guard
+from journey_walker.walk import restorer
 
 from journey import builder, builds, score, telemetry, wcag21
 from journey.activity import (
@@ -850,61 +850,14 @@ def _resetting(phone: AndroidDevice, snapshot: str, package: str, reset: str, gu
     """How a walk puts the app back between journeys, and which way it is ("clear" or
     "snapshot"). Asked once, after the walk's snapshot was loaded: the runtime permissions
     the app holds now are what a clear grants it again. "snapshot" without a snapshot is
-    a clear: there is nothing to load. A walk without a snapshot says so in run.json."""
+    a clear: there is nothing to load. A walk without a snapshot says so in run.json. The
+    reset itself is the walker's own, for every kind of walk: the light walk, the second
+    pass, a walk by ear."""
     kind = SNAPSHOT if reset == SNAPSHOT and snapshot else CLEAR
     granted = phone.granted_permissions(package) if kind == CLEAR else ()
     if not snapshot:
         record.extra["no_snapshot"] = NO_SNAPSHOT
-    return _restorer(phone, snapshot, package, kind, guard, granted), kind
-
-
-def _restorer(phone: AndroidDevice, snapshot: str, package: str, kind: str, guard: Guard,
-              granted: tuple[str, ...] = ()) -> Callable[[], None]:
-    """How every walk puts the app back as it started, before each journey, then sets
-    the light mode the walk is made in again (a snapshot carries the mode it was saved
-    in). The explorer opens the app after it.
-
-    - "clear": the app's own data cleared (only the app under test: the guard is asked
-      first), and the runtime permissions it held at the walk's start (`granted`) granted
-      again. What its onboarding sets comes back through the onboarding recipe
-      (journey_walker.explore.onboarding); other settings the snapshot had are lost.
-    - "snapshot": the snapshot loaded again (which waits for the phone to come back), and
-      the app seen to be there.
-
-    Either way the language is asked again afterwards (the check a walk starts with): a
-    journey can switch the app's language, and no later journey is walked in it.
-
-    The one place this is done, for every kind of walk: the light walk, the second pass, a
-    walk by ear. Raises DeviceError (NotRestoredError when the app is gone, or may not be
-    cleared); the walk then ends, and nothing more is pressed on that phone."""
-
-    def put_back() -> None:
-        if kind == SNAPSHOT:
-            log.info("loading emulator snapshot %s again", snapshot)
-            phone.load_snapshot(snapshot)
-            if not phone.installed(package):
-                raise NotRestoredError(f"{package} is not on {phone.serial} after the "
-                                       f"snapshot {snapshot!r} was loaded again")
-        else:
-            verdict = guard.check_reset(package)
-            if not verdict.ok:
-                raise NotRestoredError(verdict.reason)
-            log.info("clearing the data of %s", package)
-            phone.clear_app_data(package, granted)
-        # A journey may have set the app to another language, and the guard reads
-        # English. The app is set to follow the phone again; if that does not make it
-        # English, nothing more is walked.
-        if not_english(phone, package):
-            log.info("setting %s back to the phone's language", package)
-            phone.set_app_language(package, "")
-            problem = not_english(phone, package)
-            if problem:
-                raise NotRestoredError(problem)
-        phone.set_night_mode(for_android(LIGHT_MODE).night)
-        # what was typed in the last journey is not on the phone any more, so it no
-        # longer excuses a row that shows it
-        guard.forget_typed()
-    return put_back
+    return restorer(phone, snapshot, package, kind, guard, granted), kind
 
 
 def save_snapshot(name: str, serial: str = "", device: AndroidDevice | None = None) -> None:

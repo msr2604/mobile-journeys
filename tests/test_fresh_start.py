@@ -6,6 +6,7 @@ again: the model gets past them once, and the moves are followed as a recipe aft
 
 import argparse
 import json
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -20,6 +21,7 @@ from journey_core.workspace import Workspace
 from journey_walker.explore import mover, read_steps
 from journey_walker.explore.agent import CLEAR_NOTE, NO_SNAPSHOT
 from journey_walker.safety import Guard
+from journey_walker.walk import restorer
 
 from journey import cli, pipeline
 from journey.catalog import Platform, find_app
@@ -293,10 +295,32 @@ def test_only_the_app_under_test_is_ever_cleared(tmp_path: Path) -> None:
     assert guard.check_reset(OWN).ok
     assert not guard.check_reset("com.android.settings").ok
     assert not guard.check_reset("").ok
-    other = pipeline._restorer(device, "", "com.other.app", "clear", guard)
+    other = restorer(device, "", "com.other.app", "clear", guard)
     with pytest.raises(NotRestoredError):
         other()
     assert "com.other.app" not in device.cleared_apps
+
+
+@pytest.mark.parametrize("reset", ["clear", "snapshot"])
+def test_the_walker_owns_how_an_app_is_put_back(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reset: str) -> None:
+    """One owner for the reset. A second copy here would miss a safety fix made there."""
+    asked: list[str] = []
+
+    def owner(device: FakePhone, snapshot: str, package: str, kind: str,
+              *more: Any) -> Callable[[], None]:
+        asked.append(kind)
+        return restorer(device, snapshot, package, kind, *more)
+
+    monkeypatch.setattr(pipeline, "restorer", owner)
+    ctx, device = context(tmp_path), phone()
+    set_up(device)
+    device.save_snapshot("clean")
+    pipeline.explore(ctx, rewalk=True, llm=model(device, {}), device=device,
+                     snapshot="clean", reset=reset)
+    pipeline.walk_for_modules(ctx, "by-ear", ("search",), llm=model(device, {}),
+                              device=device, snapshot="clean", reset=reset)
+    assert asked == [reset, reset]
 
 
 def test_the_reset_is_a_setting_and_a_flag() -> None:
@@ -501,5 +525,5 @@ def test_what_was_typed_is_forgotten_when_the_app_is_put_back(tmp_path: Path) ->
     guard = Guard(OWN)
     guard.note_typed("buy milk")
     assert guard._typed_it("buy milk")
-    pipeline._restorer(device, "", OWN, "clear", guard)()
+    restorer(device, "", OWN, "clear", guard)()
     assert not guard._typed_it("buy milk")
